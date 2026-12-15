@@ -106,7 +106,10 @@ Implement all requirements from Weeks 2, 3 and 4 without omitting features.
 3. Do not recreate the Django project.
 4. Do not delete migrations.
 5. Do not change unrelated modules.
-6. Do not add Docker, Redis, Celery, Elasticsearch, embeddings or machine learning.
+6. Do not add Docker, Redis, Celery or Elasticsearch without an approved need. Pretrained
+   multilingual embeddings and optional neural reranking are approved for the staged
+   intelligent-matching roadmap; do not train or fine-tune custom models, and keep these
+   integrations modular, feature-flagged where appropriate, and reversible.
 7. Keep business logic in service modules rather than serializers or views.
 8. Keep serializers responsible for validation and representation.
 9. Keep permissions explicit.

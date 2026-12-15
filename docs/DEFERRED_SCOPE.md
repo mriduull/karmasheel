@@ -94,11 +94,13 @@ These were never started - listed here so they aren't mistaken for bugs:
 - **Document and job-site uploads.** Worker profile photos are implemented,
   but there is no ID/certificate/document verification upload or job-site
   image workflow.
-- **Advanced NLP / embeddings.** By design (see `IMPLEMENTATION_PLAN.md`
-  and the project's engineering rules) - skill matching is deliberately
-  RapidFuzz + a curated alias table, not a trained model or vector search.
-  Recommendations are deliberately a transparent weighted formula, not a
-  learned ranking model.
+- **Advanced NLP / embeddings (approved, not yet implemented).** The original
+  release deliberately used RapidFuzz, curated aliases, and a transparent
+  weighted formula. The staged roadmap in `ARCHITECTURE_INTELLIGENT_MATCHING.md`
+  now approves Gemini-assisted multilingual extraction, multilingual E5
+  retrieval, and optional BGE reranking while preserving those existing paths.
+  This repository state remains the pre-integration baseline; custom model
+  training and fine-tuning remain out of scope.
 - **Provisioned production operations.** The repository is deployment-ready,
   but no domain/provider is provisioned by source code. External error
   tracking, uptime alerting, database backup/restore operations, edge/WAF
