@@ -34,6 +34,10 @@ htmlcov/
 frontend/coverage/
 *.tsbuildinfo
 
+# Official ESCO distribution files are reproducible, large upstream artifacts.
+# Keep the small versioned manifest and importer fixtures in Git, not raw exports.
+backend/taxonomy/data/esco/*/raw/*.csv
+
 # Editor settings
 .vscode/
 

@@ -1,6 +1,21 @@
 from django.contrib import admin
 
-from .models import Category, SkillAlias, SkillTag, Subcategory, UnmatchedSkillTerm
+from django.utils import timezone
+
+from .models import (
+    Category,
+    EscoDatasetRelease,
+    EscoISCOGroup,
+    EscoOccupation,
+    EscoOccupationSkillRelation,
+    EscoSkill,
+    LocalOccupationEscoMapping,
+    LocalSkillEscoMapping,
+    SkillAlias,
+    SkillTag,
+    Subcategory,
+    UnmatchedSkillTerm,
+)
 
 
 @admin.register(Category)
@@ -158,3 +173,96 @@ class UnmatchedSkillTermAdmin(admin.ModelAdmin):
     )
 
     actions = [resolve_using_best_candidate, reject_unmatched_terms]
+
+
+class ImportedEscoAdmin(admin.ModelAdmin):
+    """Imported source concepts are inspected here and changed by re-import only."""
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_readonly_fields(self, request, obj=None):
+        return tuple(field.name for field in self.model._meta.fields)
+
+
+@admin.register(EscoDatasetRelease)
+class EscoDatasetReleaseAdmin(ImportedEscoAdmin):
+    list_display = ("version", "language", "source_name", "imported_at")
+    search_fields = ("version", "source_name")
+
+
+@admin.register(EscoISCOGroup)
+class EscoISCOGroupAdmin(ImportedEscoAdmin):
+    list_display = ("code", "preferred_label", "release", "status")
+    list_filter = ("release", "status")
+    search_fields = ("code", "preferred_label", "concept_uri")
+    list_select_related = ("release",)
+
+
+@admin.register(EscoOccupation)
+class EscoOccupationAdmin(ImportedEscoAdmin):
+    list_display = ("preferred_label", "isco_group", "release", "status")
+    list_filter = ("release", "status", "isco_group")
+    search_fields = ("preferred_label", "concept_uri", "code", "labels__label")
+    list_select_related = ("release", "isco_group")
+
+
+@admin.register(EscoSkill)
+class EscoSkillAdmin(ImportedEscoAdmin):
+    list_display = ("preferred_label", "skill_type", "reuse_level", "release", "status")
+    list_filter = ("release", "skill_type", "reuse_level", "status")
+    search_fields = ("preferred_label", "concept_uri", "labels__label")
+    list_select_related = ("release",)
+
+
+@admin.register(EscoOccupationSkillRelation)
+class EscoOccupationSkillRelationAdmin(ImportedEscoAdmin):
+    list_display = ("occupation", "skill", "relation_type", "skill_type", "release")
+    list_filter = ("release", "relation_type", "skill_type")
+    search_fields = ("occupation__preferred_label", "skill__preferred_label")
+    list_select_related = ("occupation", "skill", "release")
+
+
+@admin.action(description="Approve selected ESCO mappings")
+def approve_esco_mappings(modeladmin, request, queryset):
+    updated = queryset.exclude(status=LocalSkillEscoMapping.Status.REJECTED).update(
+        status=LocalSkillEscoMapping.Status.APPROVED,
+        reviewed_by=request.user,
+        reviewed_at=timezone.now(),
+    )
+    modeladmin.message_user(request, f"Approved {updated} mapping(s).")
+
+
+@admin.action(description="Reject selected ESCO mappings")
+def reject_esco_mappings(modeladmin, request, queryset):
+    updated = queryset.update(
+        status=LocalSkillEscoMapping.Status.REJECTED,
+        reviewed_by=request.user,
+        reviewed_at=timezone.now(),
+    )
+    modeladmin.message_user(request, f"Rejected {updated} mapping(s).")
+
+
+@admin.register(LocalSkillEscoMapping)
+class LocalSkillEscoMappingAdmin(admin.ModelAdmin):
+    list_display = ("local_skill", "esco_skill", "status", "match_method", "updated_at")
+    list_filter = ("status", "match_method", "esco_skill__skill_type")
+    search_fields = ("local_skill__name", "esco_skill__preferred_label", "evidence")
+    list_select_related = ("local_skill", "esco_skill", "reviewed_by")
+    autocomplete_fields = ("local_skill", "esco_skill")
+    readonly_fields = ("match_method", "evidence", "created_at", "updated_at", "reviewed_by", "reviewed_at")
+    actions = (approve_esco_mappings, reject_esco_mappings)
+
+
+@admin.register(LocalOccupationEscoMapping)
+class LocalOccupationEscoMappingAdmin(admin.ModelAdmin):
+    list_display = ("local_subcategory", "esco_occupation", "status", "match_method", "updated_at")
+    list_filter = ("status", "match_method")
+    search_fields = ("local_subcategory__name", "esco_occupation__preferred_label", "evidence")
+    list_select_related = ("local_subcategory", "esco_occupation", "reviewed_by")
+    autocomplete_fields = ("local_subcategory", "esco_occupation")
+    readonly_fields = ("match_method", "evidence", "created_at", "updated_at", "reviewed_by", "reviewed_at")
+    actions = (approve_esco_mappings, reject_esco_mappings)
