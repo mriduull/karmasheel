@@ -248,8 +248,8 @@ def reject_esco_mappings(modeladmin, request, queryset):
 
 @admin.register(LocalSkillEscoMapping)
 class LocalSkillEscoMappingAdmin(admin.ModelAdmin):
-    list_display = ("local_skill", "esco_skill", "status", "match_method", "updated_at")
-    list_filter = ("status", "match_method", "esco_skill__skill_type")
+    list_display = ("local_skill", "esco_skill", "mapping_type", "status", "suggestion_source", "updated_at")
+    list_filter = ("status", "mapping_type", "suggestion_source", "match_method", "esco_skill__skill_type")
     search_fields = ("local_skill__name", "esco_skill__preferred_label", "evidence")
     list_select_related = ("local_skill", "esco_skill", "reviewed_by")
     autocomplete_fields = ("local_skill", "esco_skill")

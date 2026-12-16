@@ -1,3 +1,4 @@
+from django.conf import settings
 from rest_framework import serializers
 
 from .models import Category, SkillTag, Subcategory
@@ -20,6 +21,18 @@ class JobTaxonomyInferenceRequestSerializer(serializers.Serializer):
         allow_empty=True,
         default=list,
     )
+
+
+class OccupationalTextAnalysisRequestSerializer(serializers.Serializer):
+    text = serializers.CharField(trim_whitespace=True)
+    context = serializers.ChoiceField(choices=("worker", "job"), default="worker")
+
+    def validate_text(self, value):
+        if len(value) > settings.GEMINI_NLP["MAX_INPUT_CHARS"]:
+            raise serializers.ValidationError(
+                f"Enter no more than {settings.GEMINI_NLP['MAX_INPUT_CHARS']} characters."
+            )
+        return value
 
 
 class CategorySerializer(serializers.ModelSerializer):

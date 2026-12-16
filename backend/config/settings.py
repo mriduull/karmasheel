@@ -317,6 +317,20 @@ if CV_PDF_ENGINE not in {"auto", "basic", "browser", "weasyprint"}:
 # UnmatchedSkillTerm for admin review instead of being auto-matched.
 SKILL_MATCH_THRESHOLD = float(os.getenv("SKILL_MATCH_THRESHOLD", "85"))
 
+# Gemini multilingual extraction. Disabled by default: enabling it sends the
+# bounded occupational text supplied to the NLP endpoint to Google's API.
+GEMINI_NLP = {
+    "ENABLED": env_bool("GEMINI_NLP_ENABLED", False),
+    "API_KEY": os.getenv("GEMINI_API_KEY", "").strip(),
+    "MODEL": os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip(),
+    "REQUEST_TIMEOUT_SECONDS": float(os.getenv("GEMINI_REQUEST_TIMEOUT_SECONDS", "30")),
+    "MAX_RETRIES": int(os.getenv("GEMINI_MAX_RETRIES", "2")),
+    "MAX_INPUT_CHARS": int(os.getenv("GEMINI_MAX_INPUT_CHARS", "5000")),
+    "MAX_OUTPUT_CHARS": int(os.getenv("GEMINI_MAX_OUTPUT_CHARS", "20000")),
+    "REQUESTS_PER_MINUTE": int(os.getenv("GEMINI_REQUESTS_PER_MINUTE", "4")),
+    "REQUESTS_PER_DAY": int(os.getenv("GEMINI_REQUESTS_PER_DAY", "15")),
+}
+
 # Explainable hybrid recommendation engine (Week 4)
 # All component weights live here rather than as magic numbers in
 # recommendations/services.py or views. FINAL_WEIGHT_* must sum to 1.0 -

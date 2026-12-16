@@ -58,6 +58,12 @@ RECOMMENDATION_SETTINGS = {
 # browser and WeasyPrint renderers are covered by runtime smoke checks where
 # those optional system dependencies are available.
 CV_PDF_ENGINE = "basic"
+GEMINI_NLP = {
+    **GEMINI_NLP,  # noqa: F405
+    "ENABLED": False,
+    "API_KEY": "",
+    "MODEL": "gemini-4-hydrogen",
+}
 
 PASSWORD_HASHERS = [
     "django.contrib.auth.hashers.MD5PasswordHasher",

@@ -68,3 +68,37 @@ export interface JobTaxonomyInferenceResult {
   suggested_terms: JobTaxonomyMatchedTerm[]
   confidence: number
 }
+
+export type OccupationalRequirement = 'claimed' | 'required' | 'preferred' | 'unspecified'
+
+export interface OccupationalTextAnalysisResult {
+  language: 'en' | 'ne' | 'ne-romanized' | 'mixed' | 'unknown'
+  provider_used: boolean
+  provider_error: string | null
+  local_skill_suggestions: Array<{
+    id: number
+    name: string
+    category: string
+    subcategory: string
+    input_phrase: string
+    requirement?: OccupationalRequirement
+    evidence?: 'explicit' | 'inferred'
+  }>
+  esco_skill_suggestions: Array<{
+    concept_uri: string
+    preferred_label: string
+    input_phrase: string
+    relation: string
+    requirement: OccupationalRequirement
+    evidence: 'explicit' | 'inferred'
+  }>
+  occupation_suggestions: Array<{
+    phrase: string
+    normalized_english: string
+    evidence: 'explicit' | 'inferred'
+    concept: { concept_uri: string; preferred_label: string } | null
+  }>
+  unresolved_terms: string[]
+  negated_skills: Array<{ phrase: string; normalized_english: string }>
+  requires_confirmation: boolean
+}

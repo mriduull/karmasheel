@@ -343,9 +343,23 @@ class LocalSkillEscoMapping(models.Model):
         REJECTED = "rejected", "Rejected"
         AMBIGUOUS = "ambiguous", "Ambiguous"
 
+    class MappingType(models.TextChoices):
+        EQUIVALENT = "equivalent", "Equivalent"
+        BROADER = "broader", "ESCO is broader"
+        NARROWER = "narrower", "ESCO is narrower"
+        RELATED = "related", "Related"
+
+    class SuggestionSource(models.TextChoices):
+        DETERMINISTIC = "deterministic", "Deterministic"
+        GEMINI = "gemini", "Gemini"
+
     local_skill = models.ForeignKey(SkillTag, on_delete=models.CASCADE, related_name="esco_mappings")
     esco_skill = models.ForeignKey(EscoSkill, on_delete=models.CASCADE, related_name="local_mappings")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.SUGGESTED)
+    mapping_type = models.CharField(max_length=20, choices=MappingType.choices, default=MappingType.EQUIVALENT)
+    suggestion_source = models.CharField(
+        max_length=20, choices=SuggestionSource.choices, default=SuggestionSource.DETERMINISTIC
+    )
     match_method = models.CharField(max_length=30)
     evidence = models.TextField(blank=True)
     reviewed_by = models.ForeignKey(

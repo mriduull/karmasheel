@@ -5,12 +5,23 @@ import type {
   CategoryTree,
   JobTaxonomyInferenceRequest,
   JobTaxonomyInferenceResult,
+  OccupationalTextAnalysisResult,
   Subcategory,
 } from '@/types/taxonomy'
 
 /** GET /api/taxonomy/categories/ — public, bare array, alphabetical. */
 export function fetchCategories(): Promise<ApiList<Category>> {
   return apiFetch<ApiList<Category>>('/taxonomy/categories/')
+}
+
+export function analyzeOccupationalText(
+  text: string,
+  context: 'worker' | 'job',
+): Promise<OccupationalTextAnalysisResult> {
+  return apiFetch<OccupationalTextAnalysisResult>('/taxonomy/analyze-occupational-text/', {
+    method: 'POST',
+    body: { text, context },
+  })
 }
 
 /** GET /api/taxonomy/subcategories/?category=<id> — public, bare array.
