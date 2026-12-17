@@ -157,6 +157,8 @@ def analyze_occupational_text(text, *, context="worker", provider=None):
         "language": extraction.language,
         "provider_used": provider_error is None,
         "provider_error": provider_error,
+        "extracted_skills": [item.model_dump() for item in extraction.skills],
+        "extracted_occupations": [item.model_dump() for item in extraction.occupations],
         "local_skill_suggestions": list(local_matches.values()),
         "esco_skill_suggestions": esco_skills,
         "occupation_suggestions": occupations,

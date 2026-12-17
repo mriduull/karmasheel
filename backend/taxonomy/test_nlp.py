@@ -16,9 +16,12 @@ from taxonomy.gemini_provider import (
     GeminiDisabledError,
     GeminiProvider,
     GeminiQuotaError,
+    GeminiRequestBudget,
+    GeminiRequestBudgetError,
     GeminiResponseError,
     GeminiTimeoutError,
 )
+from taxonomy.management.commands.evaluate_nlp import DEFAULT_DATASET, select_samples
 from taxonomy.models import (
     Category,
     EscoDatasetRelease,
@@ -68,16 +71,19 @@ class FakeProvider:
 
 
 class FakeInteractions:
-    def __init__(self, output=None, error=None):
+    def __init__(self, output=None, error=None, usage=None):
         self.output = output
         self.error = error
+        self.usage = usage
         self.calls = 0
+        self.kwargs = []
 
     def create(self, **kwargs):
         self.calls += 1
+        self.kwargs.append(kwargs)
         if self.error:
             raise self.error
-        return SimpleNamespace(output_text=self.output)
+        return SimpleNamespace(output_text=self.output, usage=self.usage)
 
 
 class FakeClient:
@@ -113,6 +119,19 @@ class ProviderTests(TestCase):
                 provider.extract("I am a cook", context="worker")
         self.assertEqual(interactions.calls, 2)
 
+    def test_remote_quota_exhaustion_is_never_retried(self):
+        class QuotaFailure(Exception):
+            status_code = 429
+
+        interactions = FakeInteractions(error=QuotaFailure())
+        provider = GeminiProvider(
+            config={**ENABLED_CONFIG, "MAX_RETRIES": 2},
+            client=FakeClient(interactions),
+        )
+        with self.assertRaises(GeminiQuotaError):
+            provider.extract("I am a cook", context="worker")
+        self.assertEqual(interactions.calls, 1)
+
     def test_local_quota_blocks_excess_requests(self):
         output = MultilingualExtraction(language="en").model_dump_json()
         config = {**ENABLED_CONFIG, "REQUESTS_PER_MINUTE": 1}
@@ -120,6 +139,75 @@ class ProviderTests(TestCase):
         provider.extract("I am a cook", context="worker")
         with self.assertRaises(GeminiQuotaError):
             provider.extract("I am a cook", context="worker")
+
+    def test_sdk_continuation_is_explicitly_disabled_and_usage_is_recorded(self):
+        output = MultilingualExtraction(language="en").model_dump_json()
+        interactions = FakeInteractions(
+            output=output,
+            usage=SimpleNamespace(
+                initial_input_tokens=20,
+                total_input_tokens=20,
+                total_output_tokens=5,
+                total_token_count=25,
+            ),
+        )
+        provider = GeminiProvider(config=ENABLED_CONFIG, client=FakeClient(interactions))
+        provider.extract("I am a cook", context="worker")
+        self.assertIs(interactions.kwargs[0]["automatic_continuation"], False)
+        self.assertEqual(provider.telemetry()["attempts"], 1)
+        self.assertEqual(provider.telemetry()["total_tokens"], 25)
+
+    def test_sdk_retries_are_disabled_at_client_level(self):
+        provider = GeminiProvider(config=ENABLED_CONFIG)
+        with patch("google.genai.Client") as client_class:
+            provider._get_client()
+        retry_options = client_class.call_args.kwargs["http_options"].retry_options
+        self.assertEqual(retry_options.attempts, 1)
+
+    def test_evaluation_budget_counts_retries_and_blocks_before_outbound(self):
+        class TimeoutFailure(Exception):
+            status_code = 504
+
+        interactions = FakeInteractions(error=TimeoutFailure())
+        budget = GeminiRequestBudget(2)
+        provider = GeminiProvider(
+            config={**ENABLED_CONFIG, "MAX_RETRIES": 2},
+            client=FakeClient(interactions),
+            request_budget=budget,
+        )
+        with patch("taxonomy.gemini_provider.time.sleep"):
+            with self.assertRaises(GeminiRequestBudgetError):
+                provider.extract("I am a cook", context="worker")
+        self.assertEqual(interactions.calls, 2)
+        self.assertEqual(budget.attempts, 2)
+
+    def test_extraction_and_disambiguation_share_one_budget(self):
+        extraction = MultilingualExtraction(language="en").model_dump_json()
+        interactions = FakeInteractions(output=extraction)
+        budget = GeminiRequestBudget(1)
+        provider = GeminiProvider(
+            config=ENABLED_CONFIG, client=FakeClient(interactions), request_budget=budget
+        )
+        provider.extract("I work", context="worker")
+        with self.assertRaises(GeminiRequestBudgetError):
+            provider.disambiguate("work", [], context="worker")
+        self.assertEqual(interactions.calls, 1)
+
+    def test_budget_paces_and_persists_each_attempt(self):
+        recorded = []
+        budget = GeminiRequestBudget(
+            3, minimum_interval_seconds=15.1, on_record=recorded.append
+        )
+        with patch(
+            "taxonomy.gemini_provider.time.monotonic", side_effect=[100.0, 105.0, 115.1]
+        ), patch("taxonomy.gemini_provider.time.sleep") as sleep:
+            budget.ensure_available()
+            budget.record_attempt()
+            budget.ensure_available()
+            budget.record_attempt()
+        sleep.assert_called_once()
+        self.assertAlmostEqual(sleep.call_args.args[0], 10.1)
+        self.assertEqual(recorded, [1, 2])
 
 
 class HybridNLPTests(TestCase):
@@ -243,6 +331,9 @@ class MappingSuggestionCommandTests(TestCase):
 
 
 class EvaluationCommandTests(TestCase):
+    def test_default_dataset_exists(self):
+        self.assertTrue(DEFAULT_DATASET.is_file())
+
     def test_fixture_contains_fifty_balanced_samples(self):
         path = Path(__file__).parent / "data" / "nlp_evaluation_v1.json"
         samples = json.loads(path.read_text(encoding="utf-8"))
@@ -257,6 +348,21 @@ class EvaluationCommandTests(TestCase):
     def test_evaluation_is_offline_by_default(self):
         with self.assertRaises(CommandError):
             call_command("evaluate_nlp", stdout=io.StringIO())
+
+    def test_representative_and_explicit_sample_selection(self):
+        samples = json.loads(
+            (Path(__file__).parent / "data" / "nlp_evaluation_v1.json").read_text(encoding="utf-8")
+        )
+        representative = select_samples(
+            samples, sample_ids=None, representative=True, limit=None
+        )
+        self.assertEqual([sample["id"] for sample in representative], [
+            "en-01", "ne-01", "rn-01", "mx-01", "an-01",
+        ])
+        explicit = select_samples(
+            samples, sample_ids=["an-09", "en-03"], representative=False, limit=None
+        )
+        self.assertEqual([sample["id"] for sample in explicit], ["an-09", "en-03"])
 
     def test_offline_predictions_report_metrics_without_provider_requests(self):
         dataset = [{
@@ -277,6 +383,64 @@ class EvaluationCommandTests(TestCase):
         report = json.loads(output.getvalue())
         self.assertEqual(report["extraction_f1"], 1.0)
         self.assertEqual(report["provider_requests"], 0)
+
+    @override_settings(GEMINI_NLP={**ENABLED_CONFIG, "ENABLED": False})
+    def test_live_state_preserves_partial_failure_and_resume_skips_completed(self):
+        dataset = [
+            {"id": "one", "input": "one", "context": "worker", "expected": {"skills": []}},
+            {"id": "two", "input": "two", "context": "worker", "expected": {"skills": []}},
+        ]
+        successful = {
+            "provider_error": None,
+            "extracted_skills": [], "extracted_occupations": [],
+            "local_skill_suggestions": [], "esco_skill_suggestions": [],
+            "negated_skills": [], "unresolved_terms": [],
+        }
+
+        class FakeLiveProvider:
+            calls = 0
+
+            def __init__(self, *, request_budget, **kwargs):
+                self.request_budget = request_budget
+                self.logs = []
+
+            def telemetry(self):
+                return {"attempts": len(self.logs), "attempt_log": self.logs}
+
+        def fake_analyze(text, *, provider, **kwargs):
+            FakeLiveProvider.calls += 1
+            provider.request_budget.record_attempt()
+            provider.logs.append({
+                "operation": "extraction", "retry_index": 0, "success": text == "one",
+                "latency_ms": 1, "usage": {"input_tokens": 2, "output_tokens": 1, "total_tokens": 3},
+            })
+            if text == "two":
+                return {"provider_error": "quota_exhausted"}
+            return successful
+
+        with tempfile.TemporaryDirectory() as directory:
+            dataset_path = Path(directory) / "dataset.json"
+            state_path = Path(directory) / "state.json"
+            dataset_path.write_text(json.dumps(dataset), encoding="utf-8")
+            with patch(
+                "taxonomy.management.commands.evaluate_nlp.GeminiProvider", FakeLiveProvider
+            ), patch(
+                "taxonomy.management.commands.evaluate_nlp.analyze_occupational_text", fake_analyze
+            ):
+                call_command(
+                    "evaluate_nlp", live=True, dataset=str(dataset_path),
+                    state=str(state_path), request_budget=2, stdout=io.StringIO(),
+                )
+                state = json.loads(state_path.read_text(encoding="utf-8"))
+                self.assertEqual(state["records"]["one"]["status"], "completed")
+                self.assertEqual(state["records"]["two"]["status"], "error")
+                FakeLiveProvider.calls = 0
+                call_command(
+                    "evaluate_nlp", live=True, dataset=str(dataset_path),
+                    state=str(state_path), sample_ids=["one"],
+                    request_budget=2, stdout=io.StringIO(),
+                )
+        self.assertEqual(FakeLiveProvider.calls, 0)
 
 
 class OccupationalTextAPITests(APITestCase):
