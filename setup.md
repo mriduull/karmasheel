@@ -2,6 +2,8 @@
 
 Run these commands from the repository root. For a fresh clone, use the full
 guide in [`docs/DEVELOPMENT_SETUP.md`](docs/DEVELOPMENT_SETUP.md).
+For the PostgreSQL, ESCO, and optional Gemini team workflow, use
+[`docs/TEAM_SETUP.md`](docs/TEAM_SETUP.md).
 
 ## First-time setup
 
