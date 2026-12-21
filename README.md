@@ -72,10 +72,10 @@ follow [`docs/DEFENSE_SCREENSHOTS.md`](docs/DEFENSE_SCREENSHOTS.md).
 - Python 3.12+
 - PostgreSQL 14+ (running locally or reachable over the network)
 - Optional: the system libraries used by WeasyPrint for exact HTML-to-PDF
-  rendering (Pango, Cairo, GDK-Pixbuf). The styled ReportLab renderer works
-  without them. On Debian/Ubuntu:
+  rendering (Pango, HarfBuzz). The styled ReportLab renderer works for English
+  without them, but Nepali CVs need them. On Debian/Ubuntu:
   ```bash
-  sudo apt-get install libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf2.0-0 libcairo2
+  sudo apt-get install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0
   ```
 
 ## Repository structure

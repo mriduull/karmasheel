@@ -2,15 +2,30 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'">
 <title>{{ full_name }} - CV</title>
 <style>
+    {% if pdf_fonts %}
+    @font-face {
+        font-family: "CV Devanagari";
+        font-weight: 400;
+        src: url("{{ pdf_fonts.regular }}") format("truetype");
+    }
+
+    @font-face {
+        font-family: "CV Devanagari";
+        font-weight: 700;
+        src: url("{{ pdf_fonts.bold }}") format("truetype");
+    }
+    {% endif %}
+
     @page {
         size: A4;
         margin: 2cm;
     }
 
     body {
-        font-family: "DejaVu Sans", Arial, sans-serif;
+        font-family: "DejaVu Sans", Arial, "CV Devanagari", sans-serif;
         color: #1a1a1a;
         font-size: 12px;
         line-height: 1.5;

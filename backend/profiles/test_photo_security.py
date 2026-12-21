@@ -19,8 +19,9 @@ from .photos import (
     MAX_PHOTO_BYTES,
     InvalidPhoto,
     detect_photo_format,
-    open_photo,
-    validate_photo_upload,
+    is_normalized_photo,
+    normalize_photo_upload,
+    photo_decoding,
 )
 
 TYPES = {
@@ -97,7 +98,7 @@ class PhotoUploadAPITests(APITestCase):
         self.profile.refresh_from_db()
         self.assertFalse(self.profile.profile_photo)
 
-    def test_valid_photos_are_stored_unchanged(self):
+    def test_valid_photos_are_stored_as_clean_jpegs(self):
         cases = {
             "jpeg": ("JPEG", "RGB", {}),
             "progressive jpeg": ("JPEG", "RGB", {"progressive": True}),
@@ -116,7 +117,7 @@ class PhotoUploadAPITests(APITestCase):
                 self.assertEqual(response.status_code, 200, response.data)
                 self.profile.refresh_from_db()
                 with self.profile.profile_photo.open("rb") as stored:
-                    self.assertEqual(stored.read(), data)
+                    self.assertTrue(is_normalized_photo(stored.read()))
 
     def test_photo_at_the_dimension_limit_is_accepted(self):
         for size in ((4096, 3906), (4000, 4000)):
@@ -133,7 +134,10 @@ class PhotoUploadAPITests(APITestCase):
         self.send(encode(picture(), "PNG"))
         response = self.send(encode(picture(), "WEBP"), *TYPES["WEBP"])
         self.assertEqual(response.status_code, 200, response.data)
-        self.assertIn(".webp", response.data["profile_photo_url"])
+        self.assertRegex(
+            response.data["profile_photo_url"],
+            r"/media/worker_profile_photos/[0-9a-f]{32}\.jpg$",
+        )
 
         response = self.client.patch(self.url, {"profile_photo": None}, format="json")
         self.assertEqual(response.status_code, 200, response.data)
@@ -255,8 +259,33 @@ class PhotoUploadAPITests(APITestCase):
                 self.assert_refused(response)
                 self.assertIn("Animated", str(response.data["profile_photo"][0]))
 
-    def test_jpeg_holding_several_pictures_is_refused(self):
-        self.assert_refused(self.send(jpeg_with_two_pictures(), *TYPES["JPEG"]))
+    def test_phone_jpeg_holding_several_pictures_keeps_the_first(self):
+        response = self.send(jpeg_with_two_pictures(), *TYPES["JPEG"])
+        self.assertEqual(response.status_code, 200, response.data)
+        self.profile.refresh_from_db()
+        with self.profile.profile_photo.open("rb") as stored:
+            data = stored.read()
+        self.assertEqual(Image.open(BytesIO(data)).size, (64, 48))
+        self.assertTrue(is_normalized_photo(data))
+
+    def test_webp_has_a_lower_pixel_limit(self):
+        for size, accepted in (((2000, 2000), True), ((2001, 2000), False)):
+            with self.subTest(size=size):
+                data = encode(Image.new("RGB", size, "navy"), "WEBP", method=0)
+                response = self.send(data, *TYPES["WEBP"])
+                self.assertEqual(response.status_code, 200 if accepted else 400)
+        self.assertIn("4 megapixels", str(response.data["profile_photo"][0]))
+
+    def test_busy_decoder_asks_the_client_to_retry(self):
+        with (
+            patch("profiles.photos.PHOTO_LOCK_TIMEOUT", 0.1),
+            photo_decoding(),
+        ):
+            response = self.send(encode(picture(), "PNG"))
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response["Retry-After"], "5")
+        self.profile.refresh_from_db()
+        self.assertFalse(self.profile.profile_photo)
 
 
 class PhotoValidationTests(SimpleTestCase):
@@ -267,20 +296,10 @@ class PhotoValidationTests(SimpleTestCase):
             header = encode(picture(), image_format)[:16]
             self.assertEqual(detect_photo_format(header), image_format)
 
-    def test_upload_is_rewound_whether_accepted_or_refused(self):
-        accepted = upload(encode(picture(), "PNG"))
-        validate_photo_upload(accepted)
-        self.assertEqual(accepted.tell(), 0)
-
-        refused = upload(b"\x89PNG\r\n\x1a\n" + b"junk" * 20)
+    def test_claimed_size_is_not_needed_to_find_a_truncated_webp(self):
+        data = encode(picture(), "WEBP")
         with self.assertRaises(InvalidPhoto):
-            validate_photo_upload(refused)
-        self.assertEqual(refused.tell(), 0)
-
-    def test_opening_a_photo_does_not_decode_it(self):
-        with patch("PIL.ImageFile.ImageFile.load", side_effect=AssertionError):
-            image = open_photo(BytesIO(encode(picture(), "PNG")))
-        self.assertEqual(image.size, (64, 48))
+            normalize_photo_upload(upload(data[:-8], *TYPES["WEBP"]))
 
 
 class AdminPhotoTests(APITestCase):
@@ -300,9 +319,9 @@ class AdminPhotoTests(APITestCase):
         return form_class(data or {}, files or {}, instance=self.profile)
 
     def test_staff_uploads_get_the_same_checks(self):
-        self.assertTrue(
-            self.form({"profile_photo": upload(encode(picture(), "PNG"))}).is_valid()
-        )
+        form = self.form({"profile_photo": upload(encode(picture(), "PNG"))})
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertTrue(is_normalized_photo(form.cleaned_data["profile_photo"].read()))
         form = self.form({"profile_photo": upload(b"<svg></svg>")})
         self.assertFalse(form.is_valid())
         self.assertIn("profile_photo", form.errors)

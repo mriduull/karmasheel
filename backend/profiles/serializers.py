@@ -1,4 +1,5 @@
-from rest_framework import serializers
+from rest_framework import serializers, status
+from rest_framework.exceptions import APIException
 
 from taxonomy.models import SkillTag
 from taxonomy.services import (
@@ -9,7 +10,14 @@ from taxonomy.services import (
 )
 
 from .models import EmployerProfile, WorkerProfile
-from .photos import InvalidPhoto, validate_photo_upload
+from .photos import InvalidPhoto, PhotoProcessingBusy, normalize_photo_upload
+
+
+class PhotoServiceBusy(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = "Photos are busy right now. Try again in a few seconds."
+    default_code = "photo_service_busy"
+    wait = 5  # Sent as the Retry-After header.
 
 
 def _validate_coordinate_pair(attrs, instance):
@@ -163,11 +171,11 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
             return value
 
         try:
-            validate_photo_upload(value)
+            return normalize_photo_upload(value)
         except InvalidPhoto as exc:
             raise serializers.ValidationError(str(exc)) from exc
-
-        return value
+        except PhotoProcessingBusy as exc:
+            raise PhotoServiceBusy from exc
 
     def _skill_summary(self, skill):
         if skill is None:

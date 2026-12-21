@@ -1,6 +1,12 @@
 from django.conf import settings
 from django.core.validators import FileExtensionValidator, MaxValueValidator, MinValueValidator, RegexValidator
-from django.db import models
+from django.db import models, router, transaction
+
+from .photo_storage import (
+    delete_photo_after_commit,
+    note_new_photo,
+    remove_photo_file,
+)
 
 
 pan_vat_number_validator = RegexValidator(
@@ -72,6 +78,72 @@ class WorkerProfile(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     updated_at = models.DateTimeField(auto_now=True)
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        instance = super().from_db(db, field_names, values)
+        instance._remember_photo()
+        return instance
+
+    def refresh_from_db(self, using=None, fields=None, from_queryset=None):
+        super().refresh_from_db(using=using, fields=fields, from_queryset=from_queryset)
+        if fields is None or "profile_photo" in fields:
+            self._remember_photo()
+
+    def _remember_photo(self):
+        # Read past the field's descriptor, which would load a deferred value.
+        self._stored_photo = str(self.__dict__.get("profile_photo") or "")
+
+    def save(self, *args, **kwargs):
+        """Save, and remove the previous photo file once the change commits.
+
+        Another request may have replaced the photo since this instance was
+        loaded. If this instance did not change the photo itself, it keeps the
+        newer one rather than writing back the name of a deleted file.
+        """
+
+        update_fields = kwargs.get("update_fields")
+        touches_photo = (
+            "profile_photo" not in self.get_deferred_fields()
+            and (update_fields is None or "profile_photo" in update_fields)
+        )
+        if not touches_photo:
+            return super().save(*args, **kwargs)
+
+        using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
+        photo = self.profile_photo
+        is_new_file = bool(photo) and not photo._committed
+        try:
+            with transaction.atomic(using=using):
+                previous = None
+                if self.pk is not None:
+                    previous = (
+                        type(self)
+                        ._base_manager.using(using)
+                        .select_for_update()
+                        .filter(pk=self.pk)
+                        .values_list("profile_photo", flat=True)
+                        .first()
+                    )
+                previous = previous or ""
+                unchanged = not is_new_file and str(photo or "") == getattr(
+                    self, "_stored_photo", None
+                )
+                if unchanged and previous != str(photo or ""):
+                    self.profile_photo = previous
+                super().save(*args, **kwargs)
+                current = str(self.profile_photo or "")
+                if previous != current:
+                    delete_photo_after_commit(type(self), previous, using)
+        except BaseException:
+            if is_new_file and self.profile_photo._committed:
+                # Written a moment ago under a new name, so nothing refers to it.
+                remove_photo_file(self.profile_photo.storage, self.profile_photo.name)
+                self.profile_photo = getattr(self, "_stored_photo", "")
+            raise
+        if is_new_file:
+            note_new_photo(current)
+        self._stored_photo = current
 
     def __str__(self) -> str:
         return f"Worker profile: {self.user.username}"

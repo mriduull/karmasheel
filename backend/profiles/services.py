@@ -20,9 +20,8 @@ import logging
 import mimetypes
 import os
 import shutil
-import subprocess
 import sys
-import tempfile
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 
@@ -46,14 +45,20 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from .photos import InvalidPhoto, open_photo, photo_decoding
+from .pdf_browser import print_to_pdf
+from .photos import InvalidPhoto, is_normalized_photo, normalize_photo
 
 logger = logging.getLogger(__name__)
 
 MAX_SUMMARY_SKILLS = 6
+FONT_DIR = Path(__file__).resolve().parent / "fonts"
 _NOT_CHECKED = object()
 _weasyprint_available = _NOT_CHECKED
 _browser_executable = _NOT_CHECKED
+
+
+class CVRenderingUnavailable(Exception):
+    """No available PDF renderer can show this CV correctly."""
 
 
 def _profile_photo_data_uri(worker_profile):
@@ -380,17 +385,55 @@ def _photo_bytes(data_uri):
     return base64.b64decode(data_uri.split(",", 1)[1], validate=True)
 
 
-def _is_permitted_photo(data_uri):
-    """Whether a stored photo may be handed to a PDF renderer.
+def _pdf_photo_data_uri(data_uri):
+    """Return the stored photo in a form that is safe to give a PDF renderer.
 
-    Uploads are validated, but a stored file may predate the current checks.
-    Renderers guess the format themselves, and WeasyPrint falls back to SVG,
-    which can reference other resources.
+    Photos stored before uploads were re-encoded may be large, carry private
+    metadata or not be photos at all, so they are converted here. One that
+    cannot be converted is left out of the CV.
     """
 
+    if not data_uri:
+        return None
     try:
-        open_photo(BytesIO(_photo_bytes(data_uri))).close()
+        data = _photo_bytes(data_uri)
+        if not is_normalized_photo(data):
+            data = normalize_photo(data)
     except (binascii.Error, InvalidPhoto):
+        logger.warning("Left an unusable stored photo out of a CV")
+        return None
+    return f"data:image/jpeg;base64,{base64.b64encode(data).decode('ascii')}"
+
+
+@lru_cache(maxsize=1)
+def _pdf_fonts():
+    """The bundled Devanagari font, inline so that rendering needs no file access."""
+
+    return {
+        weight: "data:font/ttf;base64,"
+        + base64.b64encode(
+            (FONT_DIR / f"NotoSansDevanagari-{weight.title()}.ttf").read_bytes()
+        ).decode("ascii")
+        for weight in ("regular", "bold")
+    }
+
+
+def _portable_renderer_supports(context):
+    """Whether ReportLab's built-in fonts have every character of the CV.
+
+    They cover Western European text only and print a black box for the rest.
+    """
+
+    text = [
+        context["full_name"],
+        context["address"],
+        context["phone_number"],
+        context["professional_summary"],
+        *(skill.name for skill in context["skills"]),
+    ]
+    try:
+        "".join(str(value or "") for value in text).encode("cp1252")
+    except UnicodeEncodeError:
         return False
     return True
 
@@ -402,7 +445,9 @@ def _reportlab_profile_photo(data_uri):
         return None
 
     try:
-        with photo_decoding, open_photo(BytesIO(_photo_bytes(data_uri))) as source:
+        with PillowImage.open(
+            BytesIO(_photo_bytes(data_uri)), formats=("JPEG",)
+        ) as source:
             oriented = ImageOps.exif_transpose(source)
             fitted = ImageOps.fit(
                 oriented.convert("RGBA"),
@@ -754,58 +799,39 @@ def _find_chromium_browser():
 def _render_pdf_with_browser(html_string):
     """Use headless Edge/Chrome as a Unicode-capable local PDF renderer."""
 
+    if not settings.CV_PDF_ALLOW_BROWSER:
+        return None
+
     executable = _find_chromium_browser()
     if executable is None:
         return None
+    return print_to_pdf(executable, html_string)
 
-    try:
-        with tempfile.TemporaryDirectory(prefix="workforce-matching-cv-") as temp_dir:
-            temp_path = Path(temp_dir)
-            html_path = temp_path / "cv.html"
-            pdf_path = temp_path / "cv.pdf"
-            browser_profile_path = temp_path / "browser-profile"
-            html_path.write_text(html_string, encoding="utf-8")
 
-            result = subprocess.run(
-                [
-                    executable,
-                    "--headless=new",
-                    "--disable-background-networking",
-                    "--disable-extensions",
-                    "--disable-gpu",
-                    "--disable-sync",
-                    "--no-first-run",
-                    "--no-pdf-header-footer",
-                    f"--user-data-dir={browser_profile_path}",
-                    f"--print-to-pdf={pdf_path}",
-                    html_path.as_uri(),
-                ],
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=30,
-            )
-
-            if result.returncode == 0 and pdf_path.is_file():
-                pdf_bytes = pdf_path.read_bytes()
-                if pdf_bytes.startswith(b"%PDF"):
-                    return pdf_bytes
-    except (OSError, subprocess.SubprocessError):
-        return None
-
-    return None
+def _render_portable_pdf(context):
+    if not _portable_renderer_supports(context):
+        # An unreadable CV is worse than none: the worker might send it.
+        logger.error(
+            "A CV needs characters that only the WeasyPrint renderer can show, "
+            "and it is not available"
+        )
+        raise CVRenderingUnavailable
+    return _build_reportlab_pdf(context)
 
 
 def render_worker_cv_pdf(worker_profile):
     context = build_worker_cv_context(worker_profile)
-    photo = context["profile_photo_data_uri"]
-    if photo and not _is_permitted_photo(photo):
-        context["profile_photo_data_uri"] = None
-    html_string = render_to_string("profiles/worker_cv.html", context)
+    context["profile_photo_data_uri"] = _pdf_photo_data_uri(
+        context["profile_photo_data_uri"]
+    )
     engine = getattr(settings, "CV_PDF_ENGINE", "auto")
 
     if engine == "basic":
-        return _build_reportlab_pdf(context)
+        return _render_portable_pdf(context)
+
+    html_string = render_to_string(
+        "profiles/worker_cv.html", {**context, "pdf_fonts": _pdf_fonts()}
+    )
 
     if engine == "browser":
         renderers = (_render_pdf_with_browser, _render_pdf_with_weasyprint)
@@ -829,4 +855,4 @@ def render_worker_cv_pdf(worker_profile):
         if pdf_bytes is not None:
             return pdf_bytes
 
-    return _build_reportlab_pdf(context)
+    return _render_portable_pdf(context)

@@ -22,10 +22,10 @@ trust the repository (`backend/config/settings.py`, `backend/requirements.txt`
   `engines` version; this environment currently runs Node v24.18.0 / npm
   11.16.0. Any reasonably recent Node LTS (20+) should work.
 - **Optional system libraries for WeasyPrint** (exact HTML-to-PDF rendering;
-  the styled ReportLab renderer works without them) —
+  the styled ReportLab renderer works without them, but not for Nepali) —
   on Debian/Ubuntu:
   ```bash
-  sudo apt-get install libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf2.0-0 libcairo2
+  sudo apt-get install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0
   ```
 - **VS Code** (optional) — not required, no editor-specific config is
   committed (`.vscode/` is gitignored).
@@ -117,7 +117,7 @@ the comments inside `.env.example` for what each variable does.
 | `DJANGO_DEBUG` | No (defaults `False`) | `True` for local development. `seed_demo` refuses to run when this is `False`. |
 | `DJANGO_ALLOWED_HOSTS` | Yes outside tests | Comma-separated backend hostnames. The example includes `localhost,127.0.0.1`. |
 | `CSRF_TRUSTED_ORIGINS` | No for local same-origin admin | Required for deployed HTTPS admin origins; see `DEPLOYMENT.md`. |
-| `CV_PDF_ENGINE` | No (defaults `auto`) | `auto`, `weasyprint`, `browser`, or portable styled `basic`. |
+| `CV_PDF_ENGINE` | No (defaults `auto`) | `auto`, `weasyprint`, `browser` (development only), or portable styled `basic` (no Nepali). |
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Yes | PostgreSQL connection settings. |
 | `DB_HOST` | No (defaults `localhost`) | PostgreSQL host. |
 | `DB_PORT` | No (defaults `5432`) | PostgreSQL port. |

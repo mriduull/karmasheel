@@ -3,11 +3,12 @@ from django.contrib import admin
 from django.core.files.uploadedfile import UploadedFile
 
 from .models import EmployerProfile, WorkerProfile
-from .photos import InvalidPhoto, validate_photo_upload
+from .photo_storage import discard_new_photos_on_error
+from .photos import InvalidPhoto, PhotoProcessingBusy, normalize_photo_upload
 
 
 class WorkerProfileAdminForm(forms.ModelForm):
-    """Apply the API's photo checks to photos uploaded by staff."""
+    """Process photos like the API does when staff upload them."""
 
     class Meta:
         model = WorkerProfile
@@ -18,9 +19,13 @@ class WorkerProfileAdminForm(forms.ModelForm):
         # An unchanged photo is the stored file and a cleared one is False.
         if isinstance(photo, UploadedFile):
             try:
-                validate_photo_upload(photo)
+                return normalize_photo_upload(photo)
             except InvalidPhoto as exc:
                 raise forms.ValidationError(str(exc)) from exc
+            except PhotoProcessingBusy as exc:
+                raise forms.ValidationError(
+                    "Photos are busy right now. Try again in a few seconds."
+                ) from exc
         return photo
 
 
@@ -57,6 +62,12 @@ class WorkerProfileAdmin(admin.ModelAdmin):
     autocomplete_fields = ("user", "skills")
 
     readonly_fields = ("created_at", "updated_at")
+
+    def changeform_view(self, request, *args, **kwargs):
+        # The admin saves inside its own transaction, which can still roll back
+        # after the photo has been written.
+        with discard_new_photos_on_error(self.model):
+            return super().changeform_view(request, *args, **kwargs)
 
     fieldsets = (
         ("Account", {"fields": ("user",)}),

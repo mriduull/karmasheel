@@ -21,4 +21,5 @@ findings in 5 packages. The audit stays enabled and nothing is ignored.
 2. Frontend packages, and an `npm audit` step in CI.
 3. SimpleJWT 5.5.1 returns 500 instead of 401 for a correctly signed refresh token without a `jti`
    claim. Creating one needs the signing key.
-4. The WeasyPrint tests are skipped where Pango is missing. Check that CI runs them.
+4. CI now installs Pango and fails if the WeasyPrint tests cannot run. Confirm on the first CI run.
+5. The deployment blockers listed in `docs/DEPLOYMENT.md`.

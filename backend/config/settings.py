@@ -303,12 +303,17 @@ LOGGING = {
 
 # CV PDF renderer. ``auto`` prefers WeasyPrint on Unix-like deployment
 # environments and a locally installed Chromium browser on Windows, then
-# falls back to the portable styled ReportLab renderer.
+# falls back to the portable styled ReportLab renderer. That one cannot show
+# Nepali, so a CV that needs it is refused instead.
 CV_PDF_ENGINE = os.getenv("CV_PDF_ENGINE", "auto").strip().lower()
 if CV_PDF_ENGINE not in {"auto", "basic", "browser", "weasyprint"}:
     raise ImproperlyConfigured(
         "CV_PDF_ENGINE must be one of: auto, basic, browser, weasyprint."
     )
+# A browser is too large an attack surface for a production CV renderer.
+CV_PDF_ALLOW_BROWSER = DEBUG
+if CV_PDF_ENGINE == "browser" and not CV_PDF_ALLOW_BROWSER:
+    raise ImproperlyConfigured("CV_PDF_ENGINE=browser is for development only.")
 
 
 # Skill-normalization service (Week 2)

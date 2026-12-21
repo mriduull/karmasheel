@@ -28,16 +28,73 @@ https://app.example.com       React frontend
 https://api.example.com       Django API and admin
 ```
 
-For `CV_PDF_ENGINE=weasyprint`, install Pango/Cairo/GDK-Pixbuf in the
-backend image. On Debian/Ubuntu-based hosts:
+For `CV_PDF_ENGINE=weasyprint`, install Pango and HarfBuzz in the backend
+image. On Debian/Ubuntu-based hosts:
 
 ```bash
 apt-get update && apt-get install -y \
-  libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0 libcairo2
+  libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0 \
+  fonts-dejavu-core
 ```
 
-If the provider cannot install those libraries, use `CV_PDF_ENGINE=basic`
-to select the portable styled ReportLab renderer and verify it in staging.
+The Nepali font (Noto Sans Devanagari, SIL Open Font License) is part of the
+repository, in `backend/profiles/fonts/`.
+
+If the provider cannot install those libraries, `CV_PDF_ENGINE=basic` selects
+the portable ReportLab renderer. It cannot show Nepali: the download of a CV
+that contains any returns 503 with an explanation, never a PDF with black boxes.
+`CV_PDF_ENGINE=browser` is for development and is refused when `DEBUG` is off.
+
+### Photo limits
+
+| Upload | Largest size |
+|---|---|
+| Any | 2 MB, 4096 px per side |
+| JPG, PNG | 16 megapixels |
+| WebP | 4 megapixels |
+| Progressive JPG, 4:2:2 colour | 13.5 megapixels |
+| Progressive JPG, 4:4:4 colour | 9 megapixels |
+| Progressive JPG, CMYK | 6.75 megapixels |
+
+They keep the extra memory for decoding one photo below 80 MB.
+
+### Known limitation: copying Nepali text from a PDF
+
+Nepali is drawn correctly, but searching a CV or copying text from it is not
+always exact. A PDF gives each glyph one text value, while Devanagari reuses the
+same vowel-sign glyphs in different combinations. Some signs are therefore
+extracted changed, moved or doubled. For example, काठमाडौं (Kathmandu) is shown
+correctly but is extracted as काठमाडां. In a check of 26 common words, 17 were not
+extracted exactly. Short words such as नेपाल are usually exact.
+
+This affects text search, screen readers and software that reads CVs. It is to be
+investigated during the final PDF deployment verification. The tests check the
+drawn text separately and do not rely on extraction.
+
+### Open deployment blockers
+
+1. **Photo storage.** Render's free plan has no persistent disk, so photos are
+   lost on every restart and deployment. `render.yaml` also leaves media serving
+   off, so photo links return 404.
+2. **Photo privacy.** Where media serving is on, anyone with a photo's link can
+   open it without signing in. Names are random, but links can be shared.
+3. **WeasyPrint on Render.** Not tested. Render does not list Pango among its
+   native packages. Until a test deployment passes, keep the `basic` engine.
+4. **Python version.** `render.yaml` does not set one, and Render's default for
+   new services is newer than the 3.12 that CI tests.
+5. **E5 model memory.** About 794 MB per process, against 512 MB on the free
+   plan.
+
+### Photos stored before uploads were re-encoded
+
+`python manage.py normalize_profile_photos` reports which stored photos still
+hold original files and lists unused files. `--apply` converts the photos and
+permanently deletes the originals. The upload limits apply here too: photos that
+are too large to decode safely are listed and left unchanged. Back up the media directory first, and note
+that the backup keeps the private metadata.
+
+Photo decoding is limited to one at a time per host through a lock file in the
+temporary directory. Several hosts each have their own limit.
 
 ## 2. Backend environment
 

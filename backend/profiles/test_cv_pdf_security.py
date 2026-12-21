@@ -1,6 +1,10 @@
 """Real PDF rendering of the worker CV, and what rendering may access."""
 
+import os
 import re
+import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -15,13 +19,15 @@ from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from fontTools.ttLib import TTFont
 from PIL import Image, ImageFile
 
 from taxonomy.models import Category, SkillTag, Subcategory
 
-from . import services
+from . import pdf_browser, services
 from .models import WorkerProfile
-from .photos import InvalidPhoto, validate_photo_upload
+from .pdf_browser import print_to_pdf
+from .photos import InvalidPhoto, is_normalized_photo, normalize_photo_upload
 
 # Importing WeasyPrint changes a Pillow setting for the whole process. Restore it
 # so that importing this module does not affect other tests.
@@ -32,12 +38,28 @@ except (ImportError, OSError):
     weasyprint = None
 ImageFile.LOAD_TRUNCATED_IMAGES = _load_truncated_images
 
+# CI sets this so that a missing library fails the run instead of skipping tests.
+TOOLS_REQUIRED = os.environ.get("CV_PDF_TESTS_REQUIRED") == "1"
+
 needs_weasyprint = unittest.skipIf(
-    weasyprint is None, "WeasyPrint's native libraries (Pango) are not installed"
+    weasyprint is None and not TOOLS_REQUIRED,
+    "WeasyPrint's native libraries (Pango) are not installed",
+)
+needs_poppler = unittest.skipIf(
+    not (shutil.which("pdftotext") and shutil.which("pdftoppm")) and not TOOLS_REQUIRED,
+    "Poppler's command-line tools are not installed",
 )
 
 NEPALI_NAME = "रमेश श्रेष्ठ"
 NEPALI_ADDRESS = "काठमाडौं, नेपाल"
+
+
+class RequiredToolsTests(unittest.TestCase):
+    @unittest.skipUnless(TOOLS_REQUIRED, "Only checked where the tools are required")
+    def test_required_tools_are_installed(self):
+        self.assertIsNotNone(weasyprint, "WeasyPrint cannot load its libraries")
+        self.assertIsNotNone(shutil.which("pdftotext"))
+        self.assertIsNotNone(shutil.which("pdftoppm"))
 
 
 def pdf_streams(pdf):
@@ -55,14 +77,34 @@ def pdf_streams(pdf):
 def pdf_characters(pdf):
     """Characters the PDF maps its glyphs to, i.e. text a reader can copy."""
 
-    characters = set()
-    for stream in pdf_streams(pdf):
-        if b"begincmap" not in stream:
-            continue
-        for block in re.findall(rb"beginbfchar(.*?)endbfchar", stream, re.DOTALL):
-            for target in re.findall(rb"<[0-9A-Fa-f]+>\s*<([0-9A-Fa-f]+)>", block):
-                characters |= set(bytes.fromhex(target.decode()).decode("utf-16-be"))
-    return characters
+    return {
+        character
+        for glyphs in pdf_fonts(pdf).values()
+        for text in glyphs.values()
+        for character in text
+    }
+
+
+def pdf_fonts(pdf):
+    """Embedded font names, each with its used glyph IDs and their characters."""
+
+    objects = b"\n".join([pdf, *pdf_streams(pdf)])
+    fonts = {}
+    for name, number in re.findall(
+        rb"/BaseFont /([^/\s]+)/ToUnicode (\d+) 0 R", objects
+    ):
+        # Streams are stored as separate, numbered objects.
+        start = re.search(rb"(?m)^" + number + rb" 0 obj", pdf).start()
+        character_map = pdf_streams(pdf[start:])[0]
+        glyphs = {}
+        for block in re.findall(rb"beginbfchar(.*?)endbfchar", character_map, re.DOTALL):
+            for glyph, target in re.findall(
+                rb"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]*)>", block
+            ):
+                text = bytes.fromhex(target.decode()).decode("utf-16-be")
+                glyphs[int(glyph, 16)] = text
+        fonts[name.decode()] = glyphs
+    return fonts
 
 
 class CVTestsBase(TestCase):
@@ -107,6 +149,16 @@ class CVTestsBase(TestCase):
             buffer, image_format, **options
         )
         self.store_photo(buffer.getvalue(), f"photo.{image_format.lower()}")
+
+    def download(self):
+        token = self.client.post(
+            reverse("accounts:login"),
+            {"username": "cv-worker", "password": "WorkerPassword123!"},
+        ).json()["access"]
+        return self.client.get(
+            reverse("profiles:worker_cv_pdf"),
+            headers={"authorization": f"Bearer {token}"},
+        )
 
     def assert_valid_pdf(self, pdf):
         self.assertTrue(pdf.startswith(b"%PDF-"))
@@ -156,6 +208,56 @@ class PortableRendererTests(CVTestsBase):
                 self.assertIn(b"Ramesh Shrestha", pdf)
 
 
+    def test_nepali_is_refused_instead_of_printed_as_boxes(self):
+        for field, value in (("first_name", "रमेश"), ("address", "काठमाडौं")):
+            with self.subTest(field):
+                if field == "address":
+                    self.profile.address = value
+                else:
+                    self.user.first_name = value
+                with self.assertLogs("profiles.services", "ERROR"):
+                    with self.assertRaises(services.CVRenderingUnavailable):
+                        services.render_worker_cv_pdf(self.profile)
+                self.user.first_name, self.profile.address = "Ramesh", "Kathmandu"
+
+    def test_refusal_reaches_the_worker_as_a_clear_message(self):
+        self.profile.address = NEPALI_ADDRESS
+        self.profile.save()
+        with self.assertLogs("profiles.services", "ERROR"):
+            response = self.download()
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("Nepali", response.json()["detail"])
+        self.assertNotIn("Content-Disposition", response)
+
+    def test_missing_native_renderer_never_yields_boxes(self):
+        self.profile.address = NEPALI_ADDRESS
+        with (
+            override_settings(CV_PDF_ENGINE="weasyprint"),
+            patch.object(services, "_weasyprint_available", False),
+            patch.object(services, "_render_pdf_with_browser", return_value=None),
+            self.assertLogs("profiles.services", "ERROR"),
+            self.assertRaises(services.CVRenderingUnavailable),
+        ):
+            services.render_worker_cv_pdf(self.profile)
+
+    def test_western_european_text_still_works(self):
+        self.user.last_name = "Müller–Šimek"
+        self.assert_valid_pdf(services.render_worker_cv_pdf(self.profile))
+
+    def test_older_photos_are_cleaned_before_rendering(self):
+        exif = Image.Exif()
+        exif[0x010E] = "PRIVATE-MARKER"
+        self.store_valid_photo("JPEG", exif=exif)
+        with patch.object(
+            services, "_build_reportlab_pdf", return_value=b"%PDF"
+        ) as renderer:
+            services.render_worker_cv_pdf(self.profile)
+        photo = renderer.call_args.args[0]["profile_photo_data_uri"]
+        data = services._photo_bytes(photo)
+        self.assertTrue(is_normalized_photo(data))
+        self.assertNotIn(b"PRIVATE-MARKER", data)
+
+
 @needs_weasyprint
 @override_settings(CV_PDF_ENGINE="weasyprint")
 class WeasyPrintRendererTests(CVTestsBase):
@@ -176,14 +278,7 @@ class WeasyPrintRendererTests(CVTestsBase):
 
     def test_download_endpoint_returns_a_weasyprint_pdf(self):
         self.store_valid_photo()
-        token = self.client.post(
-            reverse("accounts:login"),
-            {"username": "cv-worker", "password": "WorkerPassword123!"},
-        ).json()["access"]
-        response = self.client.get(
-            reverse("profiles:worker_cv_pdf"),
-            headers={"authorization": f"Bearer {token}"},
-        )
+        response = self.download()
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "application/pdf")
         self.assert_valid_pdf(response.content)
@@ -193,28 +288,103 @@ class WeasyPrintRendererTests(CVTestsBase):
             pdf_characters(response.content),
         )
 
+    def test_download_endpoint_returns_a_nepali_pdf(self):
+        self.make_nepali()
+        response = self.download()
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(".pdf", response["Content-Disposition"])
+        self.assertTrue(
+            any("CV-Devanagari" in name for name in pdf_fonts(response.content))
+        )
+
     def test_every_photo_format_is_embedded(self):
         for image_format in ("PNG", "JPEG", "WEBP"):
             with self.subTest(image_format):
                 self.store_valid_photo(image_format)
                 self.assertRegex(self.render(), rb"/Subtype\s*/Image")
 
-    def test_nepali_text_is_kept_as_text(self):
+    def make_nepali(self, address=NEPALI_ADDRESS):
         self.user.first_name, self.user.last_name = NEPALI_NAME.split()
         self.user.save()
-        self.profile.address = NEPALI_ADDRESS
+        self.profile.address = address
         self.profile.save()
-        pdf = self.render()
-        if not any("DEVANAGARI" in name for name in self.devanagari_names(pdf)):
-            self.skipTest("No Devanagari font is installed")
+
+    def test_nepali_uses_the_bundled_font_with_every_character(self):
+        self.make_nepali()
+        fonts = pdf_fonts(self.render())
+        nepali = {name: used for name, used in fonts.items() if "CV-Devanagari" in name}
+        # The name is a bold heading and the address is regular text.
+        self.assertEqual(len(nepali), 2, fonts)
+        mapped = set()
+        shaped = False
+        for name, used in nepali.items():
+            weight = "Bold" if "Bold" in name else "Regular"
+            font = TTFont(services.FONT_DIR / f"NotoSansDevanagari-{weight}.ttf")
+            mapped |= set("".join(used.values()))
+            # Joined letters have glyphs that no single character maps to, so
+            # using one shows that the text was shaped and not just printed.
+            plain = {font.getGlyphID(glyph) for glyph in font.getBestCmap().values()}
+            shaped |= bool(set(used) - plain)
         # Shaping merges some letters into one glyph, so compare base letters.
-        self.assertLessEqual(set("रमशकठडनपल"), pdf_characters(pdf))
+        self.assertLessEqual(set("रमशकठडनपल"), mapped)
+        self.assertTrue(shaped)
 
-    @staticmethod
-    def devanagari_names(pdf):
-        import unicodedata
+        # Glyph 0 is the empty box that stands for a missing character. The text
+        # behind it can still be extracted, so extraction alone proves nothing.
+        for name, used in fonts.items():
+            self.assertNotIn(0, used, name)
 
-        return [unicodedata.name(char, "") for char in pdf_characters(pdf)]
+    @needs_poppler
+    def test_nepali_english_and_mixed_text_can_be_extracted(self):
+        """Extraction of simple Nepali is exact.
+
+        It is not for every word. A PDF maps each glyph to one text, but Nepali
+        reuses vowel-sign glyphs in different combinations, so some signs come
+        out changed or moved although the page shows them correctly.
+        """
+
+        self.make_nepali("Ward 5, नेपाल, Nepal")
+        text = self.extract(self.render())
+        for expected in (NEPALI_NAME, "Ward 5, नेपाल, Nepal", "Panel Wiring"):
+            self.assertIn(expected, text)
+
+    @needs_poppler
+    def test_nepali_name_is_drawn_joined(self):
+        """Compare the drawn name with the same letters forced apart."""
+
+        self.make_nepali()
+        joined = self.name_width(self.render())
+        # A zero-width non-joiner after each virama keeps the letters separate.
+        self.user.first_name = self.user.first_name.replace("्", "्\u200c")
+        self.user.last_name = self.user.last_name.replace("्", "्\u200c")
+        self.user.save()
+        self.assertGreater(self.name_width(self.render()), joined * 1.1)
+
+    def name_width(self, pdf):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "cv.pdf"
+            source.write_bytes(pdf)
+            subprocess.run(
+                ["pdftoppm", "-r", "100", "-png", "-singlefile", source, source],
+                check=True,
+            )
+            page = Image.open(f"{source}.png").convert("L")
+        # The heading band at the top of the page, right of the margin.
+        band = page.crop((0, 70, page.width, 160)).point(lambda value: value < 100)
+        left, _, right, _ = band.getbbox()
+        self.assertGreater(right - left, 20)
+        return right - left
+
+    def extract(self, pdf):
+        return subprocess.run(
+            ["pdftotext", "-layout", "-", "-"], input=pdf, capture_output=True, check=True
+        ).stdout.decode()
+
+    def test_english_cv_keeps_its_font(self):
+        fonts = pdf_fonts(self.render())
+        self.assertFalse([name for name in fonts if "Devanagari" in name], fonts)
+        for used in fonts.values():
+            self.assertNotIn(0, used)
 
 
 class RequestLog(BaseHTTPRequestHandler):
@@ -227,10 +397,8 @@ class RequestLog(BaseHTTPRequestHandler):
         pass
 
 
-@needs_weasyprint
-@override_settings(CV_PDF_ENGINE="weasyprint")
-class WeasyPrintIsolationTests(CVTestsBase):
-    """Rendering must not read local files or make requests."""
+class IsolationBase(CVTestsBase):
+    """A web server and a local file that rendering must not reach."""
 
     def setUp(self):
         super().setUp()
@@ -247,6 +415,10 @@ class WeasyPrintIsolationTests(CVTestsBase):
         self.secret = Path(folder.name) / "secret.txt"
         self.secret.write_text("LOCAL-FILE-SECRET")
 
+
+@needs_weasyprint
+@override_settings(CV_PDF_ENGINE="weasyprint")
+class WeasyPrintIsolationTests(IsolationBase):
     def assert_isolated(self, pdf):
         self.assert_valid_pdf(pdf)
         requested, self.server.requested = self.server.requested, []
@@ -296,7 +468,7 @@ class WeasyPrintIsolationTests(CVTestsBase):
             Image.effect_noise((200, 200), 60).save(buffer, "JPEG")
             damaged = buffer.getvalue()[: len(buffer.getvalue()) // 2]
             with self.assertRaises(InvalidPhoto):
-                validate_photo_upload(
+                normalize_photo_upload(
                     SimpleUploadedFile("photo.jpg", damaged, "image/jpeg")
                 )
 
@@ -315,3 +487,122 @@ class WeasyPrintIsolationTests(CVTestsBase):
             pdf = services.render_worker_cv_pdf(self.profile)
         self.assertNotIn(b"PROFESSIONAL SUMMARY", pdf)
         self.assert_valid_pdf(pdf)
+
+
+class BrowserSettingTests(CVTestsBase):
+    @override_settings(CV_PDF_ALLOW_BROWSER=False)
+    def test_browser_is_never_started_outside_development(self):
+        with (
+            patch.object(services, "_find_chromium_browser") as find,
+            patch.object(services, "print_to_pdf") as start,
+        ):
+            self.assertIsNone(services._render_pdf_with_browser("<p>hi</p>"))
+        find.assert_not_called()
+        start.assert_not_called()
+
+    def test_production_settings_refuse_the_browser_engine(self):
+        # A new process, because settings are read once.
+        result = subprocess.run(
+            [sys.executable, "-c", "import config.settings"],
+            cwd=services.settings.BASE_DIR,
+            env={
+                **os.environ,
+                "DJANGO_DEBUG": "False",
+                "DJANGO_SECRET_KEY": "test-only-key-for-the-production-settings-check-0123456789",
+                "DJANGO_ALLOWED_HOSTS": "api.example.test",
+                "CV_PDF_ENGINE": "browser",
+            },
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("CV_PDF_ENGINE=browser is for development only", result.stderr)
+
+
+class BrowserIsolationTests(IsolationBase):
+    """What a real browser may load. It has no part in production."""
+
+    def setUp(self):
+        super().setUp()
+        with patch.object(services, "_browser_executable", services._NOT_CHECKED):
+            self.browser = services._find_chromium_browser()
+        if self.browser is None:
+            self.skipTest("No Chromium browser is installed")
+
+    def print(self, html):
+        pdf = print_to_pdf(self.browser, html, timeout=60)
+        self.assertIsNotNone(pdf, "The browser did not print the page")
+        return pdf
+
+    def hostile_page(self):
+        web, file = self.origin, self.secret.as_uri()
+        return (
+            f'<link rel="stylesheet" href="{web}/css"><link rel="preconnect" href="{web}">'
+            f'<style>@import url("{web}/import"); body {{ background: url("{web}/bg") }}'
+            f'@font-face {{ font-family: x; src: url("{web}/font") }}</style>'
+            f'<img src="{web}/img"><img src="{file}">'
+            f'<iframe src="{web}/frame"></iframe><iframe src="{file}"></iframe>'
+            f'<object data="{file}"></object><embed src="{file}">'
+            f'<script>document.write("SCRIPT-RAN"); fetch("{web}/js")</script>'
+            '<p style="font-family: x">END-OF-PAGE</p>'
+        )
+
+    def assert_browser_isolated(self, pdf):
+        self.assertEqual(self.server.requested, [])
+        text = subprocess.run(
+            ["pdftotext", "-", "-"], input=pdf, capture_output=True, check=True
+        ).stdout.decode()
+        self.assertIn("END-OF-PAGE", text)
+        self.assertNotIn("LOCAL-FILE-SECRET", text)
+        return text
+
+    @needs_poppler
+    def test_hostile_markup_is_isolated(self):
+        text = self.assert_browser_isolated(self.print(self.hostile_page()))
+        self.assertNotIn("SCRIPT-RAN", text)
+
+    @needs_poppler
+    def test_isolation_does_not_depend_on_the_content_security_policy(self):
+        with patch.object(
+            pdf_browser, "CONTENT_SECURITY_POLICY", "default-src * 'unsafe-inline'"
+        ):
+            text = self.assert_browser_isolated(self.print(self.hostile_page()))
+            # Shows that the policy really was off.
+            self.assertIn("SCRIPT-RAN", text)
+            # Redirecting the whole page must not work either.
+            for target in (self.origin + "/refresh", self.secret.as_uri()):
+                pdf = print_to_pdf(
+                    self.browser,
+                    f'<meta http-equiv="refresh" content="0;url={target}">END-OF-PAGE',
+                    timeout=60,
+                )
+                self.assertEqual(self.server.requested, [])
+                if pdf is not None:
+                    self.assertNotIn(b"LOCAL-FILE-SECRET", b"".join(pdf_streams(pdf)))
+                    text = subprocess.run(
+                        ["pdftotext", "-", "-"], input=pdf, capture_output=True
+                    ).stdout
+                    self.assertNotIn(b"LOCAL-FILE-SECRET", text)
+
+    @needs_poppler
+    @override_settings(CV_PDF_ENGINE="browser", CV_PDF_ALLOW_BROWSER=True)
+    def test_browser_still_renders_a_nepali_cv(self):
+        self.store_valid_photo()
+        self.user.first_name, self.user.last_name = NEPALI_NAME.split()
+        with patch.object(
+            services, "_render_pdf_with_weasyprint", side_effect=AssertionError
+        ):
+            pdf = services.render_worker_cv_pdf(self.profile)
+        text = subprocess.run(
+            ["pdftotext", "-", "-"], input=pdf, capture_output=True, check=True
+        ).stdout.decode()
+        self.assertIn("Panel Wiring", text)
+        self.assertRegex(pdf, rb"/Subtype\s*/Image")
+        embedded = set(re.findall(rb"/FontName\s*/\w+\+([\w-]+)", pdf))
+        self.assertIn(b"NotoSansDevanagari-Bold", embedded)
+
+    def test_an_error_page_is_not_returned_as_a_cv(self):
+        with patch.object(
+            pdf_browser._PageHandler, "do_GET", lambda handler: handler.send_error(500)
+        ):
+            self.assertIsNone(print_to_pdf(self.browser, "<p>hi</p>", timeout=60))

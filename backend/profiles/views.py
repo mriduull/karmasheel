@@ -9,8 +9,17 @@ from rest_framework.views import APIView
 from accounts.permissions import IsEmployer, IsWorker
 
 from .models import EmployerProfile, WorkerProfile
-from .serializers import EmployerProfileSerializer, WorkerProfileSerializer
-from .services import render_worker_cv_html, render_worker_cv_pdf
+from .photos import PhotoProcessingBusy
+from .serializers import (
+    EmployerProfileSerializer,
+    PhotoServiceBusy,
+    WorkerProfileSerializer,
+)
+from .services import (
+    CVRenderingUnavailable,
+    render_worker_cv_html,
+    render_worker_cv_pdf,
+)
 
 
 class WorkerProfileView(APIView):
@@ -158,7 +167,21 @@ class WorkerCVPdfView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        pdf_bytes = render_worker_cv_pdf(profile)
+        try:
+            pdf_bytes = render_worker_cv_pdf(profile)
+        except CVRenderingUnavailable:
+            return Response(
+                {
+                    "detail": (
+                        "Your CV has Nepali or other special characters that PDF "
+                        "download can't show right now. You can still view your CV "
+                        "on this page."
+                    )
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except PhotoProcessingBusy as exc:
+            raise PhotoServiceBusy from exc
         filename = f"cv-{slugify(profile.user.username) or profile.user.id}.pdf"
 
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
