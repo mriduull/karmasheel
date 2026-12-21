@@ -16,6 +16,7 @@ HTML-to-PDF dependencies are unavailable.
 import base64
 import binascii
 import html
+import logging
 import mimetypes
 import os
 import shutil
@@ -28,7 +29,7 @@ from pathlib import Path
 from django.conf import settings
 from django.template.loader import render_to_string
 from PIL import Image as PillowImage
-from PIL import ImageDraw, ImageOps, UnidentifiedImageError
+from PIL import ImageDraw, ImageFile, ImageOps
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
@@ -44,6 +45,10 @@ from reportlab.platypus import (
     Table,
     TableStyle,
 )
+
+from .photos import InvalidPhoto, open_photo, photo_decoding
+
+logger = logging.getLogger(__name__)
 
 MAX_SUMMARY_SKILLS = 6
 _NOT_CHECKED = object()
@@ -371,6 +376,25 @@ class _SkillChipsFlowable(Flowable):
         self.canv.restoreState()
 
 
+def _photo_bytes(data_uri):
+    return base64.b64decode(data_uri.split(",", 1)[1], validate=True)
+
+
+def _is_permitted_photo(data_uri):
+    """Whether a stored photo may be handed to a PDF renderer.
+
+    Uploads are validated, but a stored file may predate the current checks.
+    Renderers guess the format themselves, and WeasyPrint falls back to SVG,
+    which can reference other resources.
+    """
+
+    try:
+        open_photo(BytesIO(_photo_bytes(data_uri))).close()
+    except (binascii.Error, InvalidPhoto):
+        return False
+    return True
+
+
 def _reportlab_profile_photo(data_uri):
     """Return a circular ReportLab image for a validated profile data URI."""
 
@@ -378,10 +402,7 @@ def _reportlab_profile_photo(data_uri):
         return None
 
     try:
-        encoded = data_uri.split(",", 1)[1]
-        image_bytes = base64.b64decode(encoded, validate=True)
-
-        with PillowImage.open(BytesIO(image_bytes)) as source:
+        with photo_decoding, open_photo(BytesIO(_photo_bytes(data_uri))) as source:
             oriented = ImageOps.exif_transpose(source)
             fitted = ImageOps.fit(
                 oriented.convert("RGBA"),
@@ -419,7 +440,7 @@ def _reportlab_profile_photo(data_uri):
         # ReportLab reads file-like image sources lazily while building pages.
         photo._source_buffer = image_buffer
         return photo
-    except (binascii.Error, OSError, UnidentifiedImageError, ValueError):
+    except (OSError, SyntaxError, ValueError):
         return None
 
 
@@ -661,12 +682,25 @@ def _render_pdf_with_weasyprint(html_string):
         # libraries are missing. Cache that outcome so a long-running server
         # does not repeat an expensive import or warning on every download.
         from weasyprint import HTML
+        from weasyprint.urls import URLFetcher
 
-        pdf_bytes = HTML(string=html_string).write_pdf()
-        _weasyprint_available = True
-        return pdf_bytes
+        # Importing WeasyPrint makes Pillow accept damaged images everywhere
+        # in this process, which would weaken the checks on photo uploads.
+        ImageFile.LOAD_TRUNCATED_IMAGES = False
     except (ImportError, OSError):
         _weasyprint_available = False
+        return None
+
+    _weasyprint_available = True
+    # The CV is self-contained: its only resource is the inline photo. Refuse
+    # everything else so that no markup can read local files or reach the
+    # network.
+    fetcher = URLFetcher(allowed_protocols=("data",), allow_redirects=False)
+    try:
+        return HTML(string=html_string, url_fetcher=fetcher).write_pdf()
+    except OSError:
+        # One CV failing does not mean that the native libraries are missing.
+        logger.exception("WeasyPrint could not render a CV")
         return None
 
 
@@ -764,6 +798,9 @@ def _render_pdf_with_browser(html_string):
 
 def render_worker_cv_pdf(worker_profile):
     context = build_worker_cv_context(worker_profile)
+    photo = context["profile_photo_data_uri"]
+    if photo and not _is_permitted_photo(photo):
+        context["profile_photo_data_uri"] = None
     html_string = render_to_string("profiles/worker_cv.html", context)
     engine = getattr(settings, "CV_PDF_ENGINE", "auto")
 

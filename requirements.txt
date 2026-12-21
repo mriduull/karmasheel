@@ -10,7 +10,7 @@ groq==1.7.0
 psycopg==3.3.4
 psycopg-binary==3.3.4
 PyJWT==2.15.1
-Pillow==12.3.0
+Pillow==13.0.0
 reportlab==5.0.1
 python-dotenv==1.2.2
 sqlparse==0.6.0
@@ -18,7 +18,9 @@ typing_extensions==4.16.0
 
 RapidFuzz==3.14.5
 
-WeasyPrint==69.0
+WeasyPrint==70.0
+# Used by WeasyPrint through fontTools' WOFF support. Pinned for a security fix.
+brotli==1.2.1
 whitenoise==6.12.0
 
 # Exact vector search and index validation (taxonomy/embeddings/) and their

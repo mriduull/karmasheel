@@ -1,10 +1,33 @@
+from django import forms
 from django.contrib import admin
+from django.core.files.uploadedfile import UploadedFile
 
 from .models import EmployerProfile, WorkerProfile
+from .photos import InvalidPhoto, validate_photo_upload
+
+
+class WorkerProfileAdminForm(forms.ModelForm):
+    """Apply the API's photo checks to photos uploaded by staff."""
+
+    class Meta:
+        model = WorkerProfile
+        fields = "__all__"
+
+    def clean_profile_photo(self):
+        photo = self.cleaned_data.get("profile_photo")
+        # An unchanged photo is the stored file and a cleared one is False.
+        if isinstance(photo, UploadedFile):
+            try:
+                validate_photo_upload(photo)
+            except InvalidPhoto as exc:
+                raise forms.ValidationError(str(exc)) from exc
+        return photo
 
 
 @admin.register(WorkerProfile)
 class WorkerProfileAdmin(admin.ModelAdmin):
+    form = WorkerProfileAdminForm
+
     list_display = (
         "user",
         "address",
