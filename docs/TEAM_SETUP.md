@@ -29,6 +29,9 @@ npm ci
 cd ..
 ```
 
+The local E5 embedding tools are optional and need extra packages; see
+[E5 semantic retrieval](E5_SEMANTIC_RETRIEVAL.md#optional-installation).
+
 ## 3. Create private configuration
 
 ```bash

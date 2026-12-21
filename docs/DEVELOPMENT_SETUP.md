@@ -98,6 +98,9 @@ pip install -r requirements.txt
 (`requirements.txt` lives at the repository root, not inside `backend/` —
 confirmed in `backend/manage.py`'s sibling layout.)
 
+The local E5 embedding tools are optional and need extra packages; see
+[E5 semantic retrieval](E5_SEMANTIC_RETRIEVAL.md#optional-installation).
+
 ### 3. Create your local environment file
 
 ```bash

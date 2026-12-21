@@ -85,6 +85,9 @@ python -m pip install -r requirements.txt
 python backend/manage.py collectstatic --noinput
 ```
 
+Do not install `requirements-embeddings.txt` here: nothing in the deployed application uses it, and
+PyTorch adds hundreds of megabytes.
+
 Release/bootstrap, in this order:
 
 ```bash
