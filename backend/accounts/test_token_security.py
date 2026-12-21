@@ -1,0 +1,350 @@
+"""Security and compatibility regressions for the Django, DRF and PyJWT stack.
+
+The hostile inputs are small, built in memory and sent through Django's test
+client only. Two of them reproduce advisories that were reachable without
+logging in: CVE-2026-102265 (PyJWT) and CVE-2026-114136 (DRF).
+"""
+
+import base64
+import bz2
+import json
+import time
+import zlib
+from datetime import timedelta
+from unittest.mock import patch
+
+import jwt
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.test import override_settings
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.test import APITestCase
+from rest_framework_simplejwt.backends import TokenBackend
+from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
+
+from profiles.models import WorkerProfile
+
+User = get_user_model()
+
+# Issued by PyJWT 2.13.0 / SimpleJWT 5.5.1, before the upgrade, and signed with
+# this test-only key. They expire in 2100. Never regenerate them with a newer
+# PyJWT: that would defeat the compatibility check.
+LEGACY_KEY = "legacy-token-fixture-key-for-tests-only-not-a-real-secret-0001"
+LEGACY_USER_ID = 987654
+LEGACY_ACCESS = (
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjo0MTA"
+    "yNDQ0ODAwLCJpYXQiOjE3NjYyNzUyMDAsInVzZXJfaWQiOiI5ODc2NTQiLCJqdGkiOiJhYWFhYWFhYWF"
+    "hYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSJ9.etZRpoRDFVfd-LjQe6-4Qz3Lyvc71U1kfYw2rLDhQMc"
+)
+LEGACY_REFRESH = (
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6NDE"
+    "wMjQ0NDgwMCwiaWF0IjoxNzY2Mjc1MjAwLCJ1c2VyX2lkIjoiOTg3NjU0IiwianRpIjoiYmJiYmJiYmJ"
+    "iYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmIifQ.TShXNXzXyiD_2YFpB-ipfZ8W8T9fTPTAkZIdSeIszXU"
+)
+
+
+def _b64(value):
+    raw = value if isinstance(value, bytes) else json.dumps(value).encode()
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def _signed(payload, *, key=None, algorithm="HS256"):
+    return jwt.encode(payload, key or settings.SECRET_KEY, algorithm=algorithm)
+
+
+class TokenSecurityTestsBase(APITestCase):
+    password = "WorkerPassword123!"
+
+    def setUp(self):
+        self.login_url = reverse("accounts:login")
+        self.refresh_url = reverse("accounts:token_refresh")
+        self.logout_url = reverse("accounts:logout")
+        self.me_url = reverse("accounts:me")
+        self.user = User.objects.create_user(
+            pk=LEGACY_USER_ID,
+            username="tokenworker",
+            phone_number="9812345678",
+            password=self.password,
+            role=User.Role.WORKER,
+        )
+        WorkerProfile.objects.create(user=self.user)
+        # Report an unhandled server error as a 500 response, as in production.
+        self.client.raise_request_exception = False
+
+    def bearer(self, token):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def refresh(self, token):
+        return self.client.post(self.refresh_url, {"refresh": token}, format="json")
+
+
+class NestedTokenRecursionTests(TokenSecurityTestsBase):
+    """CVE-2026-102265: a nested token header escaped as RecursionError."""
+
+    def setUp(self):
+        super().setUp()
+        depth = 100_000
+        header = b'{"alg":"HS256","typ":"JWT","x":' + b"[" * depth + b"]" * depth + b"}"
+        self.nested_token = f"{_b64(header)}.{_b64({})}.AAAA"
+
+    def test_refresh_rejects_nested_header_without_server_error(self):
+        response = self.refresh(self.nested_token)
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(response.data["code"], "token_not_valid")
+
+    def test_logout_rejects_nested_header_without_server_error(self):
+        self.bearer(AccessToken.for_user(self.user))
+        response = self.client.post(
+            self.logout_url, {"refresh": self.nested_token}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class RequestParsingTests(TokenSecurityTestsBase):
+    """CVE-2026-114136, CVE-2026-73228, CVE-2026-114138 and parser errors."""
+
+    def post_raw(self, body, content_type):
+        return self.client.generic(
+            "POST", self.login_url, body, content_type=content_type
+        )
+
+    def credentials_json(self, **extra):
+        return json.dumps(
+            {"username": self.user.username, "password": self.password, **extra}
+        ).encode()
+
+    def test_compression_codecs_are_refused_as_a_charset(self):
+        # The padding makes the decoded body far larger than what is sent. The
+        # credentials are valid, so decoding the body at all would return 200.
+        body = self.credentials_json(padding="A" * 50_000)
+        for charset, compress in (("bz2_codec", bz2.compress), ("zlib_codec", zlib.compress)):
+            with self.subTest(charset=charset):
+                response = self.post_raw(
+                    compress(body), f"application/json; charset={charset}"
+                )
+
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertNotIn("access", response.data)
+
+    def test_text_charsets_still_work(self):
+        for charset in ("utf-8", "latin-1"):
+            with self.subTest(charset=charset):
+                response = self.post_raw(
+                    self.credentials_json(), f"application/json; charset={charset}"
+                )
+
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    @override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=1_000)
+    def test_json_body_over_the_upload_limit_is_refused(self):
+        response = self.post_raw(
+            self.credentials_json(padding="A" * 5_000), "application/json"
+        )
+
+        self.assertIn(
+            response.status_code,
+            (status.HTTP_400_BAD_REQUEST, status.HTTP_413_REQUEST_ENTITY_TOO_LARGE),
+        )
+
+    def test_large_accept_header_is_handled_quickly(self):
+        # Quadratic before the fix. The limit is generous for slow CI machines.
+        token = 'application/json; x="' + ";" * 8_000 + '"'
+        started = time.monotonic()
+        response = self.client.get(self.me_url, HTTP_ACCEPT=",".join([token] * 40))
+        elapsed = time.monotonic() - started
+
+        self.assertLess(response.status_code, 500)
+        self.assertLess(elapsed, 2)
+
+    def test_malformed_json_returns_a_parse_error(self):
+        response = self.post_raw(b'{"username": ', "application/json")
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("JSON parse error", str(response.data["detail"]))
+
+    def test_unsupported_media_type_and_method(self):
+        self.assertEqual(
+            self.post_raw(b"<a/>", "application/xml").status_code,
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+        )
+        self.assertEqual(
+            self.client.get(self.login_url).status_code,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+    def test_field_errors_keep_their_shape(self):
+        response = self.client.post(self.login_url, {}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"username", "password"})
+        self.assertEqual(response.data["username"][0].code, "required")
+
+
+class InvalidTokenTests(TokenSecurityTestsBase):
+    def claims(self, token_type="refresh", **changes):
+        now = int(time.time())
+        payload = {
+            "token_type": token_type,
+            "exp": now + 600,
+            "iat": now,
+            "jti": "c" * 32,
+            "user_id": str(self.user.pk),
+            **changes,
+        }
+        return {name: value for name, value in payload.items() if value is not None}
+
+    def test_control_token_built_by_this_helper_is_accepted(self):
+        """Guards the cases below against passing for the wrong reason."""
+        self.assertEqual(
+            self.refresh(_signed(self.claims())).status_code, status.HTTP_200_OK
+        )
+        self.bearer(_signed(self.claims("access")))
+        self.assertEqual(self.client.get(self.me_url).status_code, status.HTTP_200_OK)
+
+    def invalid_tokens(self, token_type):
+        valid = _signed(self.claims(token_type))
+        header, payload, signature = valid.split(".")
+        other = "refresh" if token_type == "access" else "access"
+        return {
+            "not a token": "abc",
+            "two segments": f"{header}.{payload}",
+            "bad base64": "a.b.c",
+            "header is not an object": f"{_b64([])}.{payload}.{signature}",
+            "unsigned (alg none)": f"{_b64({'alg': 'none', 'typ': 'JWT'})}.{payload}.",
+            "wrong key": _signed(self.claims(token_type), key="another-key-" * 6),
+            "other HMAC algorithm": _signed(self.claims(token_type), algorithm="HS512"),
+            "tampered payload": f"{header}.{_b64(self.claims(token_type, user_id='1'))}.{signature}",
+            "junk after signature": f"{valid}!!!!",
+            "wrong token type": _signed(self.claims(other)),
+            "no expiry": _signed(self.claims(token_type, exp=None)),
+            "no token id": _signed(self.claims(token_type, jti=None)),
+            "expired": _signed(self.claims(token_type, exp=int(time.time()) - 60)),
+            "non-numeric expiry": _signed(self.claims(token_type, exp=[1])),
+        }
+
+    def test_refresh_rejects_invalid_tokens(self):
+        tokens = self.invalid_tokens("refresh")
+        # Covered by test_signed_refresh_token_without_an_id_is_never_accepted.
+        del tokens["no token id"]
+        for name, token in tokens.items():
+            with self.subTest(name):
+                response = self.refresh(token)
+
+                self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+                self.assertEqual(response.data["code"], "token_not_valid")
+
+    def test_signed_refresh_token_without_an_id_is_never_accepted(self):
+        """SimpleJWT 5.5.1 reads the token id for its blacklist lookup before
+        checking that it exists, so this is a 500 rather than a 401. Making such
+        a token requires the signing key. Only the refusal is asserted, so a
+        SimpleJWT release that returns 401 also passes."""
+        response = self.refresh(_signed(self.claims(jti=None)))
+
+        self.assertGreaterEqual(response.status_code, 400)
+        self.assertNotIn(b"access", response.content)
+
+    def test_protected_endpoint_rejects_invalid_tokens(self):
+        for name, token in self.invalid_tokens("access").items():
+            with self.subTest(name):
+                self.bearer(token)
+                response = self.client.get(self.me_url)
+
+                self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+                self.assertNotIn("username", response.data)
+
+    def test_refresh_field_must_be_a_non_blank_string(self):
+        for value in ("", None, [], {}):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    self.refresh(value).status_code, status.HTTP_400_BAD_REQUEST
+                )
+
+    def test_logout_rejects_non_string_and_expired_refresh_tokens(self):
+        expired = RefreshToken.for_user(self.user)
+        expired.set_exp(lifetime=-timedelta(minutes=1))
+        self.bearer(AccessToken.for_user(self.user))
+
+        for value in (123, ["x"], str(expired)):
+            with self.subTest(value=type(value).__name__):
+                response = self.client.post(
+                    self.logout_url, {"refresh": value}, format="json"
+                )
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class TokenLifecycleTests(TokenSecurityTestsBase):
+    def test_login_refresh_logout_cycle(self):
+        login = self.client.post(
+            self.login_url,
+            {"username": self.user.username, "password": self.password},
+            format="json",
+        )
+        self.assertEqual(login.status_code, status.HTTP_200_OK)
+
+        refreshed = self.refresh(login.data["refresh"])
+        self.assertEqual(refreshed.status_code, status.HTTP_200_OK)
+        self.bearer(refreshed.data["access"])
+        self.assertEqual(self.client.get(self.me_url).data["username"], self.user.username)
+
+        logout = self.client.post(
+            self.logout_url, {"refresh": login.data["refresh"]}, format="json"
+        )
+        self.assertEqual(logout.status_code, status.HTTP_204_NO_CONTENT)
+
+        # Neither the blacklisted token nor a re-encoded copy may be used again.
+        for token in (login.data["refresh"], login.data["refresh"] + "="):
+            self.assertEqual(
+                self.refresh(token).status_code, status.HTTP_401_UNAUTHORIZED
+            )
+
+    def test_token_for_an_inactive_user_is_rejected(self):
+        token = AccessToken.for_user(self.user)
+        self.user.is_active = False
+        self.user.save(update_fields=["is_active"])
+        self.bearer(token)
+
+        self.assertEqual(
+            self.client.get(self.me_url).status_code, status.HTTP_401_UNAUTHORIZED
+        )
+
+
+class PreUpgradeTokenTests(TokenSecurityTestsBase):
+    """Sessions that started before the upgrade must keep working."""
+
+    def setUp(self):
+        super().setUp()
+        backend = patch(
+            "rest_framework_simplejwt.state.token_backend",
+            TokenBackend("HS256", LEGACY_KEY),
+        )
+        backend.start()
+        self.addCleanup(backend.stop)
+
+    def test_access_token_authenticates_and_role_checks_still_apply(self):
+        self.bearer(LEGACY_ACCESS)
+
+        self.assertEqual(self.client.get(self.me_url).data["id"], self.user.pk)
+        self.assertEqual(
+            self.client.get(reverse("accounts:worker_only")).status_code,
+            status.HTTP_200_OK,
+        )
+        self.assertEqual(
+            self.client.get(reverse("accounts:employer_only")).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_refresh_token_can_be_refreshed_then_revoked(self):
+        refreshed = self.refresh(LEGACY_REFRESH)
+        self.assertEqual(refreshed.status_code, status.HTTP_200_OK)
+
+        self.bearer(refreshed.data["access"])
+        logout = self.client.post(
+            self.logout_url, {"refresh": LEGACY_REFRESH}, format="json"
+        )
+        self.assertEqual(logout.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(
+            self.refresh(LEGACY_REFRESH).status_code, status.HTTP_401_UNAUTHORIZED
+        )
