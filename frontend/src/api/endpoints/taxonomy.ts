@@ -20,7 +20,7 @@ export function analyzeOccupationalText(
 ): Promise<OccupationalTextAnalysisResult> {
   return apiFetch<OccupationalTextAnalysisResult>('/taxonomy/analyze-occupational-text/', {
     method: 'POST',
-    body: { text, context },
+    body: { text, context, privacy_confirmed: true },
   })
 }
 

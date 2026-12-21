@@ -4,6 +4,11 @@ import { ApiError, toBannerMessage } from '@/api/errors'
 import type { OccupationalRequirement, OccupationalTextAnalysisResult } from '@/types/taxonomy'
 import { Button } from '@/components/primitives/Button'
 
+/** Only an explicit label may decide which list a job skill joins. */
+function isExplicitJobRequirement(requirement?: OccupationalRequirement) {
+  return requirement === 'required' || requirement === 'preferred'
+}
+
 interface Props {
   context: 'worker' | 'job'
   onAcceptSkill: (name: string, requirement: OccupationalRequirement) => void
@@ -15,9 +20,10 @@ export function NaturalLanguageSkillAssistant({ context, onAcceptSkill }: Props)
   const [isProcessing, setIsProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [accepted, setAccepted] = useState<Set<string>>(new Set())
+  const [privacyConfirmed, setPrivacyConfirmed] = useState(false)
 
   const submit = async () => {
-    if (!text.trim()) return
+    if (!text.trim() || !privacyConfirmed) return
     setIsProcessing(true)
     setError(null)
     setResult(null)
@@ -40,10 +46,10 @@ export function NaturalLanguageSkillAssistant({ context, onAcceptSkill }: Props)
         ...result.local_skill_suggestions.map((item) => ({
           key: `local-${item.id}`,
           name: item.name,
-          requirement: item.requirement ?? (context === 'job' ? 'required' : 'claimed') as OccupationalRequirement,
+          requirement: item.requirement ?? (context === 'job' ? 'unspecified' : 'claimed') as OccupationalRequirement,
           source: 'Local taxonomy',
         })),
-        ...result.esco_skill_suggestions.map((item) => ({
+        ...result.esco_skill_suggestions.filter((item) => item.confirmation_eligible).map((item) => ({
           key: `esco-${item.concept_uri}`,
           name: item.preferred_label,
           requirement: item.requirement,
@@ -51,6 +57,11 @@ export function NaturalLanguageSkillAssistant({ context, onAcceptSkill }: Props)
         })),
       ]
     : []
+
+  const accept = (key: string, name: string, requirement: OccupationalRequirement) => {
+    onAcceptSkill(name, requirement)
+    setAccepted((current) => new Set(current).add(key))
+  }
 
   return (
     <section className="rounded-md border border-text-secondary/20 bg-surface p-4" aria-label="Natural-language skill assistant">
@@ -68,10 +79,31 @@ export function NaturalLanguageSkillAssistant({ context, onAcceptSkill }: Props)
           rows={3}
           value={text}
           maxLength={5000}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            setText(event.target.value)
+            setPrivacyConfirmed(false)
+          }}
           className="rounded-sm border border-text-secondary/30 bg-surface px-3 py-2 text-base text-text-primary focus:border-brand-primary"
         />
-        <div><Button type="button" onClick={submit} disabled={isProcessing || !text.trim()}>{isProcessing ? 'Processing…' : 'Suggest skills'}</Button></div>
+        {text.trim() && (
+          <div className="rounded-sm bg-surface-muted p-3 text-sm text-text-secondary">
+            <p className="font-medium text-text-primary">Preview of the text to be processed</p>
+            <p className="mt-1 whitespace-pre-wrap">{text.trim()}</p>
+            <p className="mt-2">
+              When AI suggestions are enabled, this text is sent to an external AI provider (Google Gemini or Groq). Otherwise it is only checked against known local skills.
+            </p>
+            <label className="mt-2 flex items-start gap-2">
+              <input
+                type="checkbox"
+                checked={privacyConfirmed}
+                onChange={(event) => setPrivacyConfirmed(event.target.checked)}
+              />
+              <span>I removed names, contact details, exact addresses, employer identities, and confidential information.</span>
+            </label>
+            <p className="mt-1 text-xs">Automated checks cannot guarantee removal of all personal information.</p>
+          </div>
+        )}
+        <div><Button type="button" onClick={submit} disabled={isProcessing || !text.trim() || !privacyConfirmed}>{isProcessing ? 'Processing…' : 'Suggest skills'}</Button></div>
       </div>
 
       {error && <p role="alert" className="mt-3 text-sm font-medium text-danger-text">{error}</p>}
@@ -84,19 +116,27 @@ export function NaturalLanguageSkillAssistant({ context, onAcceptSkill }: Props)
             <div>
               <h4 className="text-sm font-semibold text-text-primary">Confirm skill suggestions</h4>
               <ul className="mt-2 flex flex-col gap-2">
-                {suggestions.map((suggestion) => (
+                {suggestions.map((suggestion) => {
+                  const isAdded = accepted.has(suggestion.key)
+                  const needsChoice = context === 'job' && !isExplicitJobRequirement(suggestion.requirement)
+                  return (
                   <li key={suggestion.key} className="flex flex-wrap items-center justify-between gap-2 rounded-sm bg-surface-muted p-2">
-                    <span className="text-sm text-text-primary">{suggestion.name} · {suggestion.requirement} · {suggestion.source}</span>
-                    <Button
-                      type="button"
-                      disabled={accepted.has(suggestion.key)}
-                      onClick={() => {
-                        onAcceptSkill(suggestion.name, suggestion.requirement)
-                        setAccepted((current) => new Set(current).add(suggestion.key))
-                      }}
-                    >{accepted.has(suggestion.key) ? 'Added' : 'Add'}</Button>
+                    <span className="text-sm text-text-primary">{suggestion.name} · {needsChoice ? 'requirement not specified' : suggestion.requirement} · {suggestion.source}</span>
+                    {needsChoice && !isAdded ? (
+                      <div className="flex flex-wrap gap-2">
+                        <Button type="button" onClick={() => accept(suggestion.key, suggestion.name, 'required')}>Add as required</Button>
+                        <Button type="button" onClick={() => accept(suggestion.key, suggestion.name, 'preferred')}>Add as preferred</Button>
+                      </div>
+                    ) : (
+                      <Button
+                        type="button"
+                        disabled={isAdded}
+                        onClick={() => accept(suggestion.key, suggestion.name, suggestion.requirement)}
+                      >{isAdded ? 'Added' : 'Add'}</Button>
+                    )}
                   </li>
-                ))}
+                  )
+                })}
               </ul>
               {result.esco_skill_suggestions.length > 0 && (
                 <p className="mt-2 text-xs text-text-secondary">ESCO-only suggestions are added as reviewable text and do not create local taxonomy records.</p>
@@ -104,7 +144,13 @@ export function NaturalLanguageSkillAssistant({ context, onAcceptSkill }: Props)
             </div>
           )}
           {result.occupation_suggestions.length > 0 && (
-            <p className="text-sm text-text-secondary">Occupations: {result.occupation_suggestions.map((item) => item.concept?.preferred_label ?? item.normalized_english).join(', ')}</p>
+            <p className="text-sm text-text-secondary">Occupational suggestions (not verified identities): {result.occupation_suggestions.map((item) => item.concept?.preferred_label ?? item.normalized_english).join(', ')}</p>
+          )}
+          {result.esco_skill_suggestions.some((item) => !item.confirmation_eligible) && (
+            <p className="text-sm text-text-secondary">Some broader, narrower, or related ESCO concepts need manual review and cannot be added as equivalent skills.</p>
+          )}
+          {result.validated_qualifications && result.validated_qualifications.length > 0 && (
+            <p className="text-sm text-text-secondary">Qualifications or authorizations were detected for review; they are not verified credentials or skill assignments.</p>
           )}
           {result.unresolved_terms.length > 0 && (
             <p className="text-sm text-text-secondary">Needs manual review: {result.unresolved_terms.join(', ')}</p>

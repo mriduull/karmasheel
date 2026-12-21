@@ -91,14 +91,37 @@ export interface OccupationalTextAnalysisResult {
     relation: string
     requirement: OccupationalRequirement
     evidence: 'explicit' | 'inferred'
+    confirmation_eligible: boolean
+    exact_requirement_eligible: false
+    mapping_status: 'equivalent_pending_confirmation' | 'non_equivalent_review_only'
   }>
   occupation_suggestions: Array<{
     phrase: string
     normalized_english: string
-    evidence: 'explicit' | 'inferred'
+    explicit: boolean
+    assertion_type?: string
+    verified_identity?: false
     concept: { concept_uri: string; preferred_label: string } | null
   }>
   unresolved_terms: string[]
   negated_skills: Array<{ phrase: string; normalized_english: string }>
+  contextual_skills?: Array<{
+    phrase: string
+    normalized_english: string
+    assertion_type: string
+    assignment_eligible: boolean
+    source_evidence: string
+    source_evidence_literal: boolean
+  }>
+  occupation_evidence?: Array<{
+    phrase: string
+    normalized_english: string
+    assertion_type: string
+    suggestion_eligible: boolean
+    verified_identity: false
+    source_evidence: string
+  }>
+  validated_experience?: Array<Record<string, unknown>>
+  validated_qualifications?: Array<Record<string, unknown>>
   requires_confirmation: boolean
 }
