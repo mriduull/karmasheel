@@ -260,7 +260,9 @@ class OccupationalTextAnalysisView(APIView):
         serializer = OccupationalTextAnalysisRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            result = analyze_occupational_text(**serializer.validated_data)
+            values = serializer.validated_data.copy()
+            values.pop("privacy_confirmed")
+            result = analyze_occupational_text(**values)
         except UnsafePersonalDataError as exc:
             raise ValidationError({"text": str(exc)}) from exc
         except ValueError as exc:

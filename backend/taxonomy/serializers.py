@@ -26,11 +26,19 @@ class JobTaxonomyInferenceRequestSerializer(serializers.Serializer):
 class OccupationalTextAnalysisRequestSerializer(serializers.Serializer):
     text = serializers.CharField(trim_whitespace=True)
     context = serializers.ChoiceField(choices=("worker", "job"), default="worker")
+    privacy_confirmed = serializers.BooleanField()
 
     def validate_text(self, value):
         if len(value) > settings.GEMINI_NLP["MAX_INPUT_CHARS"]:
             raise serializers.ValidationError(
                 f"Enter no more than {settings.GEMINI_NLP['MAX_INPUT_CHARS']} characters."
+            )
+        return value
+
+    def validate_privacy_confirmed(self, value):
+        if not value:
+            raise serializers.ValidationError(
+                "Confirm that the preview contains no names, contact details, exact addresses, employer identities, or confidential information."
             )
         return value
 

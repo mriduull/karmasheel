@@ -63,8 +63,18 @@ GEMINI_NLP = {
     "ENABLED": False,
     "API_KEY": "",
     "MODEL": "gemini-4-hydrogen",
+    "QUOTA_LEDGER_PATH": "",
+    "CIRCUIT_BREAKER_PATH": "",
 }
 
 PASSWORD_HASHERS = [
     "django.contrib.auth.hashers.MD5PasswordHasher",
 ]
+
+# The real model is never loaded in the unit suite - see
+# taxonomy/test_embeddings.py, which mocks the embedding backend.
+EMBEDDINGS = {
+    **EMBEDDINGS,  # noqa: F405
+    "ENABLED": False,
+    "INDEX_DIR": "/tmp/karmasheel-test-embeddings-index-unused",
+}

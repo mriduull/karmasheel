@@ -22,6 +22,9 @@ from .models import SkillAlias, SkillTag, UnmatchedSkillTerm
 
 DEFAULT_SKILL_MATCH_THRESHOLD = 85.0
 DEFAULT_SKILL_MATCH_MIN_MARGIN = 5.0
+# Conservative normalization for a provider's common verb + canonical-skill
+# phrasing. This is an anchored exact fallback, never a substring match.
+EXACT_ACTION_PREFIXES = ("install ",)
 
 
 def preprocess_skill_phrase(phrase: str) -> str:
@@ -38,7 +41,7 @@ class SkillMatchResult:
     """Outcome of matching a single free-text phrase to the taxonomy."""
 
     skill: Optional[SkillTag]
-    method: str  # "exact_name" | "exact_alias" | "fuzzy" | "unmatched"
+    method: str  # "exact_name" | "exact_alias" | "exact_action_phrase" | "fuzzy" | "unmatched"
     confidence: float
     normalized_phrase: str
     candidate: Optional[SkillTag] = None
@@ -257,6 +260,21 @@ def normalize_skill_phrase(
             normalized,
             candidate=alias_skill,
         )
+
+    for prefix in EXACT_ACTION_PREFIXES:
+        if normalized.startswith(prefix):
+            action_target = normalized.removeprefix(prefix).strip()
+            action_skill = _resolve_active_skill_by_name(action_target)
+            if action_skill is None:
+                action_skill = _resolve_active_skill_by_alias(action_target)
+            if action_skill is not None:
+                return SkillMatchResult(
+                    action_skill,
+                    "exact_action_phrase",
+                    100.0,
+                    normalized,
+                    candidate=action_skill,
+                )
 
     candidate, score, score_margin = _best_fuzzy_candidate(normalized)
 
