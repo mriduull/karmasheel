@@ -1,9 +1,7 @@
 """Reusable local multilingual-E5 embedding and candidate-retrieval infrastructure.
 
-Phase 2K.5D. This package is infrastructure and offline benchmarking only:
-
-- It is never imported by ``taxonomy.apps``, ``nlp_services``, or any other
-  module that runs during ordinary Django startup or request handling.
+- Requests reach it only through :mod:`taxonomy.semantic_candidates`, and only
+  when ``settings.EMBEDDINGS["ENABLED"]`` is true.
 - The embedding model is never initialized unless a caller explicitly asks
   for it (via :mod:`taxonomy.embeddings.service`), and never when
   ``settings.EMBEDDINGS["ENABLED"]`` is false.

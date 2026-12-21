@@ -400,9 +400,9 @@ if GROQ_NLP["MAX_RETRIES"] != 0:
     raise ImproperlyConfigured("GROQ_MAX_RETRIES must remain 0 during provisional integration.")
 
 # Phase 2K.5D: local multilingual-E5 semantic embedding infrastructure.
-# Infrastructure and offline benchmarking only - disabled by default, never
-# initialized during startup, and not wired into NLP resolution or
-# recommendation ranking. See taxonomy/embeddings/ and docs/E5_SEMANTIC_RETRIEVAL.md.
+# Disabled by default and never initialized during startup. When enabled it
+# only proposes candidates for NLP disambiguation (taxonomy/semantic_candidates.py);
+# recommendation ranking does not use it. See docs/E5_SEMANTIC_RETRIEVAL.md.
 EMBEDDINGS = {
     "ENABLED": env_bool("EMBEDDINGS_ENABLED", False),
     "MODEL_ID": os.getenv("EMBEDDINGS_MODEL_ID", "intfloat/multilingual-e5-small").strip(),

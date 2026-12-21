@@ -48,6 +48,7 @@ def _cache_key(config: EmbeddingConfig) -> tuple:
         config.max_seq_length,
         config.cpu_threads,
         config.model_cache_dir,
+        config.local_files_only,
     )
 
 
@@ -116,6 +117,7 @@ class EmbeddingService:
                     revision=self.config.model_revision,
                     device="cpu",
                     cache_folder=self.config.model_cache_dir or None,
+                    **({"local_files_only": True} if self.config.local_files_only else {}),
                 )
                 model.max_seq_length = self.config.max_seq_length
             except Exception as exc:  # noqa: BLE001 - deliberately broad; see docstring

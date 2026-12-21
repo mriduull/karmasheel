@@ -236,6 +236,44 @@ describe('WorkerProfile', () => {
     expect(within(form).getByText('Saved')).toBeInTheDocument()
   })
 
+  it('saves only the suggestion the worker confirmed from the assistant', async () => {
+    const user = userEvent.setup()
+    let capturedBody: unknown = null
+    server.use(
+      http.get(`${API_ROOT}/profiles/worker/me/`, () => HttpResponse.json(buildWorkerProfileFixture({ skills: [] }))),
+      http.patch(`${API_ROOT}/profiles/worker/me/`, async ({ request }) => {
+        capturedBody = await request.json()
+        return HttpResponse.json(buildWorkerProfileFixture())
+      }),
+      http.post(`${API_ROOT}/taxonomy/analyze-occupational-text/`, () => HttpResponse.json({
+          language: 'en', provider_used: true, provider_error: null,
+          local_skill_suggestions: [{ id: 5, name: 'Pipe Fitting', category: 'Work', subcategory: 'Plumbing', input_phrase: 'fit pipes', requirement: 'claimed', evidence: 'explicit' }],
+          local_skill_review_suggestions: [{
+            id: 90, name: 'General Repair', category: 'Work', subcategory: 'General', input_phrase: 'fix things', relation: 'broader',
+            requirement: 'unspecified', evidence: 'explicit', confirmation_eligible: false, exact_requirement_eligible: false,
+            mapping_status: 'non_equivalent_review_only',
+          }],
+          esco_skill_suggestions: [], occupation_suggestions: [], unresolved_terms: ['fix things'], negated_skills: [],
+          semantic_retrieval: 'used', requires_confirmation: true,
+        })),
+    )
+    renderWithProviders(<WorkerProfile />)
+    await user.type(await screen.findByLabelText('Describe your work experience'), 'I fit pipes and fix things')
+    await user.click(screen.getByRole('checkbox', { name: /I removed names/ }))
+    await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
+
+    const review = await screen.findByRole('list', { name: 'Similar skills, for review only' })
+    expect(within(review).queryByRole('button')).not.toBeInTheDocument()
+    expect(capturedBody).toBeNull()
+    const suggestion = screen.getByText(/Pipe Fitting · claimed/).closest('li') as HTMLElement
+    await user.click(within(suggestion).getByRole('button', { name: 'Add' }))
+
+    const form = screen.getByLabelText('Your skills').closest('form') as HTMLFormElement
+    await user.click(within(form).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(capturedBody).toMatchObject({ skill_input: ['Pipe Fitting'] }))
+    expect(JSON.stringify(capturedBody)).not.toContain('General Repair')
+  })
+
   it('explains that added skill chips are waiting to be matched on save', async () => {
     const user = userEvent.setup()
 

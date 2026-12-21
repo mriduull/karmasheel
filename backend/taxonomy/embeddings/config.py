@@ -46,6 +46,7 @@ class EmbeddingConfig:
     cpu_threads: int
     model_cache_dir: str | None
     index_dir: Path
+    local_files_only: bool = False  # never download; use the cached model or fail
 
     @classmethod
     def from_settings(cls) -> "EmbeddingConfig":

@@ -9,6 +9,13 @@ function isExplicitJobRequirement(requirement?: OccupationalRequirement) {
   return requirement === 'required' || requirement === 'preferred'
 }
 
+/** How a review-only skill compares with what the person described. */
+const RELATION_LABELS: Record<string, string> = {
+  broader: 'more general than what you described',
+  narrower: 'more specific than what you described',
+  related: 'related, but not the same skill',
+}
+
 interface Props {
   context: 'worker' | 'job'
   onAcceptSkill: (name: string, requirement: OccupationalRequirement) => void
@@ -57,6 +64,9 @@ export function NaturalLanguageSkillAssistant({ context, onAcceptSkill }: Props)
         })),
       ]
     : []
+
+  const confirmableIds = new Set(result?.local_skill_suggestions.map((item) => item.id))
+  const reviewOnly = (result?.local_skill_review_suggestions ?? []).filter((item) => !confirmableIds.has(item.id))
 
   const accept = (key: string, name: string, requirement: OccupationalRequirement) => {
     onAcceptSkill(name, requirement)
@@ -112,6 +122,9 @@ export function NaturalLanguageSkillAssistant({ context, onAcceptSkill }: Props)
           {result.provider_error && (
             <p className="text-sm text-text-secondary">AI processing is unavailable; known local terms were still checked.</p>
           )}
+          {!result.provider_error && result.semantic_retrieval === 'unavailable' && (
+            <p className="text-sm text-text-secondary">Some similar-skill suggestions are unavailable right now. You can still add skills manually.</p>
+          )}
           {suggestions.length > 0 && (
             <div>
               <h4 className="text-sm font-semibold text-text-primary">Confirm skill suggestions</h4>
@@ -143,6 +156,19 @@ export function NaturalLanguageSkillAssistant({ context, onAcceptSkill }: Props)
               )}
             </div>
           )}
+          {reviewOnly.length > 0 && (
+            <div>
+              <h4 id={`review-only-skills-${context}`} className="text-sm font-semibold text-text-primary">Similar skills, for review only</h4>
+              <p className="mt-1 text-sm text-text-secondary">These do not match exactly, so they are not added for you. If one is right, add it manually below.</p>
+              <ul aria-labelledby={`review-only-skills-${context}`} className="mt-2 flex flex-col gap-2">
+                {reviewOnly.map((item) => (
+                  <li key={`${item.id}-${item.input_phrase}`} className="rounded-sm border border-text-secondary/20 p-2 text-sm text-text-primary">
+                    {item.name} · {RELATION_LABELS[item.relation] ?? RELATION_LABELS.related} (“{item.input_phrase}”)
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {result.occupation_suggestions.length > 0 && (
             <p className="text-sm text-text-secondary">Occupational suggestions (not verified identities): {result.occupation_suggestions.map((item) => item.concept?.preferred_label ?? item.normalized_english).join(', ')}</p>
           )}
@@ -155,7 +181,7 @@ export function NaturalLanguageSkillAssistant({ context, onAcceptSkill }: Props)
           {result.unresolved_terms.length > 0 && (
             <p className="text-sm text-text-secondary">Needs manual review: {result.unresolved_terms.join(', ')}</p>
           )}
-          {suggestions.length === 0 && result.unresolved_terms.length === 0 && (
+          {suggestions.length === 0 && reviewOnly.length === 0 && result.unresolved_terms.length === 0 && (
             <p className="text-sm text-text-secondary">No skills were suggested. Add them manually below.</p>
           )}
         </div>

@@ -60,6 +60,9 @@ narrower, and related concepts are review-only and remain unresolved.
 `exact_requirement_eligible` is always false for ESCO-only suggestions; exact
 job coverage continues to use confirmed local `SkillTag` IDs.
 
+With semantic retrieval enabled, local skills join that allowlist under the same
+rule: non-equivalent local choices appear only in `local_skill_review_suggestions`.
+
 All qualifications and experience are self-reported or job-requested and
 unverified. The layer does not create skills, aliases, mappings, occupations,
 or credentials. User confirmation and manual fallback remain mandatory.

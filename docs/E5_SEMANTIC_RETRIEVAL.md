@@ -1,8 +1,8 @@
 # E5 semantic retrieval
 
-Offline infrastructure that ranks existing local skills, ESCO skills and ESCO occupations by
-multilingual embedding similarity. It is **disabled by default and not connected to any
-request, NLP or recommendation path**. It returns ranked candidates only.
+Infrastructure that ranks existing local skills, ESCO skills and ESCO occupations by multilingual
+embedding similarity. It is **disabled by default**. When enabled, it proposes candidates to the
+occupational NLP pipeline; recommendations never use it. It returns ranked candidates only.
 
 > **Cosine similarity never establishes equivalence and never assigns a skill.** In the Groq
 > evaluation, correct matches scored .865-.935, negated phrases .840-.928 and skills absent from
@@ -44,6 +44,34 @@ With the flag off, `get_service()` raises `EmbeddingDisabledError`. The manageme
 pass `force=True`; running one is the opt-in. A missing dependency or model raises
 `EmbeddingModelUnavailableError`; there is no fallback model. The first use downloads the model;
 set `HF_HUB_OFFLINE=1` afterwards to prevent network access.
+
+### Use in the NLP pipeline
+
+`taxonomy/semantic_candidates.py` is the only request-time entry point, and `EMBEDDINGS_ENABLED`
+is its only switch.
+
+1. Contextual validation and exact local matching run first. Only valid skills without a local match
+   continue, up to 8 per analysis. An exact ESCO match is kept as a suggestion, and the provider is
+   then offered local candidates only; phrases with no match at all take priority.
+2. All queries are encoded in one batch. The provider's normalized English ranks first, then the
+   original phrase, then lexical matches: at most 6 local and 5 ESCO candidates per skill.
+3. The candidates join the existing single disambiguation call, capped at 20 requests and 9,000
+   characters. Semantic additions are dropped first. An analysis still makes at most two provider
+   requests, and answers outside the offered identifiers are ignored.
+4. Only `equivalent` local choices enter `local_skill_suggestions`. Other relations go to
+   `local_skill_review_suggestions` and stay unresolved. An `equivalent` that is more specific than
+   the source text under the existing specificity rules is downgraded to `narrower`.
+
+Occupations still use lexical candidates only. The response field `semantic_retrieval` is
+`disabled`, `not_needed`, `used` or `unavailable`.
+
+A missing package, uncached model, or missing, damaged or stale index leaves the lexical path in
+charge. Requests never download the model. A failed model load is retried after five minutes, and
+an index is reloaded when its files change. Staleness is checked per request: by content hash for
+local skills, and by release and concept count for ESCO.
+
+**Before enabling:** the first request in each worker loads the model and indexes, which took about
+30 seconds here. Warm it first, or it may exceed the request timeout.
 
 ### Optional installation
 
@@ -99,7 +127,8 @@ Rebuild after changing the model, revision or passage construction, after adding
 deactivating or re-aliasing local skills, and after importing an ESCO release.
 
 `load_index` always checks the stored passages against the recorded hash. It detects a **changed
-database** only when the caller passes `expected_corpus_hash`, and the commands currently do not. Compare the `--dry-run` hash with `corpus_content_hash` in `metadata.json`.
+database** only when the caller passes `expected_corpus_hash`. The NLP pipeline makes its own check;
+the commands currently do not. Compare the `--dry-run` hash with `corpus_content_hash` in `metadata.json`.
 Concept IDs contain database primary keys, so an index is valid only for the database it was built
 from. The hash covers concept ID, passage kind, text and source URI, not
 passage order, display names or vectors; finite but altered vectors are not detected.
@@ -199,5 +228,6 @@ python manage.py test taxonomy.test_embeddings taxonomy.test_embedding_index \
   taxonomy.test_groq_retrieval_evaluation --settings=config.test_settings
 ```
 
-They use a fake model and synthetic indexes. No download, ESCO index or external service is needed,
+`taxonomy.test_semantic_integration` covers the NLP pipeline. All use a fake model and synthetic
+indexes. No download, ESCO index or external service is needed,
 and they also pass without the optional packages. CI runs them both ways.

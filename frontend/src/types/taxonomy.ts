@@ -84,6 +84,20 @@ export interface OccupationalTextAnalysisResult {
     requirement?: OccupationalRequirement
     evidence?: 'explicit' | 'inferred'
   }>
+  /** Similar local skills that are not equivalent; never assignable from here. */
+  local_skill_review_suggestions?: Array<{
+    id: number
+    name: string
+    category: string
+    subcategory: string
+    input_phrase: string
+    relation: 'broader' | 'narrower' | 'related'
+    requirement: OccupationalRequirement
+    evidence: 'explicit' | 'inferred'
+    confirmation_eligible: false
+    exact_requirement_eligible: false
+    mapping_status: 'non_equivalent_review_only'
+  }>
   esco_skill_suggestions: Array<{
     concept_uri: string
     preferred_label: string
@@ -123,5 +137,6 @@ export interface OccupationalTextAnalysisResult {
   }>
   validated_experience?: Array<Record<string, unknown>>
   validated_qualifications?: Array<Record<string, unknown>>
+  semantic_retrieval?: 'disabled' | 'not_needed' | 'used' | 'unavailable'
   requires_confirmation: boolean
 }

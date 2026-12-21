@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { server } from '@/test/msw/server'
 import { API_ROOT } from '@/test/msw/handlers'
@@ -148,5 +148,63 @@ describe('NaturalLanguageSkillAssistant', () => {
     await user.click(screen.getByRole('button', { name: button }))
     expect(onAccept).toHaveBeenCalledExactlyOnceWith('House Wiring', expected)
     expect(screen.getByRole('button', { name: 'Added' })).toBeDisabled()
+  })
+
+  describe('semantic retrieval results', () => {
+    const review = (id: number, name: string, relation: string) => ({
+      id, name, category: 'Food', subcategory: 'Cooking', input_phrase: 'cook fish', relation, requirement: 'claimed',
+      evidence: 'explicit', confirmation_eligible: false, exact_requirement_eligible: false, mapping_status: 'non_equivalent_review_only',
+    })
+
+    async function analyze(overrides: Record<string, unknown>, onAccept = vi.fn()) {
+      server.use(
+        http.post(`${API_ROOT}/taxonomy/analyze-occupational-text/`, () => HttpResponse.json({
+          language: 'en', provider_used: true, provider_error: null, local_skill_suggestions: [],
+          local_skill_review_suggestions: [], esco_skill_suggestions: [], occupation_suggestions: [],
+          unresolved_terms: [], negated_skills: [], semantic_retrieval: 'used', requires_confirmation: true, ...overrides,
+        })),
+      )
+      const user = userEvent.setup()
+      renderWithProviders(<NaturalLanguageSkillAssistant context="worker" onAcceptSkill={onAccept} />)
+      await user.type(screen.getByLabelText('Describe your work experience'), 'I cook fish')
+      await user.click(screen.getByRole('checkbox'))
+      await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
+      return { user, onAccept }
+    }
+
+    it('lists non-equivalent skills with plain labels and no way to add them', async () => {
+      const { user, onAccept } = await analyze({
+        local_skill_suggestions: [{ id: 9, name: 'Fish Cleaning', category: 'Food', subcategory: 'Cooking', input_phrase: 'fish', requirement: 'claimed' }],
+        local_skill_review_suggestions: [
+          { ...review(1, 'General Cooking', 'broader'), score: 0.9123 }, review(2, 'Grill Cooking', 'narrower'),
+          review(3, 'Food Serving', 'related'), review(9, 'Fish Cleaning', 'related'),
+        ],
+        unresolved_terms: ['cook fish'],
+      })
+      const list = await screen.findByRole('list', { name: 'Similar skills, for review only' })
+      const items = within(list).getAllByRole('listitem').map((item) => item.textContent)
+      expect(items).toEqual([
+        'General Cooking · more general than what you described (“cook fish”)',
+        'Grill Cooking · more specific than what you described (“cook fish”)',
+        'Food Serving · related, but not the same skill (“cook fish”)',
+      ])
+      expect(within(list).queryByRole('button')).not.toBeInTheDocument()
+      expect(screen.queryByText(/0\.9123/)).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Add' }))
+      expect(onAccept).toHaveBeenCalledExactlyOnceWith('Fish Cleaning', 'claimed')
+    })
+
+    it('explains unavailable similar-skill suggestions without internal details', async () => {
+      await analyze({ semantic_retrieval: 'unavailable', unresolved_terms: ['cook fish'] })
+      expect(await screen.findByText(/similar-skill suggestions are unavailable right now/i)).toBeInTheDocument()
+      expect(screen.queryByText(/index|model|embedding|semantic/i)).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it.each(['disabled', 'not_needed', 'used', undefined])('stays quiet when retrieval is %s', async (status) => {
+      await analyze({ semantic_retrieval: status, local_skill_review_suggestions: undefined })
+      expect(await screen.findByText(/No skills were suggested/)).toBeInTheDocument()
+      expect(screen.queryByText(/unavailable/i)).not.toBeInTheDocument()
+    })
   })
 })
