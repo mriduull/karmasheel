@@ -13,7 +13,8 @@ from pathlib import Path
 from django.conf import settings
 from pydantic import ValidationError
 
-from .gemini_provider import CircuitAttempt, EXTRACTION_INSTRUCTION, PersistentCircuitBreaker
+from .extraction_prompt import DISAMBIGUATION_INSTRUCTION, EXTRACTION_INSTRUCTION
+from .gemini_provider import CircuitAttempt, PersistentCircuitBreaker
 from .nlp_provider import (
     NLPConfigurationError, NLPDisabledError, NLPProviderError, NLPQuotaError,
     NLPQuotaDeferredError, NLPRequestBudgetError, NLPResponseError, NLPTimeoutError,
@@ -332,7 +333,7 @@ class GroqProvider:
                              max_completion_tokens=self.config["EXTRACTION_MAX_COMPLETION_TOKENS"])
 
     def disambiguate_batch(self, requests, *, context):
-        prompt = (f"{EXTRACTION_INSTRUCTION}\nContext: {context}\nFor each request_key choose at most one candidate matching its phrase. "
+        prompt = (f"{DISAMBIGUATION_INSTRUCTION}\nContext: {context}\nFor each request_key choose at most one candidate matching its phrase. "
                   "Use only identifiers present under that request. Select null and relation none when evidence is insufficient. "
                   "Return exactly one selection per request_key.\nRequests: " + json.dumps(requests, ensure_ascii=False))
         return self._request(prompt=prompt, schema=CandidateSelectionBatch,

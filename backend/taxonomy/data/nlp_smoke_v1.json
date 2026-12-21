@@ -1,0 +1,395 @@
+[
+  {
+    "id": "sm-en-01",
+    "language": "en",
+    "context": "worker",
+    "input": "I trim hedges, water plants and mow lawns.",
+    "focus": "three separate skills; no occupation from tasks",
+    "expected": {
+      "occupations": [],
+      "skills": [
+        "hedge trimming",
+        "plant watering",
+        "lawn mowing"
+      ],
+      "negated_skills": []
+    },
+    "reference_extraction": {
+      "language": "en",
+      "occupations": [],
+      "skills": [
+        {
+          "phrase": "trim hedges",
+          "normalized_english": "hedge trimming",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": false
+        },
+        {
+          "phrase": "water plants",
+          "normalized_english": "plant watering",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": false
+        },
+        {
+          "phrase": "mow lawns",
+          "normalized_english": "lawn mowing",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": false
+        }
+      ],
+      "experience": [],
+      "qualifications": [],
+      "unresolved_terms": []
+    }
+  },
+  {
+    "id": "sm-en-02",
+    "language": "en",
+    "context": "job",
+    "input": "Shop assistant needed to handle billing. Stock counting is preferred. The role includes arranging shelves.",
+    "focus": "required, preferred and unspecified",
+    "expected": {
+      "occupations": [
+        "shop assistant"
+      ],
+      "skills": [
+        "billing",
+        "stock counting",
+        "shelf arranging"
+      ],
+      "negated_skills": [],
+      "required_skills": [
+        "billing"
+      ],
+      "preferred_skills": [
+        "stock counting"
+      ],
+      "unspecified_skills": [
+        "shelf arranging"
+      ]
+    },
+    "reference_extraction": {
+      "language": "en",
+      "occupations": [
+        {
+          "phrase": "Shop assistant",
+          "normalized_english": "shop assistant",
+          "explicit": true
+        }
+      ],
+      "skills": [
+        {
+          "phrase": "handle billing",
+          "normalized_english": "billing",
+          "requirement": "required",
+          "evidence": "explicit",
+          "negated": false
+        },
+        {
+          "phrase": "Stock counting",
+          "normalized_english": "stock counting",
+          "requirement": "preferred",
+          "evidence": "explicit",
+          "negated": false
+        },
+        {
+          "phrase": "arranging shelves",
+          "normalized_english": "shelf arranging",
+          "requirement": "unspecified",
+          "evidence": "explicit",
+          "negated": false
+        }
+      ],
+      "experience": [],
+      "qualifications": [],
+      "unresolved_terms": []
+    }
+  },
+  {
+    "id": "sm-ne-01",
+    "language": "ne",
+    "context": "worker",
+    "input": "म तरकारी खेती र मौरी पालन गर्छु।",
+    "focus": "two skills sharing one verb",
+    "expected": {
+      "occupations": [],
+      "skills": [
+        "vegetable farming",
+        "beekeeping"
+      ],
+      "negated_skills": []
+    },
+    "reference_extraction": {
+      "language": "ne",
+      "occupations": [],
+      "skills": [
+        {
+          "phrase": "तरकारी खेती",
+          "normalized_english": "vegetable farming",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": false
+        },
+        {
+          "phrase": "मौरी पालन",
+          "normalized_english": "beekeeping",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": false
+        }
+      ],
+      "experience": [],
+      "qualifications": [],
+      "unresolved_terms": []
+    }
+  },
+  {
+    "id": "sm-ne-02",
+    "language": "ne",
+    "context": "worker",
+    "input": "म भाँडा माझ्छु, तर ग्राहकलाई खाना पस्किन आउँदैन।",
+    "focus": "positive and negated ability",
+    "expected": {
+      "occupations": [],
+      "skills": [
+        "dishwashing"
+      ],
+      "negated_skills": [
+        "serving food to customers"
+      ]
+    },
+    "reference_extraction": {
+      "language": "ne",
+      "occupations": [],
+      "skills": [
+        {
+          "phrase": "भाँडा माझ्छु",
+          "normalized_english": "dishwashing",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": false
+        },
+        {
+          "phrase": "ग्राहकलाई खाना पस्किन",
+          "normalized_english": "serving food to customers",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": true
+        }
+      ],
+      "experience": [],
+      "qualifications": [],
+      "unresolved_terms": []
+    }
+  },
+  {
+    "id": "sm-rn-01",
+    "language": "ne-romanized",
+    "context": "worker",
+    "input": "Ma bhari bokne ra saman pack garne kaam garchu.",
+    "focus": "two tasks joined by ra",
+    "expected": {
+      "occupations": [],
+      "skills": [
+        "load carrying",
+        "packing goods"
+      ],
+      "negated_skills": []
+    },
+    "reference_extraction": {
+      "language": "ne-romanized",
+      "occupations": [],
+      "skills": [
+        {
+          "phrase": "bhari bokne",
+          "normalized_english": "load carrying",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": false
+        },
+        {
+          "phrase": "saman pack garne",
+          "normalized_english": "packing goods",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": false
+        }
+      ],
+      "experience": [],
+      "qualifications": [],
+      "unresolved_terms": []
+    }
+  },
+  {
+    "id": "sm-rn-02",
+    "language": "ne-romanized",
+    "context": "job",
+    "input": "Baccha herne manche chahiyo. Khana khuwaunu parcha. Padhauna jane ramro.",
+    "focus": "requirement strength in Romanized Nepali",
+    "expected": {
+      "occupations": [],
+      "skills": [
+        "child care",
+        "feeding children",
+        "teaching children"
+      ],
+      "negated_skills": [],
+      "required_skills": [
+        "child care",
+        "feeding children"
+      ],
+      "preferred_skills": [
+        "teaching children"
+      ],
+      "unspecified_skills": []
+    },
+    "reference_extraction": {
+      "language": "ne-romanized",
+      "occupations": [],
+      "skills": [
+        {
+          "phrase": "Baccha herne",
+          "normalized_english": "child care",
+          "requirement": "required",
+          "evidence": "explicit",
+          "negated": false
+        },
+        {
+          "phrase": "Khana khuwaunu",
+          "normalized_english": "feeding children",
+          "requirement": "required",
+          "evidence": "explicit",
+          "negated": false
+        },
+        {
+          "phrase": "Padhauna",
+          "normalized_english": "teaching children",
+          "requirement": "preferred",
+          "evidence": "explicit",
+          "negated": false
+        }
+      ],
+      "experience": [],
+      "qualifications": [],
+      "unresolved_terms": []
+    }
+  },
+  {
+    "id": "sm-mx-01",
+    "language": "mixed",
+    "context": "worker",
+    "input": "म cashier हुँ, अहिले barista को काम सिक्न चाहन्छु।",
+    "focus": "identity without ability; learning interest is not a skill",
+    "expected": {
+      "occupations": [
+        "cashier"
+      ],
+      "skills": [],
+      "negated_skills": []
+    },
+    "reference_extraction": {
+      "language": "mixed",
+      "occupations": [
+        {
+          "phrase": "cashier",
+          "normalized_english": "cashier",
+          "explicit": true
+        }
+      ],
+      "skills": [],
+      "experience": [],
+      "qualifications": [],
+      "unresolved_terms": []
+    }
+  },
+  {
+    "id": "sm-mx-02",
+    "language": "mixed",
+    "context": "worker",
+    "input": "मसँग JCB operator licence छ, 3 barsa गोदाममा काम गरेको।",
+    "focus": "licence and experience without an ability or title",
+    "expected": {
+      "occupations": [],
+      "skills": [],
+      "negated_skills": [],
+      "qualifications": [
+        "JCB operator licence"
+      ]
+    },
+    "reference_extraction": {
+      "language": "mixed",
+      "occupations": [],
+      "skills": [],
+      "experience": [
+        {
+          "phrase": "3 barsa गोदाममा काम गरेको",
+          "years": 3,
+          "explicit": true
+        }
+      ],
+      "qualifications": [
+        {
+          "phrase": "JCB operator licence",
+          "explicit": true
+        }
+      ],
+      "unresolved_terms": []
+    }
+  },
+  {
+    "id": "sm-rn-03",
+    "language": "ne-romanized",
+    "context": "worker",
+    "input": "Ma hotel ma kaam garchu.",
+    "focus": "ambiguous: workplace only, no task or title",
+    "expected": {
+      "occupations": [],
+      "skills": [],
+      "negated_skills": []
+    },
+    "reference_extraction": {
+      "language": "ne-romanized",
+      "occupations": [],
+      "skills": [],
+      "experience": [],
+      "qualifications": [],
+      "unresolved_terms": [
+        "hotel ma kaam"
+      ]
+    }
+  },
+  {
+    "id": "sm-en-03",
+    "language": "en",
+    "context": "worker",
+    "input": "Maybe I can do a little typing.",
+    "focus": "ambiguous: an uncertain ability must not become assignable",
+    "expected": {
+      "occupations": [],
+      "skills": [],
+      "negated_skills": [],
+      "uncertain_skills": [
+        "typing"
+      ]
+    },
+    "reference_extraction": {
+      "language": "en",
+      "occupations": [],
+      "skills": [
+        {
+          "phrase": "typing",
+          "normalized_english": "typing",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": false
+        }
+      ],
+      "experience": [],
+      "qualifications": [],
+      "unresolved_terms": []
+    }
+  }
+]

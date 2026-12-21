@@ -11,8 +11,8 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
+from taxonomy.extraction_prompt import DISAMBIGUATION_INSTRUCTION, EXTRACTION_INSTRUCTION
 from taxonomy.gemini_provider import (
-    EXTRACTION_INSTRUCTION,
     GeminiProvider,
     GeminiRequestBudget,
     PersistentEvaluationQuota,
@@ -52,6 +52,7 @@ def evaluation_config_hash(model_id, thinking_level=None, max_retries=None, *, p
         "model": model_id,
         "thinking_level": thinking_level,
         "instruction": EXTRACTION_INSTRUCTION,
+        "disambiguation_instruction": DISAMBIGUATION_INSTRUCTION,
         "extraction_schema": MultilingualExtraction.model_json_schema(),
         "selection_schema": CandidateSelection.model_json_schema(),
         "provider_extraction_schema": PROVIDER_EXTRACTION_SCHEMA,
