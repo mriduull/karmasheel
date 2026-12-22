@@ -226,6 +226,7 @@ npm ci
 npm run lint
 npm test
 VITE_API_BASE_URL=https://api.example.com npm run build
+npm audit --omit=dev --audit-level=low
 npm audit --audit-level=high
 ```
 
@@ -241,8 +242,8 @@ cookie, host, secret, and debug checks must pass.
 
 The committed GitHub Actions workflow runs the migration-drift check, complete
 SQLite and PostgreSQL backend suites, dependency audit, production settings/
-static/WSGI smoke checks, frontend suite, lint, and production frontend build
-on every push and pull request.
+static/WSGI smoke checks, frontend suite, lint, production frontend build, and
+both `npm audit` commands on every push and pull request.
 
 ## 6. Staging smoke test
 

@@ -4,7 +4,8 @@
 
 Checked with `pip-audit` and OSV on 2026-12-22, for the base install and with the optional E5
 packages: one known advisory, in Pillow, accepted below. The base requirements had 79 findings in 5
-packages. The audit stays enabled and ignores only that advisory.
+packages. The audit stays enabled and ignores only that advisory. `npm audit` reports none for the
+frontend; see below.
 
 | Package | Was | Now | Status |
 |---|---|---|---|
@@ -55,11 +56,56 @@ python scripts/audit_dependencies.py
 It checks every installed package with OSV, including pip and setuptools. `pip-audit` alone skips the
 CPU build of torch, so both tools check it under its public version number.
 
+## Frontend packages
+
+Fixed on 2026-12-22. `npm audit` had reported 10 vulnerable packages (1 critical, 5 high, 4 moderate),
+3 of them in production dependencies. It now reports none, and no exception is approved.
+
+| Package | Was | Now | Used in | Advisories resolved |
+|---|---|---|---|---|
+| react-router-dom, react-router | 7.18.2 | 7.18.5 | Browser | GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj, GHSA-x8j4-g9rr-8j87, GHSA-mjj8-rxh9-q8f5, GHSA-7m2v-44vx-v55w, GHSA-8wpx-2pj4-ggvx |
+| zod | 4.4.3 | 4.6.6 | Browser | GHSA-mrhx-c7xc-m3w5 |
+| vite | 8.1.5 | 8.1.7 | Build | GHSA-p4f5-76q4-ffq7 (critical), GHSA-587h-7wmj-h5pm, GHSA-698v-4r3x-3vcv, GHSA-r825-w8mm-5pxw, GHSA-rq7h-c2jc-7f22, GHSA-9jrq-w75r-8gcw |
+| vitest, @vitest/mocker | 4.1.10 | 4.1.12 | Tests | GHSA-82fw-gwwq-j7x9, GHSA-qxg6-89mg-rqv8 |
+| undici | 7.29.0 | 7.30.5 | Tests, through jsdom | 18, the highest rated high |
+| parse5 | 8.0.1 | 8.1.1 | Tests, through jsdom | GHSA-wp8c-jm64-5g84 |
+| source-map-js | 1.2.1 | 1.3.0 | Build and tests, through postcss and jsdom | GHSA-68fv-2mgg-jv7q |
+| postcss-selector-parser | 6.1.4 | 6.1.6 | Build, through tailwindcss | GHSA-rj75-hqrm-r3gf |
+
+Only one was reachable in this application: a crafted link could freeze the visitor's own tab
+(GHSA-x8j4-g9rr-8j87). The critical Vite flaw needs a dev server started with `--host`.
+
+These upgrades also moved rolldown (1.1.5 to 1.1.8), the other `@vitest/*` packages (4.1.12) and
+entities (8.0.0 to 9.0.0), and removed cssesc. Nothing else changed: React, TypeScript, Tailwind and
+the application code are the same.
+
+Checked with the new versions:
+
+- All 344 tests pass, as before. Lint shows the same 2 warnings. Type-check and build pass.
+- The JavaScript bundle grew from 801 kB to 823 kB (234 kB to 242 kB gzipped). CSS is unchanged.
+- 18 browser checks pass on the production build and on the dev server, with synthetic data, AI
+  disabled and no network: registration, login, guards, dashboards, profile forms, job browsing, job
+  creation, navigation, and the skill assistant's confirmation and manual fallback.
+
+CI runs two audits. Neither ignores anything, and both fail if the audit service cannot be reached:
+
+- `npm audit --omit=dev --audit-level=low` fails on any advisory in a package shipped to the browser.
+- `npm audit --audit-level=high` covers everything. It fails on high or critical, and prints the rest.
+
+To roll back, revert the commit "fix(frontend): remediate dependency vulnerabilities and enforce CI
+audits", then run `npm ci` in `frontend/`. This brings the advisories back and removes the CI audits.
+
 ## Still open
 
 1. Pillow CVE-2026-137940, accepted temporarily; see above.
-2. Frontend packages, and an `npm audit` step in CI.
-3. SimpleJWT 5.5.1 returns 500 instead of 401 for a correctly signed refresh token without a `jti`
+2. SimpleJWT 5.5.1 returns 500 instead of 401 for a correctly signed refresh token without a `jti`
    claim. Creating one needs the signing key.
-4. CI now installs Pango and fails if the WeasyPrint tests cannot run. Confirm on the first CI run.
-5. The deployment blockers listed in `docs/DEPLOYMENT.md`.
+3. CI now installs Pango and fails if the WeasyPrint tests cannot run. Confirm on the first CI
+   run, together with the dependency audits.
+4. `/jobs/<id>` crashes when the employer who owns the job opens it: the API returns the owner's data,
+   without `employer_verification_status`. It also happens with the previous packages.
+5. Two frontend tests can fail on a busy machine: "auto-selects category and subcategory" in
+   `JobForm.test.tsx` and "renders the username and organization name" in the employer
+   `Dashboard.test.tsx`. On an idle machine they already use 690 to 860 ms of a 1,000 ms limit, with
+   the old and new packages alike. Neither test was changed.
+6. The deployment blockers listed in `docs/DEPLOYMENT.md`.
