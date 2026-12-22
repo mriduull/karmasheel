@@ -60,6 +60,11 @@ class JobPostSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source="category.name", read_only=True)
     subcategory_name = serializers.CharField(source="subcategory.name", read_only=True)
     employer_name = serializers.SerializerMethodField()
+    # The public job page also shows this response to the owner, so it must keep
+    # every field of PublicJobPostSerializer.
+    employer_verification_status = serializers.CharField(
+        source="employer.verification_status", read_only=True
+    )
 
     class Meta:
         model = JobPost
@@ -71,6 +76,7 @@ class JobPostSerializer(serializers.ModelSerializer):
             "subcategory",
             "subcategory_name",
             "employer_name",
+            "employer_verification_status",
             "required_skills",
             "preferred_skills",
             "required_skills_input",

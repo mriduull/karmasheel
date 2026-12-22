@@ -46,44 +46,19 @@ export interface PublicJobPost {
 /**
  * jobs/serializers.py:JobPostSerializer — the OWNER-view shape, returned
  * from `GET /api/jobs/` (own list), `POST /api/jobs/` (create),
- * `GET/PUT/PATCH /api/jobs/<id>/` when the requester owns the job. Unlike
- * `PublicJobPost`: no `employer_verification_status` field (the owner
- * doesn't need a badge for their own account), but includes
- * `unmatched_required_terms`/`unmatched_preferred_terms` (write-only
- * skill-input echo, only meaningfully non-empty in a create/update
- * response — see `types/profile.ts:WorkerProfile.unmatched_terms` for the
- * identical pattern). `required_skills_input`/`preferred_skills_input`
- * are write-only and never appear in a response body.
+ * `GET/PUT/PATCH /api/jobs/<id>/` when the requester owns the job. It has
+ * every `PublicJobPost` field, because the public job page also renders it
+ * for the owner, plus the skill-matching fields below. Those are only
+ * meaningfully non-empty in a create/update response — see
+ * `types/profile.ts:WorkerProfile.unmatched_terms` for the identical
+ * pattern. `required_skills_input`/`preferred_skills_input` are write-only
+ * and never appear in a response body.
  */
-export interface EmployerJobPost {
-  id: number
-  title: string
-  category: number
-  category_name: string
-  subcategory: number
-  subcategory_name: string
-  employer_name: string
-  required_skills: SkillTagSummary[]
-  preferred_skills: SkillTagSummary[]
+export interface EmployerJobPost extends PublicJobPost {
   unmatched_required_terms: string[]
   unmatched_preferred_terms: string[]
   required_skill_matches: SkillMatch[]
   preferred_skill_matches: SkillMatch[]
-  description: string
-  address: string
-  latitude: string
-  longitude: string
-  required_experience_years: number
-  wage_type: WageType
-  wage_amount: string
-  work_type: WorkType
-  scheduled_datetime: string | null
-  duration_days: number | null
-  number_of_workers_required: number
-  application_deadline: string | null
-  status: JobStatus
-  created_at: string
-  updated_at: string
 }
 
 /**

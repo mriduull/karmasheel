@@ -20,7 +20,7 @@ from taxonomy.models import (
 )
 
 from .models import JobPost
-from .serializers import JobPostSerializer
+from .serializers import JobPostSerializer, PublicJobPostSerializer
 from .services import haversine_distance_km
 
 User = get_user_model()
@@ -1041,6 +1041,123 @@ class PublicJobAccessTests(JobPostAPITestsBase):
         job_ids = {job["id"] for job in response.data}
         self.assertIn(self.active_job.id, job_ids)
         self.assertNotIn(far_job.id, job_ids)
+
+
+class JobDetailContractTests(JobPostAPITestsBase):
+    """GET /api/jobs/<id>/ feeds one public job page for every viewer, so the
+    owner's response must contain everything the public response does."""
+
+    OWNER_ONLY_FIELDS = {
+        "unmatched_required_terms",
+        "unmatched_preferred_terms",
+        "required_skill_matches",
+        "preferred_skill_matches",
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.verified_employer_user.email = "owner@example.com"
+        self.verified_employer_user.save(update_fields=["email"])
+        self.verified_employer.pan_vat_number = "123456789"
+        self.verified_employer.save(update_fields=["pan_vat_number"])
+
+        self.active_job = self.create_job(self.verified_employer)
+        self.active_job.required_skills.add(self.skill)
+        self.active_job.preferred_skills.add(self.preferred_skill)
+        self.closed_job = self.create_job(self.verified_employer, status=JobPost.Status.CLOSED)
+
+    def get_as(self, viewer, job):
+        """Request the job as `owner`, `other_employer`, `worker` or `anonymous`."""
+        self.client.credentials()
+        accounts = {
+            "owner": (self.verified_employer_user, "EmployerPassword123!"),
+            "other_employer": (self.unverified_employer_user, "EmployerPassword123!"),
+            "worker": (self.worker_user, "WorkerPassword123!"),
+        }
+        if viewer in accounts:
+            self.authenticate_as(*accounts[viewer])
+        return self.client.get(reverse("jobs:detail", args=[job.id]))
+
+    def test_owner_response_has_every_public_field_with_the_same_value(self):
+        public = self.get_as("anonymous", self.active_job).json()
+        owner = self.get_as("owner", self.active_job).json()
+
+        self.assertEqual(set(public), set(PublicJobPostSerializer.Meta.fields))
+        self.assertEqual(set(owner) - set(public), self.OWNER_ONLY_FIELDS)
+        self.assertEqual({field: owner.get(field) for field in public}, public)
+
+    def test_owner_sees_the_stored_verification_status(self):
+        for verification_status in EmployerProfile.VerificationStatus.values:
+            with self.subTest(verification_status=verification_status):
+                self.verified_employer.verification_status = verification_status
+                self.verified_employer.save(update_fields=["verification_status"])
+
+                for job in (self.active_job, self.closed_job):
+                    response = self.get_as("owner", job)
+                    self.assertEqual(response.status_code, status.HTTP_200_OK)
+                    self.assertEqual(
+                        response.json().get("employer_verification_status"), verification_status
+                    )
+
+    def test_owner_cannot_change_verification_status_through_a_job(self):
+        self.verified_employer.verification_status = EmployerProfile.VerificationStatus.PENDING
+        self.verified_employer.save(update_fields=["verification_status"])
+        self.authenticate_as(self.verified_employer_user, "EmployerPassword123!")
+
+        response = self.client.patch(
+            reverse("jobs:detail", args=[self.active_job.id]),
+            {"title": "New title", "employer_verification_status": "VERIFIED"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json().get("employer_verification_status"), "PENDING")
+        self.verified_employer.refresh_from_db()
+        self.assertEqual(self.verified_employer.verification_status, "PENDING")
+
+    def test_active_job_is_visible_to_everyone_and_closed_job_only_to_its_owner(self):
+        for viewer in ("owner", "other_employer", "worker", "anonymous"):
+            with self.subTest(viewer=viewer):
+                self.assertEqual(
+                    self.get_as(viewer, self.active_job).status_code, status.HTTP_200_OK
+                )
+                closed = self.get_as(viewer, self.closed_job)
+                if viewer == "owner":
+                    self.assertEqual(closed.status_code, status.HTTP_200_OK)
+                else:
+                    self.assertEqual(closed.status_code, status.HTTP_404_NOT_FOUND)
+                    self.assertEqual(closed.json(), {"detail": "Job not found."})
+
+    def test_non_owners_receive_only_public_fields(self):
+        for viewer in ("other_employer", "worker", "anonymous"):
+            with self.subTest(viewer=viewer):
+                self.assertEqual(
+                    set(self.get_as(viewer, self.active_job).json()),
+                    set(PublicJobPostSerializer.Meta.fields),
+                )
+
+    def test_no_viewer_receives_private_employer_details(self):
+        private = (
+            self.verified_employer_user.email,
+            self.verified_employer_user.phone_number,
+            self.verified_employer.pan_vat_number,
+            self.verified_employer_user.username,
+        )
+        for viewer in ("owner", "other_employer", "worker", "anonymous"):
+            with self.subTest(viewer=viewer):
+                text = self.get_as(viewer, self.active_job).content.decode()
+                for value in private:
+                    self.assertNotIn(value, text)
+
+    def test_username_of_an_unnamed_employer_is_not_shown_to_others(self):
+        self.verified_employer.organization_name = ""
+        self.verified_employer.save(update_fields=["organization_name"])
+
+        for viewer in ("other_employer", "worker", "anonymous"):
+            with self.subTest(viewer=viewer):
+                response = self.get_as(viewer, self.active_job)
+                self.assertEqual(response.json()["employer_name"], "Employer")
+                self.assertNotIn(self.verified_employer_user.username, response.content.decode())
 
 
 class JobPostAdminTests(TestCase):

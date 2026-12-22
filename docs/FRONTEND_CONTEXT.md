@@ -461,6 +461,7 @@ directly; it only ever sees the *effect* of alias matching (a free-text
   "subcategory": 1,
   "subcategory_name": "Electrical",
   "employer_name": "Kathmandu Home Services Pvt. Ltd.",
+  "employer_verification_status": "VERIFIED",
   "required_skills": [{"id": 2, "name": "House Wiring", "subcategory": "Electrical"}],
   "preferred_skills": [{"id": 4, "name": "Electrical Repair", "subcategory": "Electrical"}],
   "required_skills_input": ["House Wiring", "Circuit Breaker Installation"],
@@ -492,9 +493,10 @@ directly; it only ever sees the *effect* of alias matching (a free-text
 **Public/browse view** (`PublicJobPostSerializer`, used by
 `GET /api/jobs/browse/` and `GET /api/jobs/<id>/` for non-owners) is the
 same shape *minus* `required_skills_input`/`preferred_skills_input`/
-`unmatched_*_terms`, and *plus* `employer_verification_status` — it
-deliberately never includes anything that would leak employer contact
-details, PAN/VAT, or the raw skill-input fields.
+`unmatched_*_terms`/`*_skill_matches`. The owner view must keep every public
+field, because `/jobs/:id` renders both. The public view deliberately never
+includes anything that would leak employer contact details, PAN/VAT, or the
+raw skill-input fields.
 
 ### Application (`backend/applications/serializers.py:ApplicationSerializer`)
 

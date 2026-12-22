@@ -117,6 +117,7 @@ export function buildEmployerJobFixture(overrides: Partial<EmployerJobPost> = {}
     subcategory: 1,
     subcategory_name: 'Electrical',
     employer_name: 'Kathmandu Home Services Pvt. Ltd.',
+    employer_verification_status: 'VERIFIED',
     required_skills: [{ id: 2, name: 'House Wiring', subcategory: 'Electrical' }],
     preferred_skills: [{ id: 4, name: 'Electrical Repair', subcategory: 'Electrical' }],
     unmatched_required_terms: [],

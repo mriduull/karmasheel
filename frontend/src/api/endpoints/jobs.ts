@@ -64,11 +64,9 @@ export function browseJobs(filters: JobBrowseFilters = {}): Promise<ApiList<Publ
 /**
  * GET /api/jobs/<id>/ — public for an active job (404 for a non-owner on a
  * closed/missing job). Returns `PublicJobPostSerializer`'s shape for any
- * non-owner viewer. Not called with `isPublic: true` for the same reason
- * as `browseJobs` — this only matters if the viewer happens to be the
- * job's own owning employer, which returns a different (owner) shape;
- * that case belongs to Phase F3's job-management screens, not this public
- * detail page.
+ * non-owner viewer. Not called with `isPublic: true`, so the owning employer
+ * can also open their closed job here; they receive `EmployerJobPost`, which
+ * has every `PublicJobPost` field.
  */
 export function fetchJobDetail(id: number | string): Promise<PublicJobPost> {
   return apiFetch<PublicJobPost>(`/jobs/${id}/`)

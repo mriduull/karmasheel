@@ -95,6 +95,33 @@ CI runs two audits. Neither ignores anything, and both fail if the audit service
 To roll back, revert the commit "fix(frontend): remediate dependency vulnerabilities and enforce CI
 audits", then run `npm ci` in `frontend/`. This brings the advisories back and removes the CI audits.
 
+## Fixed: job page crash for the job's owner
+
+Fixed on 2026-12-22. `/jobs/<id>` crashed when the employer who owns the job opened it, with the old and
+the new frontend packages. The API sends the owner a fuller response (`JobPostSerializer`), which
+lacked `employer_verification_status`. The page needs it for the employer's badge.
+
+- The owner's response now includes the stored status, read-only. It was the only missing field.
+- `EmployerJobPost` in the frontend now extends `PublicJobPost`, and a backend test compares the two
+  responses, so a field missing from only one of them fails a check.
+- The page has no fallback for a missing status, so a future mismatch is not hidden.
+
+Who can see a job did not change, and tests now cover it:
+
+| Viewer | Active job | Closed job |
+|---|---|---|
+| Owner | Owner response | Owner response |
+| Another employer, worker, visitor | Public fields only | 404 |
+
+No response contains the employer's email, phone number or PAN/VAT number. If the organization name is
+empty, the owner sees their own username as the employer name and everyone else sees "Employer". That
+was already so.
+
+Evidence: the new tests for the owner's response failed before the fix and pass after it. The tests for
+access rules passed before and after. Browser checks with synthetic data and
+no network covered all four viewers, an unverified owner, a closed job, a server error, and the owner's
+links, edit and close actions.
+
 ## Still open
 
 1. Pillow CVE-2026-137940, accepted temporarily; see above.
@@ -102,10 +129,8 @@ audits", then run `npm ci` in `frontend/`. This brings the advisories back and r
    claim. Creating one needs the signing key.
 3. CI now installs Pango and fails if the WeasyPrint tests cannot run. Confirm on the first CI
    run, together with the dependency audits.
-4. `/jobs/<id>` crashes when the employer who owns the job opens it: the API returns the owner's data,
-   without `employer_verification_status`. It also happens with the previous packages.
-5. Two frontend tests can fail on a busy machine: "auto-selects category and subcategory" in
+4. Two frontend tests can fail on a busy machine: "auto-selects category and subcategory" in
    `JobForm.test.tsx` and "renders the username and organization name" in the employer
    `Dashboard.test.tsx`. On an idle machine they already use 690 to 860 ms of a 1,000 ms limit, with
    the old and new packages alike. Neither test was changed.
-6. The deployment blockers listed in `docs/DEPLOYMENT.md`.
+5. The deployment blockers listed in `docs/DEPLOYMENT.md`.
