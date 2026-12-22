@@ -139,7 +139,8 @@ token has an id, and reads `payload["jti"]` directly. A correctly signed token w
 Only the last case can happen without the signing key.
 
 - `ValidatedRefreshToken` in `accounts/tokens.py` checks both claims before any query, then runs all of
-  SimpleJWT's own checks. The refresh and logout endpoints use it. Library files are untouched.
+  SimpleJWT's own checks. The refresh and logout endpoints use it. Library files are untouched. The
+  `user_id` check was incomplete at first; see the next section.
 - Only `User.DoesNotExist` is caught. A test confirms that unrelated errors are still a 500.
 - Refresh answers 401 with SimpleJWT's usual `detail` and `code`. Logout still answers 400 for an
   invalid token. For a malformed `user_id` it used to answer 403.
@@ -148,6 +149,37 @@ Only the last case can happen without the signing key.
 Evidence: the tests for these cases in `accounts/test_token_security.py` failed before the fix on
 SQLite, and pass after it on SQLite and PostgreSQL. The same file covers valid, expired, wrongly signed, malformed, blacklisted and
 access tokens sent to the refresh endpoint.
+
+## Fixed: signed tokens with malformed claims
+
+Fixed on 2026-12-22. Every case below needs a token signed with the server's key, so none can be used
+by an outsider. All were reproduced on SQLite and PostgreSQL, except the expiry cases, which were
+reproduced on SQLite only.
+
+| Claim in a signed token | Protected endpoints before | Refresh before |
+|---|---|---|
+| `user_id` is text that is not a number, empty, a list, an object or NaN | 500 | 401 |
+| `user_id` is infinity | 500 | 500, also on logout |
+| `user_id` is `true` | Signed in as user 1 | New access token |
+| `user_id` is a fraction such as 42.9 | Signed in as user 42 | New access token |
+| `user_id` is a variant such as `" 42 "`, `"+42"`, `"042"`, `"4_2"` or non-ASCII digits | Signed in as user 42 | New access token |
+| `user_id` is missing, null, `false` or 0 | 401 | New access token, which no endpoint accepts |
+| `exp` is text, or beyond the range of dates | 500 | 500 |
+
+All of these are now 401 (400 on logout). SimpleJWT passed the claims to Django and `datetime`
+unchecked, and Django converts lookup values. The first refresh check used the same conversion, so it
+missed the converted values and infinity.
+
+- Both token types share `ClaimChecksMixin` in `accounts/tokens.py`. `user_id` must be a whole number
+  from 1 to 2^63 - 1, written as SimpleJWT writes it: digits as text, or an integer as in older releases.
+- `SIMPLE_JWT["AUTH_TOKEN_CLASSES"]` makes `JWTAuthentication` use the checked access token. Signature,
+  expiry, token type, disabled and unknown user checks are still SimpleJWT's own.
+- Database and other errors during the user lookup are still a 500, and a test confirms it.
+
+Not a defect: `jti` in an access token is not used in any query, so only its presence is checked.
+
+Evidence: the tests in `UserIdClaimTests` failed before the fix (72 cases) and pass after it, on SQLite
+and PostgreSQL.
 
 ## Still open
 

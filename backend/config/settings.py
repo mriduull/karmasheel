@@ -112,6 +112,11 @@ REST_FRAMEWORK = {
     ),
 }
 
+SIMPLE_JWT = {
+    # Also checks the user id and expiry claims; see accounts/tokens.py.
+    "AUTH_TOKEN_CLASSES": ("accounts.tokens.ValidatedAccessToken",),
+}
+
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     # CorsMiddleware must sit above middleware that can generate

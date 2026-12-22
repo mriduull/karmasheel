@@ -8,6 +8,7 @@ logging in: CVE-2026-102265 (PyJWT) and CVE-2026-114136 (DRF).
 import base64
 import bz2
 import json
+import math
 import time
 import zlib
 from datetime import timedelta
@@ -226,6 +227,9 @@ class InvalidTokenTests(TokenSecurityTestsBase):
             "no token id": _signed(self.claims(token_type, jti=None)),
             "expired": _signed(self.claims(token_type, exp=int(time.time()) - 60)),
             "non-numeric expiry": _signed(self.claims(token_type, exp=[1])),
+            "expiry as text": _signed(self.claims(token_type, exp=str(int(time.time()) + 600))),
+            "expiry beyond year 9999": _signed(self.claims(token_type, exp=10**12)),
+            "expiry beyond the time range": _signed(self.claims(token_type, exp=10**20)),
         }
 
     def test_refresh_rejects_invalid_tokens(self):
@@ -248,8 +252,6 @@ class InvalidTokenTests(TokenSecurityTestsBase):
             "id has a NUL character": {"jti": "c\x00c"},
             "id is not valid text": {"jti": "\ud800"},
             "id is too long to store": {"jti": "c" * 256},
-            "user is not a number": {"user_id": "abc"},
-            "user is a list": {"user_id": [1]},
         }
         tokens = {name: _signed(self.claims(**changes)) for name, changes in claims.items()}
         tokens["id is null"] = _signed({**self.claims(), "jti": None})
@@ -315,6 +317,127 @@ class InvalidTokenTests(TokenSecurityTestsBase):
                     self.logout_url, {"refresh": value}, format="json"
                 )
                 self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class UserIdClaimTests(TokenSecurityTestsBase):
+    """Correctly signed tokens whose user id is not one this project issues.
+
+    Django converts lookup values, so `true` used to mean user 1 and 42.9 user
+    42, and values it cannot convert were a 500. Making one requires the
+    signing key.
+    """
+
+    MISSING = object()
+
+    def setUp(self):
+        super().setUp()
+        # The account that `true` was converted to.
+        User.objects.create_user(
+            pk=1, username="firstuser", phone_number="9812345670", password=self.password
+        )
+
+    def token(self, token_type, user_id):
+        now = int(time.time())
+        payload = {"token_type": token_type, "exp": now + 600, "iat": now, "jti": "d" * 32}
+        if user_id is not self.MISSING:
+            payload["user_id"] = user_id
+        return _signed(payload)
+
+    def malformed_user_ids(self):
+        pk = self.user.pk
+        return {
+            "missing": self.MISSING,
+            "null": None,
+            "empty": "",
+            "blank": " ",
+            "text": "abc",
+            "true": True,
+            "false": False,
+            "whole float": float(pk),
+            "fraction": pk + 0.9,
+            "fraction as text": f"{pk}.9",
+            "surrounding spaces": f" {pk} ",
+            "trailing newline": f"{pk}\n",
+            "plus sign": f"+{pk}",
+            "leading zero": f"0{pk}",
+            "underscore": "987_654",
+            "non-ASCII digits": "९८७६५४",
+            "zero": 0,
+            "zero as text": "0",
+            "negative": -pk,
+            "negative as text": f"-{pk}",
+            "above bigint": 2**63,
+            "above bigint as text": str(2**63),
+            "very large": 10**400,
+            "very long text": "9" * 5_000,
+            "NaN": math.nan,
+            "infinity": math.inf,
+            "minus infinity": -math.inf,
+            "list": [pk],
+            "object": {"id": pk},
+            "NUL character": f"{pk}\x00",
+            "not valid text": "\ud800",
+        }
+
+    def test_text_and_integer_user_ids_are_accepted(self):
+        # SimpleJWT 5.5.1 issues text. Older releases issued integers.
+        for user_id in (str(self.user.pk), self.user.pk):
+            with self.subTest(type(user_id).__name__):
+                self.bearer(self.token("access", user_id))
+                self.assertEqual(self.client.get(self.me_url).data["id"], self.user.pk)
+                self.assertEqual(
+                    self.refresh(self.token("refresh", user_id)).status_code,
+                    status.HTTP_200_OK,
+                )
+
+    def test_protected_endpoint_rejects_malformed_user_ids(self):
+        for name, user_id in self.malformed_user_ids().items():
+            with self.subTest(name):
+                self.bearer(self.token("access", user_id))
+                response = self.client.get(self.me_url)
+
+                self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+                self.assertEqual(response.json()["code"], "token_not_valid")
+                self.assertIn("WWW-Authenticate", response.headers)
+
+    def test_refresh_rejects_malformed_user_ids(self):
+        for name, user_id in self.malformed_user_ids().items():
+            with self.subTest(name):
+                response = self.refresh(self.token("refresh", user_id))
+
+                self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+                self.assertEqual(set(response.json()), {"detail", "code"})
+                self.assertEqual(response.json()["code"], "token_not_valid")
+
+    def test_logout_rejects_malformed_user_ids(self):
+        self.bearer(AccessToken.for_user(self.user))
+        for name, user_id in self.malformed_user_ids().items():
+            with self.subTest(name):
+                response = self.client.post(
+                    self.logout_url, {"refresh": self.token("refresh", user_id)}, format="json"
+                )
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(BlacklistedToken.objects.exists())
+
+    def test_unknown_user_is_still_reported_as_not_found(self):
+        for user_id in ("123", str(2**63 - 1)):
+            with self.subTest(user_id):
+                self.bearer(self.token("access", user_id))
+                response = self.client.get(self.me_url)
+
+                self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+                self.assertEqual(response.json()["code"], "user_not_found")
+
+    def test_unrelated_errors_on_a_protected_endpoint_stay_server_errors(self):
+        self.bearer(self.token("access", str(self.user.pk)))
+        for error in (ValueError("unrelated"), OverflowError("unrelated"), DatabaseError("unrelated")):
+            with self.subTest(type(error).__name__), patch.object(
+                User.objects, "get", side_effect=error
+            ):
+                self.assertEqual(
+                    self.client.get(self.me_url).status_code,
+                    status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
 
 
 class TokenLifecycleTests(TokenSecurityTestsBase):
