@@ -100,7 +100,7 @@ class JobPostSerializer(serializers.ModelSerializer):
         read_only_fields = ("id", "created_at", "updated_at")
 
     def get_employer_name(self, instance):
-        return instance.employer.organization_name or instance.employer.user.username
+        return instance.employer.organization_name or instance.employer.user.get_display_name()
 
     def get_unmatched_required_terms(self, instance):
         return getattr(self, "_unmatched_required_terms", [])
@@ -334,7 +334,8 @@ class WorkerCandidateSerializer(serializers.ModelSerializer):
     cannot be used to collect workers' precise locations.
     """
 
-    username = serializers.CharField(source="user.username", read_only=True)
+    username = serializers.CharField(source="user.get_public_username", read_only=True)
+    display_name = serializers.CharField(source="user.get_display_name", read_only=True)
     skills = SkillTagSummarySerializer(many=True, read_only=True)
 
     class Meta:
@@ -342,6 +343,7 @@ class WorkerCandidateSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "username",
+            "display_name",
             "experience_years",
             "is_available",
             "expected_wage",

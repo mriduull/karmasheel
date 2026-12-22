@@ -123,6 +123,18 @@ describe('Register', () => {
     expect(await screen.findByText('Must be at least 8 characters.')).toBeInTheDocument()
   })
 
+  it('requires ten ASCII digits before submitting a phone number', async () => {
+    const user = userEvent.setup()
+    renderRegister()
+
+    await user.type(screen.getByLabelText('Full name'), 'New Worker')
+    await user.type(screen.getByLabelText('Phone number'), '98111abcde')
+    await user.type(screen.getByLabelText('Password'), 'SecurePassword123!')
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+    expect(await screen.findByText('Phone number must contain exactly 10 digits.')).toBeInTheDocument()
+  })
+
   it('submits only real backend fields and shows the confirmation-then-redirect flow, never auto-logging in', async () => {
     const user = userEvent.setup()
     let capturedBody: unknown = null
@@ -133,7 +145,7 @@ describe('Register', () => {
         return HttpResponse.json(
           {
             id: 10,
-            username: 'user-9811111111',
+            username: 'account-6bbdaf5ee384417e9a6a960d30c92ec7',
             full_name: 'New Worker',
             email: '',
             phone_number: '9811111111',

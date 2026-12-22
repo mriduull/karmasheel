@@ -153,8 +153,7 @@ def build_worker_cv_context(worker_profile):
     average_rating, rating_count = get_rating_summary(user)
 
     return {
-        "full_name": user.get_full_name() or user.username,
-        "username": user.username,
+        "full_name": user.get_display_name(),
         "phone_number": user.phone_number,
         "is_contact_verified": user.is_contact_verified,
         "address": worker_profile.address,

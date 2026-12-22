@@ -28,6 +28,38 @@ https://app.example.com       React frontend
 https://api.example.com       Django API and admin
 ```
 
+### Recovering the existing Render deployment
+
+The Karmasheel Blueprint in `render.yaml` defines the existing API and
+frontend services and expects a separately managed PostgreSQL instance.
+On Render's Hobby/free setup, the operator can connect either a Render
+PostgreSQL instance or a compatible external PostgreSQL provider.
+
+To preserve the existing service URLs during recovery:
+
+1. Check the original database's status and any available backups before
+   preparing a replacement. Temporarily disable automatic Blueprint sync
+   while coordinating the database and source-branch changes.
+2. Initialize the intended database using its direct connection URL and
+   the release/bootstrap commands in section 3. Keep that URL in a
+   secure process environment during migration and taxonomy seeding.
+3. On the existing Blueprint's settings page, select the intended source
+   branch (`main` after the defense-era integration branch). Review the
+   sync plan and confirm it updates the existing `karmasheel-api` and
+   `karmasheel-frontend` services.
+4. Set the runtime `DATABASE_URL` in the API service's Environment settings
+   and deploy. The Blueprint declares `sync: false` for this credential,
+   which means existing services require the value to be configured in the
+   dashboard. Preserve `DB_SSL_REQUIRED=True` for a TLS database connection.
+5. Check both `/api/health/` and `/api/readiness/`, confirm the taxonomy
+   endpoint returns the seeded data, and complete the staging smoke test
+   in section 6 before enabling automatic deployment again.
+
+The free Render web service uses a process liveness probe. Readiness must
+also be checked after recovery because the API can start while its
+database is unavailable. A replacement database needs a backup strategy
+appropriate to the project's data and retention needs.
+
 For `CV_PDF_ENGINE=weasyprint`, install Pango/Cairo/GDK-Pixbuf in the
 backend image. On Debian/Ubuntu-based hosts:
 

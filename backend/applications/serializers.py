@@ -17,7 +17,9 @@ class ApplicationSerializer(serializers.ModelSerializer):
     """
 
     job_title = serializers.CharField(source="job.title", read_only=True)
-    worker_username = serializers.CharField(source="worker.user.username", read_only=True)
+    worker_id = serializers.IntegerField(read_only=True)
+    worker_username = serializers.CharField(source="worker.user.get_public_username", read_only=True)
+    worker_display_name = serializers.CharField(source="worker.user.get_display_name", read_only=True)
     requester_rating_direction = serializers.SerializerMethodField()
     has_rated = serializers.SerializerMethodField()
     can_rate = serializers.SerializerMethodField()
@@ -76,7 +78,9 @@ class ApplicationSerializer(serializers.ModelSerializer):
             "id",
             "job",
             "job_title",
+            "worker_id",
             "worker_username",
+            "worker_display_name",
             "status",
             "worker_note",
             "employer_note",
@@ -89,7 +93,9 @@ class ApplicationSerializer(serializers.ModelSerializer):
         read_only_fields = (
             "id",
             "job_title",
+            "worker_id",
             "worker_username",
+            "worker_display_name",
             "status",
             "requester_rating_direction",
             "has_rated",
@@ -148,8 +154,10 @@ class ApplicationStatusUpdateSerializer(serializers.Serializer):
 class RatingSerializer(serializers.ModelSerializer):
     """Read representation of a submitted rating."""
 
-    reviewer_username = serializers.CharField(source="reviewer.username", read_only=True)
-    reviewed_username = serializers.CharField(source="reviewed_user.username", read_only=True)
+    reviewer_username = serializers.CharField(source="reviewer.get_public_username", read_only=True)
+    reviewed_username = serializers.CharField(source="reviewed_user.get_public_username", read_only=True)
+    reviewer_display_name = serializers.CharField(source="reviewer.get_display_name", read_only=True)
+    reviewed_display_name = serializers.CharField(source="reviewed_user.get_display_name", read_only=True)
 
     class Meta:
         model = Rating
@@ -159,6 +167,8 @@ class RatingSerializer(serializers.ModelSerializer):
             "direction",
             "reviewer_username",
             "reviewed_username",
+            "reviewer_display_name",
+            "reviewed_display_name",
             "score",
             "review_text",
             "created_at",

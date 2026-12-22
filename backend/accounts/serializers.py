@@ -1,7 +1,7 @@
 import re
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
-from django.utils.text import slugify
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from rest_framework import serializers
@@ -18,6 +18,7 @@ class CurrentUserSerializer(serializers.ModelSerializer):
     """Safe account information returned by the /me/ endpoint."""
 
     full_name = serializers.SerializerMethodField()
+    display_name = serializers.CharField(source="get_display_name", read_only=True)
 
     class Meta:
         model = User
@@ -25,6 +26,7 @@ class CurrentUserSerializer(serializers.ModelSerializer):
             "id",
             "username",
             "full_name",
+            "display_name",
             "email",
             "phone_number",
             "role",
@@ -103,24 +105,13 @@ class RegisterSerializer(serializers.ModelSerializer):
 
         return normalized
 
-    def _generate_username(self, phone_number):
-        base = slugify(f"user-{phone_number}") or f"user-{phone_number}"
-        username = base
-        suffix = 1
-
-        while User.objects.filter(username=username).exists():
-            username = f"{base}-{suffix}"
-            suffix += 1
-
-        return username
-
     @transaction.atomic
     def create(self, validated_data):
         password = validated_data.pop("password")
         full_name = validated_data.pop("full_name")
 
         user = User.objects.create_user(
-            username=self._generate_username(validated_data["phone_number"]),
+            username=f"account-{uuid4().hex}",
             first_name=full_name,
             password=password,
             **validated_data,

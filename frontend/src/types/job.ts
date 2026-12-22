@@ -135,6 +135,7 @@ export interface JobCreatePayload {
 export interface WorkerCandidate {
   id: number
   username: string
+  display_name?: string
   address: string
   latitude: string | null
   longitude: string | null

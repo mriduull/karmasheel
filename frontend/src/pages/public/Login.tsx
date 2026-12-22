@@ -85,6 +85,7 @@ export function Login() {
         <TextField
           label="Phone number"
           autoComplete="tel-national"
+          hint="Existing accounts can also use their username."
           error={errors.username?.message}
           {...registerField('username')}
         />

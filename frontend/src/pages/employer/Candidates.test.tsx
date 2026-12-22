@@ -38,13 +38,14 @@ describe('EmployerCandidates', () => {
     server.use(
       http.get(`${API_ROOT}/jobs/5/`, () => HttpResponse.json(buildEmployerJobFixture({ id: 5 }))),
       http.get(`${API_ROOT}/jobs/5/candidates/`, () =>
-        HttpResponse.json([buildWorkerCandidateFixture({ username: 'demo_worker_electrician' })]),
+        HttpResponse.json([buildWorkerCandidateFixture({ username: 'account:1', display_name: 'Ramesh Thapa' })]),
       ),
     )
 
     renderAt('5')
 
-    expect(await screen.findByText('demo_worker_electrician')).toBeInTheDocument()
+    expect(await screen.findByText('Ramesh Thapa')).toBeInTheDocument()
+    expect(screen.queryByText('account:1')).not.toBeInTheDocument()
     expect(screen.queryByText(/out of 100 match/i)).not.toBeInTheDocument()
   })
 

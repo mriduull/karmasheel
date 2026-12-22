@@ -1,28 +1,19 @@
 # Render Blueprint for Karmasheel.
 #
-# Free-tier first deployment. Two known, deliberate limitations of this
-# pass (not bugs, not omissions):
+# Free-tier deployment with an independently managed PostgreSQL database.
+# Keep the existing API and frontend service names when syncing a recovery.
+# The operator sets DATABASE_URL in the API service's Environment settings;
+# sync: false prevents future Blueprint syncs from replacing that credential
+# with a short-lived, Blueprint-managed free Render Postgres instance.
 #
-# 1. Migrations are NOT run by Render. There is no buildCommand,
-#    startCommand, or preDeployCommand step that runs
-#    `manage.py migrate` / `manage.py seed_taxonomy` — the free web
-#    service plan does not support preDeployCommand, and Render Shell/SSH
-#    is intentionally not depended on either. After karmasheel-db is
-#    provisioned, run both commands manually from a local machine against
-#    its External Database URL (Render dashboard > karmasheel-db > Info).
+# Before connecting a replacement database, check whether the original data
+# can be recovered. Run `manage.py migrate --noinput` and
+# `manage.py seed_taxonomy` from a local machine against the intended
+# PostgreSQL database's direct connection URL. The free web service plan
+# does not support preDeployCommand or Render Shell/SSH.
 #
-# 2. Profile-photo persistence is NOT solved here. karmasheel-api runs on
-#    the free web-service plan with no persistent disk attached, so
-#    WorkerProfile.profile_photo uploads (FileSystemStorage under
-#    MEDIA_ROOT) do not survive a redeploy or restart. Object storage is
-#    out of scope for this pass.
-
-databases:
-  - name: karmasheel-db
-    plan: free
-    region: singapore
-    databaseName: karmasheel
-    user: karmasheel_user
+# The free API service has an ephemeral filesystem. Profile-photo uploads
+# need separate persistent storage to survive restarts or redeploys.
 
 services:
   - type: web
@@ -54,9 +45,7 @@ services:
           name: karmasheel-frontend
           envVarKey: RENDER_EXTERNAL_URL
       - key: DATABASE_URL
-        fromDatabase:
-          name: karmasheel-db
-          property: connectionString
+        sync: false
       - key: DB_SSL_REQUIRED
         value: "True"
       - key: CV_PDF_ENGINE

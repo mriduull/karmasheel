@@ -1390,6 +1390,7 @@ class WorkerCVAPITests(APITestCase):
         response = self.client.get(self.pdf_url)
 
         self.assertIn(b"Ramesh Shrestha", response.content)
+        self.assertIn('filename="cv-ramesh-shrestha.pdf"', response["Content-Disposition"])
         self.assertNotIn(self.worker.username.encode("ascii"), response.content)
 
     @override_settings(CV_PDF_ENGINE="weasyprint")

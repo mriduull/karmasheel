@@ -311,7 +311,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"{{worker_username}}\",\n  \"email\": \"{{worker_email}}\",\n  \"phone_number\": \"{{worker_phone_number}}\",\n  \"password\": \"{{worker_password}}\",\n  \"role\": \"WORKER\"\n}",
+              "raw": "{\n  \"full_name\": \"{{worker_full_name}}\",\n  \"email\": \"{{worker_email}}\",\n  \"phone_number\": \"{{worker_phone_number}}\",\n  \"password\": \"{{worker_password}}\",\n  \"role\": \"WORKER\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -331,7 +331,7 @@
                   "  if (pm.response.code === 201) { return; }",
                   "  pm.response.to.have.status(400);",
                   "  var errors = pm.response.json();",
-                  "  var allowedFields = ['username', 'email', 'phone_number'];",
+                  "  var allowedFields = ['phone_number'];",
                   "  var keys = Object.keys(errors);",
                   "  var onlyExpectedFields = keys.length > 0 && keys.every(function (k) { return allowedFields.indexOf(k) !== -1; });",
                   "  var indicatesAlreadyExists = keys.some(function (k) {",
@@ -339,7 +339,7 @@
                   "      return String(msg).toLowerCase().indexOf('already exists') !== -1;",
                   "    });",
                   "  });",
-                  "  pm.expect(onlyExpectedFields && indicatesAlreadyExists, 'Expected a duplicate-demo-account error limited to username/email/phone_number, got: ' + JSON.stringify(errors)).to.be.true;",
+                  "  pm.expect(onlyExpectedFields && indicatesAlreadyExists, 'Expected a duplicate-demo-account error limited to phone_number, got: ' + JSON.stringify(errors)).to.be.true;",
                   "});",
                   "if (pm.response.code === 201) {",
                   "  var data = pm.response.json();",
@@ -376,7 +376,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"{{worker_username}}\",\n  \"password\": \"{{worker_password}}\"\n}",
+              "raw": "{\n  \"username\": \"{{worker_phone_number}}\",\n  \"password\": \"{{worker_password}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -514,7 +514,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"{{worker_username}}\",\n  \"password\": \"WrongPassword!\"\n}",
+              "raw": "{\n  \"username\": \"{{worker_phone_number}}\",\n  \"password\": \"WrongPassword!\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -723,7 +723,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"{{employer_username}}\",\n  \"email\": \"{{employer_email}}\",\n  \"phone_number\": \"{{employer_phone_number}}\",\n  \"password\": \"{{employer_password}}\",\n  \"role\": \"EMPLOYER\"\n}",
+              "raw": "{\n  \"full_name\": \"{{employer_full_name}}\",\n  \"email\": \"{{employer_email}}\",\n  \"phone_number\": \"{{employer_phone_number}}\",\n  \"password\": \"{{employer_password}}\",\n  \"role\": \"EMPLOYER\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -743,7 +743,7 @@
                   "  if (pm.response.code === 201) { return; }",
                   "  pm.response.to.have.status(400);",
                   "  var errors = pm.response.json();",
-                  "  var allowedFields = ['username', 'email', 'phone_number'];",
+                  "  var allowedFields = ['phone_number'];",
                   "  var keys = Object.keys(errors);",
                   "  var onlyExpectedFields = keys.length > 0 && keys.every(function (k) { return allowedFields.indexOf(k) !== -1; });",
                   "  var indicatesAlreadyExists = keys.some(function (k) {",
@@ -751,7 +751,7 @@
                   "      return String(msg).toLowerCase().indexOf('already exists') !== -1;",
                   "    });",
                   "  });",
-                  "  pm.expect(onlyExpectedFields && indicatesAlreadyExists, 'Expected a duplicate-demo-account error limited to username/email/phone_number, got: ' + JSON.stringify(errors)).to.be.true;",
+                  "  pm.expect(onlyExpectedFields && indicatesAlreadyExists, 'Expected a duplicate-demo-account error limited to phone_number, got: ' + JSON.stringify(errors)).to.be.true;",
                   "});",
                   "if (pm.response.code === 201) {",
                   "  var data = pm.response.json();",
@@ -787,7 +787,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"{{employer_username}}\",\n  \"password\": \"{{employer_password}}\"\n}",
+              "raw": "{\n  \"username\": \"{{employer_phone_number}}\",\n  \"password\": \"{{employer_password}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1531,7 +1531,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"{{unverified_employer_username}}\",\n  \"email\": \"{{unverified_employer_email}}\",\n  \"phone_number\": \"{{unverified_employer_phone_number}}\",\n  \"password\": \"{{unverified_employer_password}}\",\n  \"role\": \"EMPLOYER\"\n}",
+              "raw": "{\n  \"full_name\": \"{{unverified_employer_full_name}}\",\n  \"email\": \"{{unverified_employer_email}}\",\n  \"phone_number\": \"{{unverified_employer_phone_number}}\",\n  \"password\": \"{{unverified_employer_password}}\",\n  \"role\": \"EMPLOYER\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1551,7 +1551,7 @@
                   "  if (pm.response.code === 201) { return; }",
                   "  pm.response.to.have.status(400);",
                   "  var errors = pm.response.json();",
-                  "  var allowedFields = ['username', 'email', 'phone_number'];",
+                  "  var allowedFields = ['phone_number'];",
                   "  var keys = Object.keys(errors);",
                   "  var onlyExpectedFields = keys.length > 0 && keys.every(function (k) { return allowedFields.indexOf(k) !== -1; });",
                   "  var indicatesAlreadyExists = keys.some(function (k) {",
@@ -1559,7 +1559,7 @@
                   "      return String(msg).toLowerCase().indexOf('already exists') !== -1;",
                   "    });",
                   "  });",
-                  "  pm.expect(onlyExpectedFields && indicatesAlreadyExists, 'Expected a duplicate-demo-account error limited to username/email/phone_number, got: ' + JSON.stringify(errors)).to.be.true;",
+                  "  pm.expect(onlyExpectedFields && indicatesAlreadyExists, 'Expected a duplicate-demo-account error limited to phone_number, got: ' + JSON.stringify(errors)).to.be.true;",
                   "});"
                 ]
               }
@@ -1591,7 +1591,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"{{unverified_employer_username}}\",\n  \"password\": \"{{unverified_employer_password}}\"\n}",
+              "raw": "{\n  \"username\": \"{{unverified_employer_phone_number}}\",\n  \"password\": \"{{unverified_employer_password}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2104,7 +2104,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"{{second_worker_username}}\",\n  \"email\": \"{{second_worker_email}}\",\n  \"phone_number\": \"{{second_worker_phone_number}}\",\n  \"password\": \"{{second_worker_password}}\",\n  \"role\": \"WORKER\"\n}",
+              "raw": "{\n  \"full_name\": \"{{second_worker_full_name}}\",\n  \"email\": \"{{second_worker_email}}\",\n  \"phone_number\": \"{{second_worker_phone_number}}\",\n  \"password\": \"{{second_worker_password}}\",\n  \"role\": \"WORKER\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2124,7 +2124,7 @@
                   "  if (pm.response.code === 201) { return; }",
                   "  pm.response.to.have.status(400);",
                   "  var errors = pm.response.json();",
-                  "  var allowedFields = ['username', 'email', 'phone_number'];",
+                  "  var allowedFields = ['phone_number'];",
                   "  var keys = Object.keys(errors);",
                   "  var onlyExpectedFields = keys.length > 0 && keys.every(function (k) { return allowedFields.indexOf(k) !== -1; });",
                   "  var indicatesAlreadyExists = keys.some(function (k) {",
@@ -2132,7 +2132,7 @@
                   "      return String(msg).toLowerCase().indexOf('already exists') !== -1;",
                   "    });",
                   "  });",
-                  "  pm.expect(onlyExpectedFields && indicatesAlreadyExists, 'Expected a duplicate-demo-account error limited to username/email/phone_number, got: ' + JSON.stringify(errors)).to.be.true;",
+                  "  pm.expect(onlyExpectedFields && indicatesAlreadyExists, 'Expected a duplicate-demo-account error limited to phone_number, got: ' + JSON.stringify(errors)).to.be.true;",
                   "});"
                 ]
               }
@@ -2164,7 +2164,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"{{second_worker_username}}\",\n  \"password\": \"{{second_worker_password}}\"\n}",
+              "raw": "{\n  \"username\": \"{{second_worker_phone_number}}\",\n  \"password\": \"{{second_worker_password}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

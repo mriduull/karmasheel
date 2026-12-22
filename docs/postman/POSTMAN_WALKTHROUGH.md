@@ -63,9 +63,8 @@ enforced by `IsVerifiedEmployer` and is deliberately not something the
 API lets an employer do to themselves (see folder E, "Client Cannot
 Self-Verify"). Manual review is the intended Week 1 design.
 
-On a fresh database (no `demo_employer_local` user yet), after running
-folder C (which registers `demo_employer_local`), verify it through one
-of:
+On a fresh database, after running folder C, verify the employer account
+registered with `employer_phone_number` (default `9700000002`) through one of:
 
 - **Django admin** (recommended - this is what Phase 2 built it for):
   log in as a superuser at `/admin/`, open
@@ -76,14 +75,14 @@ of:
   ```
   python manage.py shell -c "
   from profiles.models import EmployerProfile
-  ep = EmployerProfile.objects.get(user__username='demo_employer_local')
+  ep = EmployerProfile.objects.get(user__phone_number='9700000002')
   ep.verification_status = EmployerProfile.VerificationStatus.VERIFIED
   ep.save(update_fields=['verification_status'])
   "
   ```
 
 Only then run folder F onward. On later runs against a database that
-already has a verified `demo_employer_local`, this step is not needed
+already has a verified employer at that phone number, this step is not needed
 again - see the next section.
 
 ### Subsequent runs are safely rerunnable
@@ -96,18 +95,18 @@ as a pass:
 - **`201 Created`** - a fresh local demo account was created (first run
   against an empty database, or after the cleanup step below).
 - **`400 Bad Request`**, but only when the error body is limited to the
-  `username`/`email`/`phone_number` fields and at least one of those
-  errors says the value "already exists" - i.e. the expected demo
+  `phone_number` field and its error says the value "already exists" - i.e. the expected demo
   account from a previous run is still there. Any other `400` (a
   password-policy rejection, an invalid role, a malformed email, etc.)
   still fails the test, so a real validation regression is not masked.
 
 This means you can run the whole collection again on the same database
-without first deleting the `demo_`-prefixed users (see Cleanup below):
+without first deleting the local walkthrough users (see Cleanup below):
 the registration requests will each report a passing test whether they
 create the accounts or find them already present, and the login
-requests that follow use the exact same username/password variables as
-their corresponding registration request either way.
+requests that follow send the corresponding phone-number and password
+variables. The login endpoint accepts the phone number in its `username`
+field. Registration accepts `full_name` and assigns an internal username.
 
 ### Re-authentication after logout
 
@@ -156,7 +155,7 @@ would just duplicate this Postman collection.
 
 ## Cleanup
 
-This walkthrough creates four specifically named local users, one job post,
+This walkthrough creates four local demo users, one job post,
 two applications, and two ratings. To remove only those walkthrough records
 after a local run:
 
@@ -164,13 +163,13 @@ after a local run:
 python manage.py shell -c "
 from django.contrib.auth import get_user_model
 User = get_user_model()
-walkthrough_users = [
-    'demo_worker_local',
-    'demo_worker_two_local',
-    'demo_employer_local',
-    'demo_employer_unverified_local',
+walkthrough_phones = [
+    '9700000001',
+    '9700000002',
+    '9700000003',
+    '9700000004',
 ]
-User.objects.filter(username__in=walkthrough_users).delete()
+User.objects.filter(phone_number__in=walkthrough_phones).delete()
 "
 ```
 

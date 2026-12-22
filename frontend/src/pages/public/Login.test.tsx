@@ -41,21 +41,23 @@ describe('Login', () => {
     vi.restoreAllMocks()
   })
 
-  it('does not request saved email or username suggestions', () => {
+  it('marks the login identifier as a phone number for autofill', () => {
     renderLogin()
 
-    const usernameInput = screen.getByLabelText('Username')
-    expect(usernameInput).toHaveAttribute('autocomplete', 'off')
+    const usernameInput = screen.getByLabelText('Phone number')
+    expect(usernameInput).toHaveAttribute('autocomplete', 'tel-national')
     expect(usernameInput.closest('form')).toHaveAttribute('autocomplete', 'off')
   })
 
   it('logs in and redirects a Worker to /worker, storing tokens via the F0 auth system', async () => {
     const user = userEvent.setup()
+    let capturedBody: unknown
 
     server.use(
-      http.post(`${API_ROOT}/auth/login/`, () =>
-        HttpResponse.json({ access: 'access-token-123', refresh: 'refresh-token-456' }),
-      ),
+      http.post(`${API_ROOT}/auth/login/`, async ({ request }) => {
+        capturedBody = await request.json()
+        return HttpResponse.json({ access: 'access-token-123', refresh: 'refresh-token-456' })
+      }),
       http.get(`${API_ROOT}/auth/me/`, () =>
         HttpResponse.json({
           id: 1,
@@ -79,6 +81,7 @@ describe('Login', () => {
     expect(useAuthStore.getState().accessToken).toBe('access-token-123')
     expect(useAuthStore.getState().user?.role).toBe('WORKER')
     expect(tokenStorage.getRefreshToken()).toBe('refresh-token-456')
+    expect(capturedBody).toEqual({ username: '9811100011', password: 'DemoPass123!' })
   })
 
   it('redirects an Employer to /employer', async () => {
@@ -146,7 +149,7 @@ describe('Login', () => {
 
     renderLogin()
 
-    await user.type(screen.getByLabelText('Username'), 'demo_worker_electrician')
+    await user.type(screen.getByLabelText('Phone number'), '9811100011')
     await user.type(screen.getByLabelText('Password'), 'DemoPass123!')
     await user.click(screen.getByRole('button', { name: 'Log In' }))
 

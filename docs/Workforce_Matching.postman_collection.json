@@ -52,8 +52,8 @@
       "type": "string"
     },
     {
-      "key": "employer_username",
-      "value": "postman_demo_employer",
+      "key": "employer_full_name",
+      "value": "Postman Demo Employer",
       "type": "string"
     },
     {
@@ -67,8 +67,8 @@
       "type": "string"
     },
     {
-      "key": "worker_username",
-      "value": "postman_demo_worker",
+      "key": "worker_full_name",
+      "value": "Postman Demo Worker",
       "type": "string"
     },
     {
@@ -190,7 +190,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"{{employer_username}}\",\n  \"email\": \"postman-employer@example.test\",\n  \"phone_number\": \"{{employer_phone}}\",\n  \"password\": \"{{employer_password}}\",\n  \"role\": \"EMPLOYER\"\n}",
+              "raw": "{\n  \"full_name\": \"{{employer_full_name}}\",\n  \"email\": \"postman-employer@example.test\",\n  \"phone_number\": \"{{employer_phone}}\",\n  \"password\": \"{{employer_password}}\",\n  \"role\": \"EMPLOYER\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -231,7 +231,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"{{employer_username}}\",\n  \"password\": \"{{employer_password}}\"\n}",
+              "raw": "{\n  \"username\": \"{{employer_phone}}\",\n  \"password\": \"{{employer_password}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -327,7 +327,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"{{worker_username}}\",\n  \"email\": \"postman-worker@example.test\",\n  \"phone_number\": \"{{worker_phone}}\",\n  \"password\": \"{{worker_password}}\",\n  \"role\": \"WORKER\"\n}",
+              "raw": "{\n  \"full_name\": \"{{worker_full_name}}\",\n  \"email\": \"postman-worker@example.test\",\n  \"phone_number\": \"{{worker_phone}}\",\n  \"password\": \"{{worker_password}}\",\n  \"role\": \"WORKER\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -368,7 +368,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"{{worker_username}}\",\n  \"password\": \"{{worker_password}}\"\n}",
+              "raw": "{\n  \"username\": \"{{worker_phone}}\",\n  \"password\": \"{{worker_password}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

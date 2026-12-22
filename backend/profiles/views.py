@@ -159,7 +159,7 @@ class WorkerCVPdfView(APIView):
             )
 
         pdf_bytes = render_worker_cv_pdf(profile)
-        filename = f"cv-{slugify(profile.user.username) or profile.user.id}.pdf"
+        filename = f"cv-{slugify(profile.user.get_display_name()) or profile.user.id}.pdf"
 
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="{filename}"'

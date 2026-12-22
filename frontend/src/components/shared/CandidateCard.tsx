@@ -14,7 +14,7 @@ interface CandidateCardProps {
 export function CandidateCard({ candidate }: CandidateCardProps) {
   return (
     <div className="flex flex-col gap-2 rounded-md border border-text-secondary/10 bg-surface p-4 shadow-card">
-      <p className="text-lg font-semibold text-text-primary">{candidate.username}</p>
+      <p className="text-lg font-semibold text-text-primary">{candidate.display_name || candidate.username}</p>
       <p className="text-sm text-text-secondary">{candidate.address || 'No address on file'}</p>
       <p className="text-sm text-text-secondary">
         {candidate.experience_years} year{candidate.experience_years === 1 ? '' : 's'} experience ·{' '}

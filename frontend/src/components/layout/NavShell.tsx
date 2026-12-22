@@ -46,7 +46,7 @@ export function NavShell({ items, brandHref, children, variant = 'app' }: NavShe
   const { pathname } = useLocation()
   const user = useAuthStore((state) => state.user)
   const [isMoreOpen, setMoreOpen] = useState(false)
-  const displayName = user?.full_name || user?.username
+  const displayName = user?.display_name || user?.full_name || user?.username
 
   const tabletPrimaryItems = visibleItemsIncludingCurrent(items, TABLET_VISIBLE_ITEMS, pathname)
   const tabletPrimaryPaths = new Set(tabletPrimaryItems.map((item) => item.to))

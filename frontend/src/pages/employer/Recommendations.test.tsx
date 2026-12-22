@@ -79,14 +79,17 @@ describe('EmployerRecommendations', () => {
     expect(screen.getByText(/mutual fit/i)).toBeInTheDocument()
   })
 
-  it('shows an existing application relationship when one exists', async () => {
+  it('matches application status by worker ID even for two workers with the same name', async () => {
     server.use(
       http.get(`${API_ROOT}/jobs/5/`, () => HttpResponse.json(buildEmployerJobFixture({ id: 5 }))),
       http.get(`${API_ROOT}/jobs/5/applications/`, () =>
-        HttpResponse.json([buildApplicationFixture({ worker_username: 'demo_worker_electrician', status: 'SHORTLISTED' })]),
+        HttpResponse.json([buildApplicationFixture({ worker_id: 3, worker_username: 'legacy_identifier', worker_display_name: 'Ramesh Thapa', status: 'SHORTLISTED' })]),
       ),
       http.get(`${API_ROOT}/recommendations/jobs/5/workers/`, () =>
-        HttpResponse.json([buildWorkerRecommendationFixture({ worker: { username: 'demo_worker_electrician' } })]),
+        HttpResponse.json([
+          buildWorkerRecommendationFixture({ worker: { id: 3, username: 'account:1', display_name: 'Ramesh Thapa' } }),
+          buildWorkerRecommendationFixture({ worker: { id: 9, username: 'account:2', display_name: 'Ramesh Thapa' } }),
+        ]),
       ),
     )
 
@@ -94,6 +97,8 @@ describe('EmployerRecommendations', () => {
 
     expect(await screen.findByText('Already applied to this job:')).toBeInTheDocument()
     expect(screen.getByText('Shortlisted')).toBeInTheDocument()
+    expect(screen.getAllByText('Ramesh Thapa')).toHaveLength(2)
+    expect(screen.queryByText('account:1')).not.toBeInTheDocument()
   })
 
   it('shows the empty state when no candidates match', async () => {
