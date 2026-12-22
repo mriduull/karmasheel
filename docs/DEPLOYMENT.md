@@ -82,8 +82,10 @@ drawn text separately and do not rely on extraction.
    native packages. Until a test deployment passes, keep the `basic` engine.
 4. **Python version.** `render.yaml` does not set one, and Render's default for
    new services is newer than the 3.12 that CI tests.
-5. **E5 model memory.** About 794 MB per process, against 512 MB on the free
-   plan.
+5. **E5 model memory.** About 820 MiB per process with the model loaded and
+   1.5 GiB with all three indexes, against 512 MB on the free plan. The higher
+   memory use of the current library versions was accepted for local development
+   only.
 
 ### Photos stored before uploads were re-encoded
 
@@ -138,7 +140,7 @@ Run from the repository root on the hosting service.
 Build:
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -c constraints.txt
 python backend/manage.py collectstatic --noinput
 ```
 
@@ -213,10 +215,11 @@ go to the HTTPS production API—not `127.0.0.1`.
 Run from a clean checkout before every release:
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -c constraints.txt
 python backend/manage.py check --settings=config.test_settings
 python backend/manage.py makemigrations --check --dry-run --settings=config.test_settings
 python backend/manage.py test --settings=config.test_settings
+python scripts/audit_dependencies.py
 
 cd frontend
 npm ci

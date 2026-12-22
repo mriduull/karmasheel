@@ -92,11 +92,12 @@ Windows PowerShell:
 ### 2. Install backend dependencies
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt -c constraints.txt
 ```
 
 (`requirements.txt` lives at the repository root, not inside `backend/` —
-confirmed in `backend/manage.py`'s sibling layout.)
+confirmed in `backend/manage.py`'s sibling layout.) `constraints.txt` fixes the
+indirect dependencies at tested versions, so that every install is the same.
 
 The local E5 embedding tools are optional and need extra packages; see
 [E5 semantic retrieval](E5_SEMANTIC_RETRIEVAL.md#optional-installation).

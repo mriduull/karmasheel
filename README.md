@@ -98,7 +98,9 @@ workforce-matching/
 │   └── postman/                # Postman collection, environment, walkthrough
 ├── frontend/                 # React + TypeScript + Vite client (see docs/DEVELOPMENT_SETUP.md)
 ├── .env.example
-└── requirements.txt
+├── requirements.txt            # Direct dependencies
+├── requirements-embeddings.txt # Optional local E5 model
+└── constraints.txt             # Exact versions of indirect dependencies
 ```
 
 ## Setup
@@ -114,7 +116,7 @@ source .venv/bin/activate   # Windows: .venv\Scripts\activate
 ### 2. Install dependencies
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt -c constraints.txt
 ```
 
 ### 3. Configure environment variables

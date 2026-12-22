@@ -79,12 +79,52 @@ PyTorch and sentence-transformers are not in `requirements.txt`, and the applica
 them. Install them only to embed text or build indexes, from the repository root:
 
 ```bash
-python -m pip install -r requirements.txt -r requirements-embeddings.txt
+python -m pip install -r requirements.txt -r requirements-embeddings.txt -c constraints.txt
 ```
 
 This installs the CPU build of PyTorch from an extra package index. NumPy stays in
 `requirements.txt` because index loading, search and their tests use it without a model. The Render
-build installs only `requirements.txt`.
+build installs only `requirements.txt`. `constraints.txt` fixes the indirect dependencies at tested
+versions; it does not install anything.
+
+### Library compatibility
+
+Tested on 2026-12-22 against the versions that built the indexes (torch 2.9.1, transformers 4.57.6,
+sentence-transformers 5.1.2):
+
+| | Result with torch 2.15.0, transformers 5.27.1, sentence-transformers 6.3.0, kernels 0.19.3 |
+|---|---|
+| Token IDs of all 152,982 indexed passages | Identical |
+| Vector difference (L2), 194 queries and 1,190 sampled passages | At most 0.00000055; the limit was 0.0001 |
+| Retrieval metrics and pipeline candidate sets | Identical |
+| Top-10 lists | 6 of 582 differ, all between candidates tied within 0.00000012 |
+
+**The existing indexes are kept.** Rebuilding would give the same vectors apart from rounding.
+`metadata.json` does not record library versions, so repeat this comparison before changing one of
+these packages or `tokenizers`. Rebuild if passage tokens change or the limit is exceeded. The unit
+tests use a fake model and cannot detect either.
+
+Transformers 5 tokenizes two kinds of query differently. Neither occurs in an indexed passage:
+
+- **Invisible characters at the end**, such as a zero-width space, which trimming does not remove. They
+  no longer change the result: 28 of 28 Nepali phrases kept the top 4 local skills of the clean text,
+  against 12 before.
+- **Literal special tokens** surrounded by spaces, such as `</s>` or `<mask>`. Candidates can differ.
+
+**Accepted for local development only (2026-12-22).** Production memory is still a
+[deployment blocker](DEPLOYMENT.md#open-deployment-blockers).
+
+| Per process | Before | Now | Change |
+|---|---|---|---|
+| Import and load the model | 14.8 s | 20.5 s | +39% |
+| Memory with the model | 717 MiB | 820 MiB | +14% |
+| Memory after queries, without indexes | 838 MiB | 937 MiB | +12% |
+| Memory with all three indexes | 1,417 MiB | 1,505 MiB | +6% |
+
+Query and search times did not change measurably.
+
+**To go back**, restore the earlier `requirements-embeddings.txt` from Git and install it in a new
+virtual environment without `constraints.txt`. The indexes work with both sets.
 
 ## Corpora and indexes
 
@@ -135,7 +175,8 @@ passage order, display names or vectors; finite but altered vectors are not dete
 
 ## Measurements
 
-Intel i5-8265U laptop, four CPU threads, with other work running. Treat as indicative.
+Intel i5-8265U laptop, four CPU threads, with other work running, with the earlier library versions.
+Treat as indicative.
 
 | Operation | Median | p95 |
 |---|---|---|
@@ -166,8 +207,8 @@ The totals include reading the database, loading the model and writing the index
 ## Deployment considerations
 
 - **Build memory.** Plan for 2 GiB free to build `esco_skill`; see the measured peaks above.
-- **Serving memory.** Process RSS was 60 MB for Django alone, 794 MB with the model and 1,380 MB with all
-  three indexes. This is **per worker process**.
+- **Serving memory.** About 820 MiB with the model and 1.5 GiB with all three indexes, against 73 MiB
+  for Django alone. This is **per worker process**.
 - **Cold start.** The first query took 25.7 s in one run and 32.9 s in an earlier one, including imports
   and model load. Loading indexes
   took a further 6.5 s for ESCO skills, 1.9 s for occupations and 0.02 s for local skills. Neither
