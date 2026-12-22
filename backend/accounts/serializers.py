@@ -2,8 +2,12 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 
 from profiles.models import EmployerProfile, WorkerProfile
+
+from .tokens import ValidatedRefreshToken
 
 
 User = get_user_model()
@@ -23,6 +27,22 @@ class CurrentUserSerializer(serializers.ModelSerializer):
             "is_contact_verified",
         )
         read_only_fields = fields
+
+
+class RefreshSerializer(TokenRefreshSerializer):
+    """Exchange a refresh token, refusing malformed ones with HTTP 401."""
+
+    token_class = ValidatedRefreshToken
+
+    def validate(self, attrs):
+        try:
+            return super().validate(attrs)
+        except User.DoesNotExist as error:
+            # The account was deleted after the token was issued. Answer as for
+            # a disabled account.
+            raise AuthenticationFailed(
+                self.error_messages["no_active_account"], "no_active_account"
+            ) from error
 
 
 class RegisterSerializer(serializers.ModelSerializer):

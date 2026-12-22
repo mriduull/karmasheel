@@ -16,11 +16,14 @@ from unittest.mock import patch
 import jwt
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.db import DatabaseError
 from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 from rest_framework_simplejwt.backends import TokenBackend
+from rest_framework_simplejwt.settings import api_settings
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 from profiles.models import WorkerProfile
@@ -226,25 +229,64 @@ class InvalidTokenTests(TokenSecurityTestsBase):
         }
 
     def test_refresh_rejects_invalid_tokens(self):
-        tokens = self.invalid_tokens("refresh")
-        # Covered by test_signed_refresh_token_without_an_id_is_never_accepted.
-        del tokens["no token id"]
-        for name, token in tokens.items():
+        for name, token in self.invalid_tokens("refresh").items():
             with self.subTest(name):
                 response = self.refresh(token)
 
                 self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
                 self.assertEqual(response.data["code"], "token_not_valid")
 
-    def test_signed_refresh_token_without_an_id_is_never_accepted(self):
-        """SimpleJWT 5.5.1 reads the token id for its blacklist lookup before
-        checking that it exists, so this is a 500 rather than a 401. Making such
-        a token requires the signing key. Only the refusal is asserted, so a
-        SimpleJWT release that returns 401 also passes."""
-        response = self.refresh(_signed(self.claims(jti=None)))
+    def malformed_claims(self):
+        """Correctly signed refresh tokens whose claims cannot be used. Making
+        one requires the signing key."""
+        claims = {
+            "no id": {"jti": None},
+            "id is not a string": {"jti": 123},
+            "id is a list": {"jti": ["c" * 32]},
+            "id is empty": {"jti": ""},
+            "id is blank": {"jti": "   "},
+            "id has a NUL character": {"jti": "c\x00c"},
+            "id is not valid text": {"jti": "\ud800"},
+            "id is too long to store": {"jti": "c" * 256},
+            "user is not a number": {"user_id": "abc"},
+            "user is a list": {"user_id": [1]},
+        }
+        tokens = {name: _signed(self.claims(**changes)) for name, changes in claims.items()}
+        tokens["id is null"] = _signed({**self.claims(), "jti": None})
+        return tokens
 
-        self.assertGreaterEqual(response.status_code, 400)
-        self.assertNotIn(b"access", response.content)
+    def test_refresh_rejects_signed_tokens_with_malformed_claims(self):
+        for name, token in self.malformed_claims().items():
+            with self.subTest(name):
+                response = self.refresh(token)
+
+                self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+                self.assertEqual(set(response.json()), {"detail", "code"})
+                self.assertEqual(response.json()["code"], "token_not_valid")
+                self.assertIn("WWW-Authenticate", response.headers)
+                for internal in ("KeyError", "ValueError", "Traceback", "payload", "Exception"):
+                    self.assertNotIn(internal, response.content.decode())
+
+    def test_logout_rejects_signed_tokens_with_malformed_claims(self):
+        self.bearer(AccessToken.for_user(self.user))
+        for name, token in self.malformed_claims().items():
+            with self.subTest(name):
+                response = self.client.post(self.logout_url, {"refresh": token}, format="json")
+
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertEqual(set(response.json()), {"detail"})
+        self.assertFalse(BlacklistedToken.objects.exists())
+
+    def test_unrelated_errors_are_not_reported_as_an_invalid_token(self):
+        """Only bad tokens become a 401. A real fault must stay a 500."""
+        for error in (KeyError("unrelated"), ValueError("unrelated"), DatabaseError("unrelated")):
+            with self.subTest(type(error).__name__), patch.object(
+                BlacklistedToken.objects, "filter", side_effect=error
+            ):
+                response = self.refresh(_signed(self.claims()))
+                self.assertEqual(
+                    response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
 
     def test_protected_endpoint_rejects_invalid_tokens(self):
         for name, token in self.invalid_tokens("access").items():
@@ -309,6 +351,44 @@ class TokenLifecycleTests(TokenSecurityTestsBase):
         self.assertEqual(
             self.client.get(self.me_url).status_code, status.HTTP_401_UNAUTHORIZED
         )
+
+
+    def test_refresh_token_of_an_inactive_or_deleted_user_is_rejected(self):
+        token = str(RefreshToken.for_user(self.user))
+        self.user.is_active = False
+        self.user.save(update_fields=["is_active"])
+        inactive = self.refresh(token)
+        self.user.delete()
+        deleted = self.refresh(token)
+
+        for response in (inactive, deleted):
+            self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        # The caller cannot tell a deleted account from a disabled one.
+        self.assertEqual(deleted.json(), inactive.json())
+
+    def test_refresh_token_is_reusable_because_rotation_is_off(self):
+        token = str(RefreshToken.for_user(self.user))
+
+        for _ in range(2):
+            response = self.refresh(token)
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(set(response.data), {"access"})
+        self.assertFalse(BlacklistedToken.objects.exists())
+
+    def test_rotation_and_blacklisting_work_when_enabled(self):
+        token = str(RefreshToken.for_user(self.user))
+
+        with (
+            patch.object(api_settings, "ROTATE_REFRESH_TOKENS", True),
+            patch.object(api_settings, "BLACKLIST_AFTER_ROTATION", True),
+        ):
+            rotated = self.refresh(token)
+            self.assertEqual(rotated.status_code, status.HTTP_200_OK)
+            self.assertNotEqual(rotated.data["refresh"], token)
+            self.assertEqual(self.refresh(token).status_code, status.HTTP_401_UNAUTHORIZED)
+            self.assertEqual(
+                self.refresh(rotated.data["refresh"]).status_code, status.HTTP_200_OK
+            )
 
 
 class PreUpgradeTokenTests(TokenSecurityTestsBase):

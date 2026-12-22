@@ -122,15 +122,40 @@ access rules passed before and after. Browser checks with synthetic data and
 no network covered all four viewers, an unverified owner, a closed job, a server error, and the owner's
 links, edit and close actions.
 
+## Fixed: server errors for invalid refresh tokens
+
+Fixed on 2026-12-22. SimpleJWT 5.5.1 looks a refresh token up in the blacklist before it checks that the
+token has an id, and reads `payload["jti"]` directly. A correctly signed token without `jti` raised
+`KeyError`, which the view does not treat as a token error, so the refresh and logout endpoints returned
+500. The tests found more cases:
+
+| Refresh token | Before | Now |
+|---|---|---|
+| `jti` missing, or text the database cannot encode | 500 | 401 |
+| `jti` empty, blank, over 255 characters, or with a NUL character | Accepted on SQLite | 401 |
+| `user_id` malformed | 500 | 401 |
+| Valid, but the account was deleted | 500 | 401, the same answer as for a disabled account |
+
+Only the last case can happen without the signing key.
+
+- `ValidatedRefreshToken` in `accounts/tokens.py` checks both claims before any query, then runs all of
+  SimpleJWT's own checks. The refresh and logout endpoints use it. Library files are untouched.
+- Only `User.DoesNotExist` is caught. A test confirms that unrelated errors are still a 500.
+- Refresh answers 401 with SimpleJWT's usual `detail` and `code`. Logout still answers 400 for an
+  invalid token. For a malformed `user_id` it used to answer 403.
+- Refresh token rotation is still off. It was also tested switched on.
+
+Evidence: the tests for these cases in `accounts/test_token_security.py` failed before the fix on
+SQLite, and pass after it on SQLite and PostgreSQL. The same file covers valid, expired, wrongly signed, malformed, blacklisted and
+access tokens sent to the refresh endpoint.
+
 ## Still open
 
 1. Pillow CVE-2026-137940, accepted temporarily; see above.
-2. SimpleJWT 5.5.1 returns 500 instead of 401 for a correctly signed refresh token without a `jti`
-   claim. Creating one needs the signing key.
-3. CI now installs Pango and fails if the WeasyPrint tests cannot run. Confirm on the first CI
+2. CI now installs Pango and fails if the WeasyPrint tests cannot run. Confirm on the first CI
    run, together with the dependency audits.
-4. Two frontend tests can fail on a busy machine: "auto-selects category and subcategory" in
+3. Two frontend tests can fail on a busy machine: "auto-selects category and subcategory" in
    `JobForm.test.tsx` and "renders the username and organization name" in the employer
    `Dashboard.test.tsx`. On an idle machine they already use 690 to 860 ms of a 1,000 ms limit, with
    the old and new packages alike. Neither test was changed.
-5. The deployment blockers listed in `docs/DEPLOYMENT.md`.
+4. The deployment blockers listed in `docs/DEPLOYMENT.md`.

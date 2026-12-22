@@ -4,10 +4,10 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
-from rest_framework_simplejwt.tokens import RefreshToken
 
 from .permissions import IsEmployer, IsWorker
 from .serializers import CurrentUserSerializer, RegisterSerializer
+from .tokens import ValidatedRefreshToken
 
 
 User = get_user_model()
@@ -36,7 +36,7 @@ class LogoutView(APIView):
             )
 
         try:
-            token = RefreshToken(refresh_token)
+            token = ValidatedRefreshToken(refresh_token)
 
             if str(token.get("user_id")) != str(request.user.pk):
                 return Response(
