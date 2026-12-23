@@ -2,7 +2,7 @@
 
 **Open. Resolve before merging `feature/intelligent-matching` into `main`.**
 
-Checked with `pip-audit` and OSV on 2026-12-22, for the base install and with the optional E5
+Checked with `pip-audit` and OSV on 2026-12-23, for the base install and with the optional E5
 packages: one known advisory, in Pillow, accepted below. The base requirements had 79 findings in 5
 packages. The audit stays enabled and ignores only that advisory. `npm audit` reports none for the
 frontend; see below.
@@ -14,6 +14,7 @@ frontend; see below.
 | PyJWT | 2.13.0 | 2.15.1 | Done |
 | Pillow | 12.3.0 | 13.0.0 | Done |
 | WeasyPrint | 69.0 | 70.0 | Done |
+| sqlparse | 0.6.0 | 0.6.1 | Done; its final release, see "Still open" |
 | brotli | 1.2.0, not pinned | 1.2.1 | Done; needed by WeasyPrint's fontTools |
 | torch (optional) | 2.9.1 | 2.15.0 | Done |
 | transformers (optional) | 4.57.6, not pinned | 5.27.1 | Done; 5.24.1 was tried and has CVE-2026-145808 |
@@ -226,9 +227,54 @@ TypeScript are clean.
 
 A machine slow enough to need over 1,000 ms for one render could still fail these tests.
 
+## Full verification on 2026-12-23
+
+Commit `2e09525`, with nine local commits ahead of origin. Python 3.12.3, Node 24.18.0 (CI uses 22),
+npm 11.16.0. **Everything passed except the backend dependency audit**, which found an advisory
+published the day before: sqlparse 0.6.0, CVE-2026-112307 (GHSA-xmww-55xg-h3vc), moderate, fixed in
+0.6.1. sqlparse was then upgraded, and every backend check below was repeated with 0.6.1. The frontend
+did not change, so its results are from the first run.
+
+| Check | Result |
+|---|---|
+| Backend tests, SQLite | 940 run: 939 passed, 1 skipped (needs row locks, which SQLite lacks) |
+| Backend tests, isolated PostgreSQL 16 | 940 run, 940 passed, including the row-lock test |
+| System check, migration drift | Clean on both databases |
+| Migrations on an empty PostgreSQL database | All 43 applied, none pending |
+| Installed Python packages | Both environments match the pinned versions (92 with E5, 57 base); `pip check` is clean |
+| `scripts/audit_dependencies.py`, `pip-audit` | Failed on sqlparse 0.6.0. Pass with 0.6.1 in both environments; the accepted Pillow advisory is the only finding |
+| `npm audit`, production and all packages | 0 vulnerabilities; the lockfile matches `package.json` |
+| Frontend tests, CI configuration | 358 of 358, 2 of them meant to fail; the synchronization and cleanup tests pass |
+| Lint, TypeScript, production build | No errors, the same 2 lint warnings |
+
+- The backend suites were split by app, with the E5 packages installed. The counts equal Django's own
+  test discovery. The CV PDF tools were required, not optional.
+- Startup was checked from a clean checkout without `.env`, against the isolated database. Health,
+  readiness, login, a protected endpoint, category inference and recommendations work under Gunicorn
+  in production mode, with the base install, with E5 enabled, and with E5 enabled but not installed.
+  They also work under `runserver`. Readiness returns 503 when the database is unreachable.
+- `NLP_ENABLED`, `GEMINI_NLP_ENABLED` and `EMBEDDINGS_ENABLED` are off by default, and no AI library is
+  imported at startup.
+- Offline, the real E5 model reproduces the stored vectors and earlier rankings for 39 queries, apart
+  from the order of ties. Model and index checksums are unchanged.
+- A guard in every backend test and server process blocked and logged connections that leave the
+  machine. There were none.
+- The development database has the same schema and rows as before. It was only read.
+- The sqlparse flaw was not reachable: it is in the PHP output format, which neither this project,
+  Django nor narwhals (an E5 dependency) uses. The wheel matches the hash on PyPI, the code changes
+  between the versions were reviewed, and no other package changed. The base environment was a new
+  install from the pinned files.
+- The nine commits contain no value from `.env`, no personal data, no generated files and no
+  migrations. The tokens and passwords in tests are synthetic. The only deployment change is that
+  `render.yaml` installs with `constraints.txt`.
+
 ## Still open
 
-1. Pillow CVE-2026-137940, accepted temporarily; see above.
-2. CI now installs Pango and fails if the WeasyPrint tests cannot run. Confirm on the first CI
+1. **sqlparse has no maintainer.** Its author states that 0.6.1 is the final release, without further
+   security fixes. Django requires it, so it cannot be removed here. Watch for a Django release that
+   replaces it. The audits will report any new advisory.
+2. Pillow CVE-2026-137940, accepted temporarily; see above. Still no fix on 2026-12-23: 13.0.0 is the
+   newest release, and nothing uses `ImageMath`.
+3. CI now installs Pango and fails if the WeasyPrint tests cannot run. Confirm on the first CI
    run, together with the dependency audits.
-3. The deployment blockers listed in `docs/DEPLOYMENT.md`.
+4. The deployment blockers listed in `docs/DEPLOYMENT.md`.

@@ -71,6 +71,18 @@ This affects text search, screen readers and software that reads CVs. It is to b
 investigated during the final PDF deployment verification. The tests check the
 drawn text separately and do not rely on extraction.
 
+### Python version
+
+`.python-version` in the repository root selects Python 3.12, and
+[Render reads it](https://render.com/docs/python-version). A `PYTHON_VERSION`
+environment variable on the service would take precedence. `render.yaml` sets none.
+
+This fixes the minor version only. Render uses the newest 3.12 patch release at
+build time, and CI also asks for `3.12`, so the exact patch can differ between
+Render, CI and a development machine (last tested locally: 3.12.3). To make builds
+reproducible, put a full version such as `3.12.N` in `.python-version`, use the
+same one in CI, and update both for Python security releases.
+
 ### Open deployment blockers
 
 1. **Photo storage.** Render's free plan has no persistent disk, so photos are
@@ -80,9 +92,7 @@ drawn text separately and do not rely on extraction.
    open it without signing in. Names are random, but links can be shared.
 3. **WeasyPrint on Render.** Not tested. Render does not list Pango among its
    native packages. Until a test deployment passes, keep the `basic` engine.
-4. **Python version.** `render.yaml` does not set one, and Render's default for
-   new services is newer than the 3.12 that CI tests.
-5. **E5 model memory.** About 820 MiB per process with the model loaded and
+4. **E5 model memory.** About 820 MiB per process with the model loaded and
    1.5 GiB with all three indexes, against 512 MB on the free plan. The higher
    memory use of the current library versions was accepted for local development
    only.
