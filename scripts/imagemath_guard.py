@@ -25,6 +25,7 @@ from importlib.util import MAGIC_NUMBER
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[1]
+FINGERPRINTS = Path(__file__).resolve().with_name("pillow_fingerprints.json")
 SOURCE = {".py", ".pyw"}
 # Names stay readable in compiled code. A .pth file can hold import lines.
 OPAQUE = {".pyc", ".so", ".pyd", ".dll", ".dylib", ".pth"}
@@ -106,10 +107,39 @@ def uses_in_source(source: bytes, name="<source>"):
         raise InspectionError(f"cannot parse {name}: {error}") from error
 
 
+def _check_fingerprints(version, digests):
+    """Refuse files that are not, byte for byte, those of one reviewed official wheel.
+
+    The installed package's own checksums cannot show this: whoever makes a fake
+    package also writes its checksums.
+    """
+    try:
+        trusted = json.loads(FINGERPRINTS.read_text(encoding="utf-8"))
+        trusted_version = trusted["version"]
+        wheels = {wheel["filename"]: dict(wheel["files"]) for wheel in trusted["wheels"]}
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise InspectionError(f"cannot read the trusted fingerprints: {error!r}") from error
+    if version != trusted_version:
+        raise InspectionError(
+            f"no trusted fingerprints for Pillow {version}, only for {trusted_version}"
+        )
+    if digests in wheels.values():
+        return
+    if any(digests.keys() == files.keys() for files in wheels.values()):
+        raise InspectionError(
+            f"the installed {' or '.join(sorted(digests))} differs from the official Pillow wheel"
+        )
+    raise InspectionError(
+        f"no trusted fingerprints for this build of Pillow ({', '.join(sorted(digests))}); "
+        f"reviewed wheels: {', '.join(wheels) or 'none'}"
+    )
+
+
 def _pillow_files(search_path):
     """Pillow's own definition of the module: its source and its compiled part.
 
-    Trusted only as listed by the one installed Pillow, with matching checksums.
+    Trusted only if the one installed Pillow lists them with matching checksums,
+    and they are those of a reviewed official wheel.
     """
     installed = [
         distribution
@@ -119,7 +149,7 @@ def _pillow_files(search_path):
     if len(installed) != 1:
         raise InspectionError(f"expected one installed Pillow, found {len(installed)}")
 
-    own = {}
+    own, digests = {}, {}
     for entry in installed[0].files or []:
         if not PILLOW_FILE.fullmatch(entry.as_posix()):
             continue
@@ -132,8 +162,10 @@ def _pillow_files(search_path):
         if entry.hash is None or (entry.hash.mode, entry.hash.value) != ("sha256", expected):
             raise InspectionError(f"{path} does not match Pillow's list of files")
         own[path] = path.suffix
+        digests[entry.as_posix()] = digest.hex()
     if sorted(suffix == ".py" for suffix in own.values()) != [False, True]:
         raise InspectionError("Pillow's list of files does not name ImageMath and its compiled part")
+    _check_fingerprints(installed[0].version, digests)
 
     folder = next(iter(own)).parent
     for root in search_path:

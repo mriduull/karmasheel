@@ -29,6 +29,7 @@ import imagemath_guard as guard  # noqa: E402
 
 NAME, NATIVE = guard.MODULES
 CVE, GHSA = "CVE-2026-137940", "GHSA-rr9w-vmjp-9cg9"
+REAL_FINGERPRINTS = guard.FINGERPRINTS
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml"
 
 
@@ -144,6 +145,11 @@ class SearchTests(unittest.TestCase):
         self.info = self.packages / "pillow-13.0.0.dist-info"
         self.write(self.info / "METADATA", "Name: pillow\nVersion: 13.0.0\n")
         self.record(self.own)
+        self.trusted = root / "fingerprints.json"
+        self.trust(self.own)
+        patch = mock.patch.object(guard, "FINGERPRINTS", self.trusted)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def write(self, path, text):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -160,6 +166,21 @@ class SearchTests(unittest.TestCase):
             name = file.relative_to(self.packages).as_posix()
             lines.append(f"{name},{value and 'sha256=' + value},{file.stat().st_size}\n")
         self.write(self.info / "RECORD", "".join(lines))
+
+    def trust(self, *wheels, version="13.0.0"):
+        """Stand-in for the reviewed fingerprints of official wheels."""
+
+        self.write(self.trusted, json.dumps({"version": version, "wheels": [
+            {
+                "filename": f"wheel-{number}.whl",
+                "files": {
+                    file.relative_to(self.packages).as_posix():
+                        hashlib.sha256(file.read_bytes()).hexdigest()
+                    for file in files
+                },
+            }
+            for number, files in enumerate(wheels)
+        ]}))
 
     def find(self, *more):
         return guard.find_uses(self.repository, [str(self.packages), *more])
@@ -327,7 +348,7 @@ class SearchTests(unittest.TestCase):
     def test_changed_or_unverifiable_pillow_files(self):
         self.write(self.own[0], "import os")
         self.assert_incomplete()
-        self.record(self.own)
+        self.write(self.own[0], "from . import NATIVE\n")
         self.assertEqual(self.find(), [])
         for files, digest in ((self.own, ""), (self.own, "AAAA"), (self.own[:1], None), ([], None)):
             with self.subTest(files=len(files), digest=digest):
@@ -336,12 +357,66 @@ class SearchTests(unittest.TestCase):
         (self.info / "RECORD").unlink()
         self.assert_incomplete()
 
+    def test_fabricated_pillow_with_matching_checksums(self):
+        """A fake package also supplies its own list of checksums."""
+
+        for file in self.own:
+            with self.subTest(file.name):
+                original = file.read_bytes()
+                file.write_bytes(b"import os  # not from Pillow")
+                self.record(self.own)
+                self.assert_incomplete(message="differs from the official Pillow wheel")
+                file.write_bytes(original)
+                self.record(self.own)
+                self.assertEqual(self.find(), [])
+
+    def test_fabricated_pillow_against_the_real_fingerprints(self):
+        self.own[1] = self.own[1].rename(
+            self.own[1].with_name(f"{NATIVE}.cpython-312-x86_64-linux-gnu.so")
+        )
+        self.record(self.own)
+        with mock.patch.object(guard, "FINGERPRINTS", REAL_FINGERPRINTS):
+            self.assert_incomplete(message="differs from the official Pillow wheel")
+
+    def test_build_of_pillow_without_fingerprints(self):
+        self.own[1] = self.own[1].rename(self.own[1].with_name(f"{NATIVE}.cp312-win_amd64.pyd"))
+        self.record(self.own)
+        self.assert_incomplete(message="no trusted fingerprints for this build")
+        self.trust()
+        self.assert_incomplete(message="reviewed wheels: none")
+
+    def test_files_of_two_wheels_are_not_combined(self):
+        wheels = []
+        for text in ("first", "second"):
+            for file in self.own:
+                self.write(file, text)
+            self.trust(self.own)
+            wheels += json.loads(self.trusted.read_text())["wheels"]
+        self.write(self.trusted, json.dumps({"version": "13.0.0", "wheels": wheels}))
+        self.record(self.own)
+        self.assertEqual(self.find(), [])
+        self.write(self.own[0], "first")
+        self.record(self.own)
+        self.assert_incomplete(message="differs from the official Pillow wheel")
+
+    def test_other_version_of_pillow(self):
+        self.trust(self.own, version="13.0.1")
+        self.assert_incomplete(message="no trusted fingerprints for Pillow 13.0.0")
+
+    def test_unusable_fingerprints(self):
+        for text in ("", "[]", "{}", '{"version": "13.0.0"}', '{"version": "13.0.0", "wheels": [1]}'):
+            with self.subTest(text):
+                self.write(self.trusted, text)
+                self.assert_incomplete(message="cannot read the trusted fingerprints")
+        self.trusted.unlink()
+        self.assert_incomplete(message="cannot read the trusted fingerprints")
+
     def test_two_pillow_installations(self):
         self.write(self.packages / "Pillow-12.0.0.dist-info" / "METADATA", "Name: Pillow\nVersion: 12.0.0\n")
         self.assert_incomplete()
 
-    def assert_incomplete(self, *more):
-        with self.assertRaises(guard.InspectionError):
+    def assert_incomplete(self, *more, message=""):
+        with self.assertRaisesRegex(guard.InspectionError, message):
             self.find(*more)
 
     def test_unreadable_file(self):
@@ -585,6 +660,41 @@ class AuditTests(unittest.TestCase):
         ):
             audit.main()
         self.assertTrue(stopped.exception.code)
+
+
+class FingerprintTests(unittest.TestCase):
+    """The reviewed fingerprints that are in version control."""
+
+    def setUp(self):
+        self.trusted = json.loads(REAL_FINGERPRINTS.read_text())
+
+    def test_they_belong_to_the_accepted_release(self):
+        versions = [version for package, version, _ in audit.ACCEPTED if package == "pillow"]
+        self.assertEqual([self.trusted["version"]], versions)
+
+    def test_every_wheel_has_its_origin_and_both_files(self):
+        self.assertTrue(self.trusted["wheels"])
+        for wheel in self.trusted["wheels"]:
+            with self.subTest(wheel["filename"]):
+                self.assertTrue(wheel["filename"].startswith(f"pillow-{self.trusted['version']}-"))
+                self.assertTrue(wheel["url"].startswith("https://files.pythonhosted.org/"))
+                self.assertTrue(wheel["url"].endswith("/" + wheel["filename"]))
+                for digest in (wheel["sha256"], *wheel["files"].values()):
+                    self.assertRegex(digest, r"^[0-9a-f]{64}$")
+                self.assertEqual(len(wheel["files"]), 2)
+                for name in wheel["files"]:
+                    self.assertRegex(name, guard.PILLOW_FILE)
+
+    def test_the_platform_of_ci_is_covered(self):
+        text = WORKFLOW.read_text()
+        self.assertEqual(set(re.findall(r"runs-on: (.+)", text)), {"ubuntu-latest"})
+        self.assertEqual(set(re.findall(r'python-version: "(.+)"', text)), {"3.12"})
+        self.assertTrue(
+            any(
+                "-cp312-cp312-manylinux" in wheel["filename"] and "x86_64" in wheel["filename"]
+                for wheel in self.trusted["wheels"]
+            )
+        )
 
 
 class WorkflowTests(unittest.TestCase):

@@ -1,0 +1,18 @@
+{
+  "about": "SHA-256 of the Pillow files that imagemath_guard.py leaves out, taken from official wheels. Never copy a value from an installed package. See docs/PRE_MERGE_SECURITY.md.",
+  "package": "pillow",
+  "version": "13.0.0",
+  "source": "https://pypi.org/pypi/pillow/13.0.0/json",
+  "retrieved": "2026-12-23",
+  "wheels": [
+    {
+      "filename": "pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/e6/99/fdf65cc539e266ab93546c261bdf98411fe165c6e4e13f9dbf597097192b/pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      "sha256": "42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca",
+      "files": {
+        "PIL/ImageMath.py": "5cfa1434c498968fbd4a7708760c5d2c7cfafbc334b68de87758549f3047b839",
+        "PIL/_imagingmath.cpython-312-x86_64-linux-gnu.so": "5bf62104099491a767ab62e72f7fb1f70024c4ad6734466fac4c904a45bebf02"
+      }
+    }
+  ]
+}

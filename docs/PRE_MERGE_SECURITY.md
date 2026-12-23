@@ -61,15 +61,38 @@ reports a use.
 It leaves out only these, and no folder because of its name:
 
 - **The guard itself, and Pillow's definition of the module:** `ImageMath.py` and the compiled
-  `_imagingmath` library. They must be listed by the one installed Pillow and match its SHA-256
-  checksums. The audit fails if Pillow is missing, installed twice or changed, or if another `PIL` is on
-  the import path. This finds accidents and stray files, not an attacker who can also rewrite Pillow's
-  list.
+  `_imagingmath` library. They must be listed by the one installed Pillow, match its SHA-256
+  checksums, and be identical to those of a reviewed official wheel; see below. The audit fails if Pillow
+  is missing, installed twice or changed, or if another `PIL` is on the import path.
 - **Separate virtual environments in the repository folder.** `pyvenv.cfg` is not enough: the folder must
   have an interpreter and `site-packages`, Git must track nothing in it, and it must not be the running
   environment. The audit prints each one. Folders on the import path are always searched in full.
 - **A `__pycache__` file that is exactly what its source compiles to.** The source is searched instead.
   An outdated one that names `ImageMath` is reported; delete it if its source is clean.
+
+**Trusted fingerprints.** A fabricated Pillow can bring its own files and a list of matching checksums. The
+two files are therefore also compared with `scripts/pillow_fingerprints.json`, which holds their SHA-256
+from the official wheel, with its URL and digest. The wheel was downloaded from PyPI on 2026-12-23 and its
+digest compared with the one PyPI publishes before anything was read from it. No value comes from an
+installed package, and nothing adds one automatically.
+
+| Reviewed wheel of Pillow 13.0.0 | Used by |
+|---|---|
+| CPython 3.12, Linux x86_64 with glibc (`manylinux_2_27`/`2_28`) | Local environments, both audit jobs in CI |
+
+`ImageMath.py` is the same in the ARM wheel that was compared, but the compiled library is not. Any other
+Python version, system or processor, musl Linux, a build from source and any other Pillow version are
+refused with a message that names the build. To add one, download its wheel from PyPI, compare its SHA-256
+with the published one, take the two fingerprints from the wheel itself, and commit them with the
+maintainer's review.
+
+This only shows that the two files the search leaves out are Pillow's own. It is not a check of the whole
+supply chain:
+
+- Other files of Pillow, and other packages, are searched for `ImageMath` but not authenticated.
+- PyPI, over HTTPS, is trusted for the wheel and its digest. Its signed build attestation was not verified.
+- Someone who can change this repository, the audit, the Python that runs it, or files during the audit is
+  out of scope.
 
 **Limits.** This is a search of the code, not proof that `ImageMath` cannot run. It does not see:
 
