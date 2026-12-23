@@ -99,7 +99,7 @@ export function NavShell({ items, brandHref, children, variant = 'app' }: NavShe
             isPublicVariant
               ? 'mx-auto max-w-6xl justify-between gap-4 px-4 sm:px-6 lg:px-8'
               : 'w-full max-w-none gap-2 px-3 sm:px-4 xl:px-5'
-          } ${isPublicVariant ? 'h-20' : 'h-16'}`}
+          } ${isPublicVariant ? 'min-h-20' : 'min-h-16'}`}
         >
           <Link
             to={brandHref}
@@ -123,7 +123,7 @@ export function NavShell({ items, brandHref, children, variant = 'app' }: NavShe
             className={`flex min-w-0 items-center gap-1 ${isPublicVariant ? '' : 'flex-1 justify-center'}`}
           >
             {/* Wide desktop: every item, icon + text. */}
-            <div className="hidden min-w-0 items-center gap-0.5 2xl:flex">
+            <div className="hidden min-w-0 flex-wrap items-center justify-center gap-0.5 2xl:flex">
               {items.map((item) => (
                 <NavLinkItem
                   key={item.to}
@@ -136,7 +136,7 @@ export function NavShell({ items, brandHref, children, variant = 'app' }: NavShe
 
             {/* Medium desktop: use the available width without allowing the
                 final links to collide with the account controls. */}
-            <div className="hidden items-center gap-1 xl:flex 2xl:hidden">
+            <div className="hidden min-w-0 flex-wrap items-center justify-center gap-1 xl:flex 2xl:hidden">
               {compactDesktopPrimaryItems.map((item) => (
                 <NavLinkItem
                   key={item.to}
@@ -154,7 +154,7 @@ export function NavShell({ items, brandHref, children, variant = 'app' }: NavShe
             </div>
 
             {/* Tablet/small desktop: first two items + a labeled "More" menu. */}
-            <div className="hidden items-center gap-1 md:flex xl:hidden">
+            <div className="hidden min-w-0 flex-wrap items-center justify-center gap-1 md:flex xl:hidden">
               {tabletPrimaryItems.map((item) => (
                 <NavLinkItem
                   key={item.to}
@@ -174,7 +174,7 @@ export function NavShell({ items, brandHref, children, variant = 'app' }: NavShe
 
           {user && (
             <div className="hidden shrink-0 items-center gap-3 md:flex">
-              <span className="max-w-64 truncate text-sm text-text-secondary" title={displayName}>
+              <span className="max-w-36 truncate text-sm text-text-secondary lg:max-w-64" title={displayName}>
                 {displayName} · {user.role === 'WORKER' ? 'Worker' : 'Employer'}
               </span>
               <button
