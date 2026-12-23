@@ -48,15 +48,28 @@ Until 2026-12-23 the audit only compared the package, version and advisory. Now
 - `scripts/imagemath_guard.py` finds a use of `ImageMath` or its compiled part, `_imagingmath`.
 - The review deadline has passed; see below.
 - The search is incomplete: a file or folder is unreadable, a file that names Pillow cannot be parsed,
-  a package is an editable install, an archive is on the import path, or Pillow's files are not found.
+  a package is an editable install, an archive is on the import path, or Pillow cannot be verified.
 
 An audit service that fails also fails the audit.
 
-The guard searches this repository and everything on Python's import path, Pillow included. It leaves
-out only Pillow's definition of the module and the guard itself. In Python code it finds imports, also
-renamed ones, attribute access, module names in strings, and PIL modules chosen at run time, such as
-`import_module(f"PIL.{name}")`. In compiled libraries, `.pyc` and `.pth` files it looks for the name.
-Comments, docstrings and sentences do not count. When in doubt, it reports a use.
+The guard searches this repository and everything on Python's import path, Pillow included. In Python
+code it finds imports, also renamed ones, attribute access, module names in text or byte strings, and PIL
+modules chosen at run time, such as `import_module(f"PIL.{name}")`. In compiled libraries, `.pyc` and
+`.pth` files it looks for the name. Comments, docstrings and sentences do not count. When in doubt, it
+reports a use.
+
+It leaves out only these, and no folder because of its name:
+
+- **The guard itself, and Pillow's definition of the module:** `ImageMath.py` and the compiled
+  `_imagingmath` library. They must be listed by the one installed Pillow and match its SHA-256
+  checksums. The audit fails if Pillow is missing, installed twice or changed, or if another `PIL` is on
+  the import path. This finds accidents and stray files, not an attacker who can also rewrite Pillow's
+  list.
+- **Separate virtual environments in the repository folder.** `pyvenv.cfg` is not enough: the folder must
+  have an interpreter and `site-packages`, Git must track nothing in it, and it must not be the running
+  environment. The audit prints each one. Folders on the import path are always searched in full.
+- **A `__pycache__` file that is exactly what its source compiles to.** The source is searched instead.
+  An outdated one that names `ImageMath` is reported; delete it if its source is clean.
 
 **Limits.** This is a search of the code, not proof that `ImageMath` cannot run. It does not see:
 
@@ -64,8 +77,8 @@ Comments, docstrings and sentences do not count. When in doubt, it reports a use
 - Code that loads every module of a package, or that is downloaded or generated later.
 - Files that are not Python, compiled or `.pth` files, such as scripts without an extension,
   notebooks and templates.
-- Other virtual environments, and an environment other than the one that runs the audit. Render's
-  build does not run the audit.
+- The separate environments that it prints, and any environment other than the one that runs the audit.
+  Render's build does not run the audit.
 
 `pip-audit` in CI ignores the advisory without conditions, because it has no way to express them. The
 guarded audit runs before it in both jobs, so a refused exception fails the job. A test checks this
@@ -118,7 +131,7 @@ python scripts/audit_dependencies.py
 
 It checks every installed package with OSV, including pip and setuptools. `pip-audit` alone skips the
 CPU build of torch, so both tools check it under its public version number. With the E5 packages it
-takes about 40 seconds, mostly for the `ImageMath` search. Its tests need no network:
+takes about 40 to 70 seconds, mostly for the `ImageMath` search. Its tests need no network:
 
 ```bash
 python -m unittest discover -s scripts
@@ -303,34 +316,65 @@ cannot do this cleanup alone.
 
 | Where photos are written | Before | Now |
 |---|---|---|
-| Worker profile API | Correct: the save was its own transaction | Also refuses to run inside another transaction |
+| Worker profile API | Correct: the save was its own transaction | Same, and refuses to run inside another transaction |
 | Django admin | Cleaned up after an exception, not after a rollback without one | Both |
 | `normalize_profile_photos --apply` | No cleanup if its transaction failed | Cleaned up |
 
 No other application code saves a photo. The demo data commands create profiles without one.
 
-- All three use `discard_rolled_back_photos()` in `profiles/photo_storage.py`, which replaces
-  `discard_new_photos_on_error()`. When its block ends, for whatever reason, it deletes each photo
-  written inside it that no profile refers to. This includes rolled-back savepoints.
-- It must be outside every transaction, because a caller could still roll back later. Django's
-  `durable` check enforces this with a `RuntimeError`, before anything is written. Setting
+- The API relies on `WorkerProfile.save()`. The admin and the command use
+  `discard_rolled_back_photos()` in `profiles/photo_storage.py`, which runs the transaction itself. If it
+  rolls back, each photo written inside it that no profile refers to is deleted. This includes
+  rolled-back savepoints.
+- All three must be outside every other transaction, because a caller could still roll back later.
+  Django's `durable` check enforces this with a `RuntimeError`, before anything is written. Setting
   `ATOMIC_REQUESTS` would therefore make worker profile writes fail clearly.
-- A second defect was found and fixed. If a commit succeeded but reported an error, such as after a
-  lost connection, the new photo was deleted although the profile used it. The database is now asked
-  first. If it cannot answer, the file is kept.
 
-Evidence: the final tests, run on the old code, failed 9 of 36 on SQLite and 10 of 36 on PostgreSQL. All
-pass now. The `profiles` tests, which include photos and CVs, pass on SQLite (205, 2 of them skipped
-because they need row locks) and on isolated PostgreSQL (205, none skipped). The two concurrency tests
-passed five more times on PostgreSQL.
+### When a commit gets no answer
 
-Remaining limits, which leave an unused file but never a profile without its photo:
+If the connection is lost during a commit, the change may have been saved, and may become visible only
+later. Asking the database is then not enough: the first version of this fix could delete a photo that a
+profile was about to use. Now, if a commit fails for any reason other than a violated constraint, both the
+new and the old photo are kept and the new file's name is logged as an error. The cost is that a real
+rollback at that moment, such as a serialization failure, leaves an unused file.
 
-- Code that saves a photo in its own transaction without `discard_rolled_back_photos()`, such as in a
-  shell or a future command. The model cannot detect this. A test records it.
-- A process that is killed between writing the file and the cleanup, or a cleanup that fails.
+Checking for references and deleting the file are still two steps. In the application's own code no other
+transaction can add a reference in between: each upload gets a random name that only its own save writes,
+and a save that waits for the row lock reads the current name again instead of writing back an old one.
 
-`python manage.py normalize_profile_photos` lists such files. It does not delete them.
+### Evidence
+
+The final photo storage tests, run on the code before the uncertain-commit fix, had 7 failures on SQLite
+and 8 on PostgreSQL, counting each variant. All pass now. The `profiles` tests, which include photos and
+CVs, pass on SQLite (211, 4 of them skipped because they need PostgreSQL or row locks) and on isolated
+PostgreSQL 16 (211, none skipped).
+
+- **Real PostgreSQL:** two concurrent replacements, a replacement that rolls back during another one, and
+  an outdated save that waits for the row lock. These three passed five more times. In a fourth test the
+  server ends the session just before the commit.
+- **Simulated:** a commit that succeeds, or becomes visible only later, although the application got an
+  error. The tests replace Django's `commit()`, because this timing cannot be forced reliably.
+
+### Limits
+
+A photo **can be lost** while a profile refers to it if code outside these paths:
+
+- gives the same file name to several profiles, or writes a name with a queryset update,
+  `bulk_update()` or SQL while its file is being removed;
+- deletes or replaces files in the storage directly.
+
+An **unused file can remain** after:
+
+- a commit without an answer, as above;
+- a write that fails halfway, for example on a full disk. The storage has not reported the file's name
+  yet, so nothing can remove it. This is possible through the API;
+- a process that is killed between writing the file and the cleanup, or a cleanup that fails;
+- a rollback of a photo saved with `profile.profile_photo.save()`, `bulk_create()` or directly in the
+  storage. These bypass `WorkerProfile.save()`. No application code uses them for photos;
+- a rollback of a transaction that does not use `discard_rolled_back_photos()`, such as in a shell or a
+  future command, or with autocommit turned off. The model cannot detect this. A test records it.
+
+`python manage.py normalize_profile_photos` lists unused files. It does not delete them.
 
 ## Full verification on 2026-12-23
 

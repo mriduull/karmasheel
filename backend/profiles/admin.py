@@ -64,8 +64,9 @@ class WorkerProfileAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at", "updated_at")
 
     def changeform_view(self, request, *args, **kwargs):
-        # The admin saves inside its own transaction, which can still roll back
-        # after the photo has been written.
+        # The transaction can still roll back after the photo has been written.
+        if request.method != "POST":
+            return super().changeform_view(request, *args, **kwargs)
         with discard_rolled_back_photos(self.model):
             return super().changeform_view(request, *args, **kwargs)
 

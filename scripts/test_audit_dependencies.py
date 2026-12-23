@@ -6,11 +6,15 @@ Stdlib only, and no network: the answers of OSV and PyPI are replaced. MODULE
 and NATIVE stand for the real names in the samples, because the guard also reads this file.
 """
 
+import base64
 import contextlib
+import hashlib
 import io
 import json
 import os
+import py_compile
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -81,6 +85,21 @@ class SourceTests(unittest.TestCase):
             [1],
         )
 
+    def test_code_in_byte_strings(self):
+        self.assert_uses(
+            [
+                "exec(b'from PIL import MODULE')",
+                "exec(b'from PIL ' b'import MODULE')",
+                "exec(b'from PIL import ' + b'Image' + b'Math')",
+                "exec(compile(b'import PIL.MODULE as m', 'x', 'exec'))",
+                "import_module(b'PIL.MODULE'.decode())",
+                "import_module((b'PIL.' + name).decode())",
+                "exec(b'\\xff import MODULE')",
+            ],
+            [1],
+        )
+        self.assert_uses(["reason = b'approved, MODULE is never used'", "PIL = b'\\xff'"], [])
+
     def test_text_and_other_modules_are_not_a_use(self):
         self.assert_uses(
             [
@@ -117,14 +136,30 @@ class SearchTests(unittest.TestCase):
         root = Path(folder.name).resolve()
         self.repository, self.packages = root / "repository", root / "site-packages"
         self.write(self.repository / "backend" / "app.py", "from PIL import Image\n")
-        self.write(self.packages / "PIL" / f"{NAME}.py", "from . import NATIVE\n")
-        self.write(self.packages / "PIL" / f"{NATIVE}.cpython-312.so", "PyInit_NATIVE")
+        self.own = [
+            self.write(self.packages / "PIL" / f"{NAME}.py", "from . import NATIVE\n"),
+            self.write(self.packages / "PIL" / f"{NATIVE}.cpython-312-x86.so", "PyInit_NATIVE"),
+        ]
         self.write(self.packages / "PIL" / "Image.py", "")
+        self.info = self.packages / "pillow-13.0.0.dist-info"
+        self.write(self.info / "METADATA", "Name: pillow\nVersion: 13.0.0\n")
+        self.record(self.own)
 
     def write(self, path, text):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(sample(text))
         return path
+
+    def record(self, files, digest=None):
+        """Write the installed package's list of files and checksums."""
+
+        lines = []
+        for file in files:
+            value = base64.urlsafe_b64encode(hashlib.sha256(file.read_bytes()).digest())
+            value = value.decode().rstrip("=") if digest is None else digest
+            name = file.relative_to(self.packages).as_posix()
+            lines.append(f"{name},{value and 'sha256=' + value},{file.stat().st_size}\n")
+        self.write(self.info / "RECORD", "".join(lines))
 
     def find(self, *more):
         return guard.find_uses(self.repository, [str(self.packages), *more])
@@ -160,13 +195,150 @@ class SearchTests(unittest.TestCase):
         (self.packages / "linked").symlink_to(path.parent)
         self.assertEqual(self.find(), [f"{self.packages}/linked/x.py:1"])
 
-    def test_text_caches_and_other_environments_are_not_searched(self):
-        self.write(self.packages / "pillow.dist-info" / "RECORD", "PIL/MODULE.py")
+    def test_other_text_files_are_not_searched(self):
         self.write(self.repository / "docs" / "a.md", "from PIL import MODULE")
-        self.write(self.repository / "__pycache__" / "a.pyc", "MODULE")
-        self.write(self.repository / "venv" / "pyvenv.cfg", "")
-        self.write(self.repository / "venv" / "lib" / "x.py", "import PIL.MODULE")
         self.assertEqual(self.find(), [])
+
+    def test_no_folder_name_or_marker_file_hides_code(self):
+        for root in (self.repository / "backend", self.packages / "pkg"):
+            for folder in ("node_modules", "__pycache__", ".git", "marked", "marked/lib"):
+                with self.subTest(root=root.name, folder=folder):
+                    marker = self.write(root / "marked" / "pyvenv.cfg", "home = /usr/bin\n")
+                    code = self.write(root / folder / "x.py", "from PIL import MODULE")
+                    library = self.write(root / folder / "y.so", "MODULE")
+                    self.assertEqual(
+                        sorted(self.find()), [f"{code}:1", f"{library} (compiled or .pth)"]
+                    )
+                    for file in (marker, code, library):
+                        file.unlink()
+
+    def make_environment(self, root):
+        self.write(root / "pyvenv.cfg", "home = /usr/bin\nversion = 3.12.3\n")
+        (root / "bin").mkdir(parents=True)
+        (root / "bin" / "python").symlink_to(sys.executable)
+        return self.write(root / "lib/python3.12/site-packages/x.py", "import PIL.MODULE")
+
+    def git(self, *command):
+        subprocess.run(["git", "-C", str(self.repository), *command], check=True, capture_output=True)
+
+    def test_a_real_untracked_environment_is_left_out_and_reported(self):
+        code = self.make_environment(self.repository / "backend" / "env")
+        self.assertEqual(self.find(), [f"{code}:1"])  # not a Git repository, so unverified
+        self.git("init", "-q")
+        left_out = []
+        self.assertEqual(guard.find_uses(self.repository, [str(self.packages)], left_out), [])
+        self.assertEqual(left_out, [self.repository / "backend" / "env"])
+        self.git("add", "-f", str(code))
+        self.assertEqual(self.find(), [f"{code}:1"])
+
+    def test_the_running_environment_is_searched(self):
+        self.git("init", "-q")
+        code = self.make_environment(self.repository / "env")
+        with mock.patch.object(sys, "prefix", str(self.repository / "env")):
+            self.assertEqual(self.find(), [f"{code}:1"])
+
+    def test_git_settings_of_a_hook_do_not_hide_tracked_files(self):
+        code = self.make_environment(self.repository / "env")
+        self.git("init", "-q")
+        self.git("add", "-f", str(code))
+        other = self.repository.parent / "other"
+        subprocess.run(["git", "init", "-q", str(other)], check=True)
+        with mock.patch.dict(os.environ, {"GIT_DIR": str(other / ".git")}):
+            self.assertEqual(self.find(), [f"{code}:1"])
+
+    def test_a_nested_repository_does_not_hide_tracked_files(self):
+        code = self.make_environment(self.repository / "env")
+        self.git("init", "-q")
+        self.git("add", "-f", str(code))
+        subprocess.run(["git", "init", "-q", str(self.repository / "env")], check=True)
+        self.assertEqual(self.find(), [f"{code}:1"])
+
+    def test_an_environment_without_python_or_packages_is_searched(self):
+        for missing in ("bin/python", "lib"):
+            with self.subTest(missing):
+                root = self.repository / missing.replace("/", "-")
+                self.make_environment(root)
+                self.git("init", "-q")
+                (root / missing).rename(root / "moved")
+                self.write(root / "y.py", "import PIL.MODULE")
+                self.assertIn(f"{root}/y.py:1", self.find())
+
+    def test_an_environment_inside_an_installed_package_is_searched(self):
+        self.git("init", "-q")
+        code = self.make_environment(self.packages / "pkg" / "env")
+        self.assertEqual(self.find(), [f"{code}:1"])
+
+    def test_an_environment_around_the_searched_packages_does_not_hide_them(self):
+        self.packages = self.packages.rename(self.repository / "packages")
+        self.own = [self.packages / file.relative_to(file.parents[1]) for file in self.own]
+        self.git("init", "-q")
+        code = self.make_environment(self.packages / "pkg" / "env")
+        self.assertEqual(self.find(), [f"{code}:1"])
+
+    def compile(self, source):
+        """The file that Python itself caches."""
+
+        return Path(py_compile.compile(str(source), doraise=True))
+
+    def test_cached_code_that_matches_its_source_is_not_a_use(self):
+        source = self.write(self.repository / "a.py", "TEXT = 'MODULE is never used'\n")
+        self.compile(source)
+        for file in self.own[:1]:
+            self.compile(file)
+        self.assertEqual(self.find(), [])
+
+    def test_cached_code_that_differs_from_its_source(self):
+        source = self.write(self.repository / "a.py", "from PIL import MODULE\n")
+        cached = self.compile(source)
+        for text in ("", "TEXT = 'MODULE is never used'"):
+            with self.subTest(text):
+                self.write(source, text)
+                self.assertEqual(self.find(), [f"{cached} ({guard.OUTDATED})"])
+        source.unlink()
+        self.assertEqual(self.find(), [f"{cached} (compiled or .pth)"])
+        cached.write_bytes(cached.read_bytes()[:40] + NAME.encode())
+        self.write(source, "TEXT = 1")
+        self.assertEqual(len(self.find()), 1)
+
+    def test_changed_cache_of_pillows_own_module(self):
+        cached = self.compile(self.own[0])
+        cached.write_bytes(self.compile(self.write(self.repository / "a.py", "import PIL.MODULE")).read_bytes())
+        self.assertIn(f"{cached} ({guard.OUTDATED})", self.find())
+
+    def test_only_the_listed_pillow_files_are_exempt(self):
+        path = self.write(self.packages / "PIL" / f"{NATIVE}.py", "from PIL import MODULE")
+        self.assertEqual(self.find(), [f"{path}:1"])
+        self.record([*self.own, path])
+        self.assertEqual(self.find(), [f"{path}:1"])
+
+    def test_another_pil_on_the_search_path(self):
+        for name in ("PIL/__init__.py", f"PIL/{NAME}.py", "PIL.py", "PIL/x.txt"):
+            with self.subTest(name):
+                other = self.repository.parent / name.replace("/", "-")
+                self.write(other / name, "")
+                self.assert_incomplete(str(other))
+
+    def test_a_folder_named_pil_does_not_stand_for_pillow(self):
+        (self.info / "METADATA").unlink()
+        (self.info / "RECORD").unlink()
+        self.info.rmdir()
+        self.assert_incomplete()
+
+    def test_changed_or_unverifiable_pillow_files(self):
+        self.write(self.own[0], "import os")
+        self.assert_incomplete()
+        self.record(self.own)
+        self.assertEqual(self.find(), [])
+        for files, digest in ((self.own, ""), (self.own, "AAAA"), (self.own[:1], None), ([], None)):
+            with self.subTest(files=len(files), digest=digest):
+                self.record(files, digest)
+                self.assert_incomplete()
+        (self.info / "RECORD").unlink()
+        self.assert_incomplete()
+
+    def test_two_pillow_installations(self):
+        self.write(self.packages / "Pillow-12.0.0.dist-info" / "METADATA", "Name: Pillow\nVersion: 12.0.0\n")
+        self.assert_incomplete()
 
     def assert_incomplete(self, *more):
         with self.assertRaises(guard.InspectionError):
@@ -268,7 +440,7 @@ class AuditTests(unittest.TestCase):
         code, output = self.run_audit()
         self.assertEqual(code, 0)
         self.assertIn(f"ACCEPTED: pillow 13.0.0 {CVE}", output)
-        self.search.assert_called_once_with()
+        self.search.assert_called_once_with(left_out=[])
 
     def test_approved_dates(self):
         (approval,) = audit.ACCEPTED.values()

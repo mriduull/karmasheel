@@ -1,11 +1,13 @@
 from django.conf import settings
 from django.core.validators import FileExtensionValidator, MaxValueValidator, MinValueValidator, RegexValidator
-from django.db import models, router, transaction
+from django.db import connections, models, router, transaction
 
 from .photo_storage import (
     delete_photo_after_commit,
     delete_unused_photo,
+    may_have_committed,
     note_new_photo,
+    report_kept_photos,
 )
 
 
@@ -113,6 +115,8 @@ class WorkerProfile(models.Model):
         using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
         photo = self.profile_photo
         is_new_file = bool(photo) and not photo._committed
+        commits_here = not connections[using].in_atomic_block
+        finished = False
         try:
             with transaction.atomic(using=using):
                 previous = None
@@ -135,12 +139,15 @@ class WorkerProfile(models.Model):
                 current = str(self.profile_photo or "")
                 if previous != current:
                     delete_photo_after_commit(type(self), previous, using)
-        except BaseException:
+                finished = True
+        except BaseException as error:
             if is_new_file and self.profile_photo._committed:
-                # Checked first, because a commit can succeed and still report an
-                # error, for example when the connection is lost.
-                note_new_photo(self.profile_photo.name)
-                delete_unused_photo(type(self), self.profile_photo.name, using)
+                name = self.profile_photo.name
+                if commits_here and finished and may_have_committed(error):
+                    report_kept_photos([name])
+                else:
+                    note_new_photo(name)
+                    delete_unused_photo(type(self), name, using)
                 self.profile_photo = getattr(self, "_stored_photo", "")
             raise
         if is_new_file:

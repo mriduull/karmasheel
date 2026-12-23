@@ -5,6 +5,7 @@ import tempfile
 import threading
 from io import BytesIO, StringIO
 from pathlib import Path
+from unittest import skipUnless
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -14,6 +15,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.db import (
     DatabaseError,
+    IntegrityError,
     InterfaceError,
     OperationalError,
     connection,
@@ -264,20 +266,118 @@ class RollbackTests(PhotoStorageTestsBase):
                 self.give_photo(color="red")
         self.assert_only_file(old)
 
-    def test_commit_that_succeeds_but_reports_an_error_keeps_the_photo(self):
+    def lose_the_answer(self, becomes_visible):
+        """Simulates a connection that is lost during a commit.
+
+        The commit succeeds at once, or becomes visible only later, after any
+        cleanup. ``connection.commit`` is replaced; no real connection is lost.
+        """
+
+        commit = connection.commit
+
+        def replacement():
+            if becomes_visible == "at once":
+                commit()
+            raise OperationalError("connection lost")
+
+        return patch.object(connection, "commit", replacement)
+
+    def test_uncertain_commit_keeps_both_photos(self):
+        """A single save, and one inside the block, as in the admin and the command."""
+
+        for block in (contextlib.nullcontext, lambda: discard_rolled_back_photos(WorkerProfile)):
+            for becomes_visible in ("at once", "later"):
+                with self.subTest(block=block, becomes_visible=becomes_visible):
+                    old = self.give_photo()
+                    before = self.files()
+                    with (
+                        self.lose_the_answer(becomes_visible),
+                        self.assertLogs("profiles.photo_storage", "ERROR"),
+                        self.assertRaises(OperationalError),
+                        block(),
+                    ):
+                        self.give_photo(color="red")
+                    (new,) = self.files() - before
+                    if becomes_visible == "later":
+                        self.assertEqual(self.stored_name(), old)
+                        WorkerProfile.objects.filter(pk=self.profile.pk).update(profile_photo=new)
+                    self.assertEqual(self.stored_name(), new)
+                    self.assertIn(old, self.files())
+                    self.profile.refresh_from_db()
+
+    def test_uncertain_commit_in_the_command_keeps_both_photos(self):
+        old = self.give_photo()
+        with self.lose_the_answer("later"), self.assertRaises(OperationalError):
+            replace_photo_if_unchanged(self.profile.pk, old, normalize_photo(png("red")))
+        self.assertEqual(len(self.files()), 2)
+        self.assertIn(old, self.files())
+
+    @skipUnless(connection.vendor == "postgresql", "Ends a PostgreSQL session")
+    def test_connection_really_lost_before_the_commit_keeps_both_photos(self):
+        """Not simulated: the server ends the session, so the commit gets no answer.
+
+        The change was in fact rolled back, which the application cannot know. The
+        new file is then unused, which is the accepted cost.
+        """
+
+        old = self.give_photo()
+        commit = connection.commit
+        other = connection.copy()
+
+        def end_session_and_commit():
+            pid = connection.connection.info.backend_pid
+            with other.cursor() as cursor:
+                cursor.execute("SELECT pg_terminate_backend(%s, 5000)", [pid])
+            commit()
+
+        try:
+            with (
+                patch.object(connection, "commit", end_session_and_commit),
+                self.assertLogs("profiles.photo_storage", "ERROR"),
+                self.assertRaises(OperationalError),
+            ):
+                self.give_photo(color="red")
+        finally:
+            other.close()
+        self.assertEqual(self.stored_name(), old)
+        self.assertEqual(len(self.files()), 2)
+
+    def test_interrupted_commit_keeps_the_new_photo(self):
+        """The process is told to stop just after the commit."""
+
         self.give_photo()
         commit = connection.commit
 
-        def commit_and_lose_the_answer():
+        def commit_and_stop():
             commit()
-            raise OperationalError
+            raise KeyboardInterrupt
 
         with (
-            patch.object(connection, "commit", commit_and_lose_the_answer),
-            self.assertRaises(OperationalError),
+            patch.object(connection, "commit", commit_and_stop),
+            self.assertLogs("profiles.photo_storage", "ERROR"),
+            self.assertRaises(KeyboardInterrupt),
         ):
             self.give_photo(color="red")
-        self.assertIn(self.stored_name(), self.files())
+        self.assert_only_file(self.stored_name())
+
+    def test_commit_that_the_database_refuses_is_a_rollback(self):
+        old = self.give_photo()
+        for block in (contextlib.nullcontext, lambda: discard_rolled_back_photos(WorkerProfile)):
+            with (
+                self.subTest(block=block),
+                patch.object(connection, "commit", side_effect=IntegrityError),
+                self.assertRaises(IntegrityError),
+                block(),
+            ):
+                self.give_photo(color="red")
+            self.assert_only_file(old)
+
+    def test_lost_connection_before_the_commit_is_a_rollback(self):
+        old = self.give_photo()
+        with self.assertRaises(OperationalError), discard_rolled_back_photos(WorkerProfile):
+            self.give_photo(color="red")
+            raise OperationalError
+        self.assert_only_file(old)
 
     def test_failed_check_keeps_the_file_and_the_original_error(self):
         old = self.give_photo()
@@ -415,6 +515,35 @@ class ModelPhotoStorageTests(PhotoStorageTestsBase):
                 fail()
 
         self.replace_concurrently(finish)
+
+    @skipUnlessDBFeature("has_select_for_update")
+    def test_waiting_stale_save_does_not_reuse_the_replaced_name(self):
+        """The only way an application flow could write a name that is being deleted."""
+
+        self.give_photo()
+        stale = WorkerProfile.objects.get(pk=self.profile.pk)
+        done = threading.Event()
+        errors = []
+
+        def save_stale():
+            try:
+                stale.address = "Pokhara"
+                stale.save()
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                done.set()
+                connections.close_all()
+
+        thread = threading.Thread(target=save_stale)
+        with discard_rolled_back_photos(WorkerProfile), transaction.atomic():
+            new = self.give_photo(color="red")
+            thread.start()
+            self.assertFalse(done.wait(1))  # it waits for the row lock
+        thread.join(30)
+        self.assertEqual(errors, [])
+        self.assert_only_file(new)
+        self.assertEqual(WorkerProfile.objects.get(pk=self.profile.pk).address, "Pokhara")
 
     def replace_concurrently(self, finish):
         self.give_photo()

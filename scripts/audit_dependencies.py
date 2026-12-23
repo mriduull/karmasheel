@@ -51,10 +51,13 @@ class Approval(NamedTuple):
 
 def imagemath_problems():
     """Why the Pillow exception does not apply; empty if it does."""
+    left_out = []
     try:
-        uses = imagemath_guard.find_uses()
+        uses = imagemath_guard.find_uses(left_out=left_out)
     except imagemath_guard.InspectionError as error:
         return [f"the search for ImageMath is incomplete: {error}"]
+    for environment in left_out:
+        print(f"Not searched for ImageMath, a separate environment: {environment}")
     return [f"ImageMath is used in {use}" for use in uses]
 
 
