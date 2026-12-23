@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -207,7 +208,8 @@ class AuditTests(unittest.TestCase):
     """The whole audit, with the services replaced."""
 
     def run_audit(self, *, version="13.0.0", newest=None, fixed=None, uses=(), packages=None,
-                  affects_newest=False, advisories=None):
+                  affects_newest=False, advisories=None, today=date(2026, 12, 24), approval=None,
+                 changed=False):
         installed = packages or {"pillow": version}
         event = {"fixed": fixed} if fixed else {"last_affected": "13.0.0"}
         advisory = {
@@ -221,6 +223,10 @@ class AuditTests(unittest.TestCase):
                 for name in installed
             ],
         }
+        key = ("pillow", "13.0.0", CVE)
+        approval = (approval or audit.ACCEPTED[key])._replace(
+            advisory_digest="" if changed else audit.advisory_digest(advisory)
+        )
         advisories = advisories or {GHSA: advisory}
 
         def request(path, body=None, api=audit.API):
@@ -243,6 +249,8 @@ class AuditTests(unittest.TestCase):
         with (
             mock.patch.object(audit, "installed_packages", return_value=installed),
             mock.patch.object(audit, "request", request),
+            mock.patch.object(audit, "utc_today", return_value=today),
+            mock.patch.dict(audit.ACCEPTED, {key: approval}),
             mock.patch.object(guard, "find_uses", **search) as self.search,
             contextlib.redirect_stdout(output),
         ):
@@ -261,6 +269,96 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn(f"ACCEPTED: pillow 13.0.0 {CVE}", output)
         self.search.assert_called_once_with()
+
+    def test_approved_dates(self):
+        (approval,) = audit.ACCEPTED.values()
+        self.assertEqual(approval.reviewed, date(2026, 12, 23))
+        self.assertEqual(approval.review_by, date(2027, 1, 22))
+
+    def test_no_warning_before_the_last_seven_days(self):
+        for today in (date(2026, 12, 23), date(2027, 1, 15)):
+            with self.subTest(today):
+                code, output = self.run_audit(today=today)
+                self.assertEqual(code, 0)
+                self.assertNotIn("WARNING", output)
+
+    def test_warning_in_the_last_seven_days(self):
+        for today, days in ((date(2027, 1, 16), 7), (date(2027, 1, 21), 2), (date(2027, 1, 22), 1)):
+            with self.subTest(today):
+                code, output = self.run_audit(today=today)
+                self.assertEqual(code, 0)
+                self.assertIn("ACCEPTED: pillow", output)
+                self.assertIn(f"by 2027-01-22 (UTC), {days} day(s) left", output)
+
+    def test_refused_after_the_deadline(self):
+        for today in (date(2027, 1, 23), date(2028, 1, 1)):
+            self.assert_refused("deadline 2027-01-22 (UTC) has passed", today=today)
+
+    def test_refused_when_the_clock_is_before_the_review(self):
+        self.assert_refused("after today's date", today=date(2026, 12, 22))
+
+    def test_an_interval_over_thirty_days_is_refused(self):
+        approval = next(iter(audit.ACCEPTED.values()))
+        for days in (31, 365, 0, -1):
+            deadline = approval.reviewed + timedelta(days)
+            with self.subTest(days):
+                self.assert_refused(
+                    "must be 1 to 30 days", approval=approval._replace(review_by=deadline),
+                    today=approval.reviewed,
+                )
+
+    def test_the_day_changes_at_midnight_utc(self):
+        for moment, day in (
+            ("2027-01-22T23:59:59+00:00", date(2027, 1, 22)),
+            ("2027-01-23T00:00:00+00:00", date(2027, 1, 23)),
+            ("2027-01-23T05:44:59+05:45", date(2027, 1, 22)),
+        ):
+            with self.subTest(moment), mock.patch.object(audit, "datetime") as clock:
+                clock.now.side_effect = datetime.fromisoformat(moment).astimezone
+                self.assertEqual(audit.utc_today(), day)
+                clock.now.assert_called_once_with(timezone.utc)
+
+    def test_valid_dates_do_not_override_other_conditions(self):
+        for today in (date(2026, 12, 24), date(2027, 1, 22)):
+            for options in (
+                {"uses": ["app.py:3"]},
+                {"uses": guard.InspectionError("cannot read x")},
+                {"fixed": "13.0.1"},
+                {"newest": "13.0.1"},
+                {"version": "12.3.0"},
+            ):
+                with self.subTest(today=today, options=options):
+                    self.assert_refused("VULNERABLE: pillow", today=today, **options)
+
+    def test_every_reason_is_reported(self):
+        code, output = self.run_audit(today=date(2027, 1, 23), fixed="13.0.1", uses=["app.py:3"])
+        self.assertEqual(code, 1)
+        for text in ("has passed", "fixed version is released", "used in app.py:3"):
+            self.assertIn(text, output)
+
+    def test_a_changed_advisory_is_a_warning(self):
+        code, output = self.run_audit(changed=True)
+        self.assertEqual(code, 0)
+        self.assertIn("WARNING: the advisory changed since the review", output)
+
+    def test_the_digest_covers_severity_scope_and_description(self):
+        advisory = {
+            "modified": "1", "severity": [1], "summary": "s", "details": "d",
+            "affected": [{"package": {"name": "pillow"}, "ranges": [1], "versions": ["1"]}],
+        }
+        digest = audit.advisory_digest(advisory)
+        self.assertEqual(audit.advisory_digest({**advisory, "modified": "2"}), digest)
+        for change in (
+            {"severity": [2]}, {"summary": "x"}, {"details": "x"}, {"affected": []},
+            {"database_specific": {"severity": "HIGH"}},
+        ):
+            with self.subTest(change):
+                self.assertNotEqual(audit.advisory_digest({**advisory, **change}), digest)
+
+    def test_warnings_are_annotations_on_github(self):
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            _, output = self.run_audit(today=date(2027, 1, 22))
+        self.assertIn("\n::warning title=Security exception::pillow 13.0.0: must be", output)
 
     def test_use_is_refused(self):
         self.assert_refused("used in app.py:3", uses=["app.py:3"])

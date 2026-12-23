@@ -46,6 +46,7 @@ Until 2026-12-23 the audit only compared the package, version and advisory. Now
 - OSV lists a fixed version, or a newer Pillow release on PyPI is not listed as affected. The advisory
   names only the last affected version, so waiting for a "fixed" entry alone could miss a fix.
 - `scripts/imagemath_guard.py` finds a use of `ImageMath` or its compiled part, `_imagingmath`.
+- The review deadline has passed; see below.
 - The search is incomplete: a file or folder is unreadable, a file that names Pillow cannot be parsed,
   a package is an editable install, an archive is on the import path, or Pillow's files are not found.
 
@@ -75,13 +76,37 @@ When the exception is refused, upgrade Pillow or remove the use, then run the ph
 Pillow is fixed, delete the exception from `ACCEPTED` in the script and from `--ignore-vuln` in
 `.github/workflows/ci.yml` (two jobs).
 
-### Review date: proposed, not approved
+### Review deadline
 
-The exception has no end date. Proposal: store a "review by" date next to it in `ACCEPTED`, and make
-the audit warn before that date and fail after it. A renewal would be a commit that states who
-reviewed it, whether Pillow has a fix, and the new date. The exception would also be reviewed before
-the first production deployment, and whenever the advisory's severity or description changes. The
-interval and the reviewer still have to be chosen.
+| | |
+|---|---|
+| Last review | 2026-12-23 |
+| Review deadline | 2027-01-22 |
+| Longest interval | 30 days; the audit refuses a longer one |
+| Reviewer | The designated human project maintainer |
+
+Dates are UTC calendar dates, whatever the time zone of the machine:
+
+| Date (UTC) | Audit |
+|---|---|
+| 2026-12-23 to 2027-01-15 | Accepts the exception |
+| 2027-01-16 to 2027-01-22, the last 7 days | Accepts it with a warning, also shown on the GitHub run |
+| From 2027-01-23 00:00 | Refuses it and fails |
+| Before the review date, for example with a wrong clock | Refuses it and fails |
+
+In Nepal the deadline passes at 05:45 on 2027-01-23. The dates are one more condition: valid dates never
+make up for another condition that fails, and the audit reports every reason.
+
+**Renewal is never automatic.** The maintainer must approve it explicitly. The renewal is its own
+commit, which updates `reviewed`, `review_by` and `advisory_digest` in `ACCEPTED` and the table above.
+Its message states who approved it, whether Pillow has a fix, and what was reassessed.
+
+**Reassess before the deadline** in these cases:
+
+- Before every production deployment. This is a manual step: nothing in the deployment checks it.
+- When the advisory's severity, affected versions or description changes materially. The audit
+  compares them with the reviewed text and warns about any change. It does not fail, because only the
+  maintainer can judge whether a change is material.
 
 ## Auditing an environment
 
@@ -316,7 +341,8 @@ did not change, so its results are from the first run.
    security fixes. Django requires it, so it cannot be removed here. Watch for a Django release that
    replaces it. The audits will report any new advisory.
 2. Pillow CVE-2026-137940, accepted temporarily; see above. Still no fix on 2026-12-23: 13.0.0 is the
-   newest release, and no use of `ImageMath` is found. A review date is proposed but not approved.
+   newest release, and no use of `ImageMath` is found. The maintainer must
+   review the exception by 2027-01-22.
 3. CI now installs Pango and fails if the WeasyPrint tests cannot run. Confirm on the first CI
    run, together with the dependency audits.
 4. The deployment blockers listed in `docs/DEPLOYMENT.md`.
