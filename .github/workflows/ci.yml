@@ -48,6 +48,31 @@ jobs:
           python manage.py collectstatic --noinput
           python -c "from config.wsgi import application; assert application is not None"
 
+  backend-embeddings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # The tests use a fake model; fail rather than download the real one.
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-embeddings.txt
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r requirements.txt -r requirements-embeddings.txt
+      - run: python -m pip check
+      - run: python -c "import torch, sentence_transformers; assert not torch.cuda.is_available()"
+      - working-directory: backend
+        run: >-
+          python manage.py test taxonomy.test_embeddings taxonomy.test_embedding_index
+          taxonomy.test_groq_retrieval_evaluation --settings=config.test_settings
+
   backend-postgres:
     runs-on: ubuntu-latest
     timeout-minutes: 25

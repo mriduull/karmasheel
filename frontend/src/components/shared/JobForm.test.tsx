@@ -181,6 +181,46 @@ describe('JobForm', () => {
       expect(screen.getByText(/auto-selected electrical based on house wiring/i)).toBeInTheDocument()
     })
 
+    it('publishes assistant skills under the requirement the employer confirmed', async () => {
+      const user = userEvent.setup()
+      let capturedBody: Record<string, unknown> | null = null
+      server.use(
+        http.post(`${API_ROOT}/jobs/`, async ({ request }) => {
+          capturedBody = (await request.json()) as Record<string, unknown>
+          return HttpResponse.json(buildEmployerJobFixture())
+        }),
+        http.post(`${API_ROOT}/taxonomy/analyze-occupational-text/`, () => HttpResponse.json({
+          language: 'en', provider_used: true, provider_error: null,
+          local_skill_suggestions: [{ id: 5, name: 'Pipe Fitting', category: 'Work', subcategory: 'Plumbing', input_phrase: 'x', requirement: 'required', evidence: 'explicit' }, { id: 6, name: 'Leak Repair', category: 'Work', subcategory: 'Plumbing', input_phrase: 'x', requirement: 'unspecified', evidence: 'explicit' }, { id: 7, name: 'Tile Installation', category: 'Work', subcategory: 'Plumbing', input_phrase: 'x', requirement: 'preferred', evidence: 'explicit' }],
+          local_skill_review_suggestions: [{
+            id: 90, name: 'General Repair', category: 'Work', subcategory: 'General', input_phrase: 'fix things', relation: 'broader',
+            requirement: 'unspecified', evidence: 'explicit', confirmation_eligible: false, exact_requirement_eligible: false,
+            mapping_status: 'non_equivalent_review_only',
+          }],
+          esco_skill_suggestions: [], occupation_suggestions: [], unresolved_terms: ['fix things'], negated_skills: [],
+          semantic_retrieval: 'used', requires_confirmation: true,
+        })),
+      )
+      renderWithProviders(<JobForm mode="create" />)
+      await user.type(screen.getByLabelText('Describe the work needed'), 'Fit pipes, repair leaks, tiles preferred, fix things')
+      await user.click(screen.getByRole('checkbox', { name: /I removed names/ }))
+      await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
+
+      const review = await screen.findByRole('list', { name: 'Similar skills, for review only' })
+      expect(within(review).queryByRole('button')).not.toBeInTheDocument()
+      const row = (name: RegExp) => within(screen.getByText(name).closest('li') as HTMLElement)
+      await user.click(row(/Pipe Fitting · required/).getByRole('button', { name: 'Add' }))
+      await user.click(row(/Leak Repair · requirement not specified/).getByRole('button', { name: 'Add as preferred' }))
+      await user.click(row(/Tile Installation · preferred/).getByRole('button', { name: 'Add' }))
+
+      await fillRequiredBasics(user)
+      await user.click(screen.getByRole('button', { name: 'Publish job' }))
+      await waitFor(() => expect(capturedBody).not.toBeNull())
+      expect(capturedBody).toMatchObject({
+        required_skills_input: ['Pipe Fitting'], preferred_skills_input: ['Leak Repair', 'Tile Installation'],
+      })
+    })
+
     it('places skill inputs before category and explains automatic taxonomy mapping', async () => {
       renderWithProviders(<JobForm mode="create" />)
 

@@ -1,0 +1,443 @@
+"""Hybrid deterministic + provider-independent occupational normalization."""
+
+import json
+import re
+from contextlib import nullcontext
+
+from django.conf import settings
+
+from .esco_services import search_esco_occupations, search_esco_skills
+from .contextual_validation import (
+    LEARNING_RE, clause_bounds, classify_occupation, classify_skill, esco_safety,
+    is_negated, predicate_scope, validate_experience, validate_qualification,
+)
+from .gemini_provider import GeminiProvider
+from .nlp_provider import NLPProviderError
+from .models import SkillTag
+from .nlp_schemas import MultilingualExtraction
+from . import semantic_candidates
+from .semantic_candidates import SkillCandidates
+from .services import normalize_skill_phrase, preprocess_skill_phrase
+
+EMAIL_RE = re.compile(r"\b[^\s@]+@[^\s@]+\.[^\s@]+\b")
+PHONE_RE = re.compile(r"(?<!\d)(?:\+?977[- ]?)?9\d{9}(?!\d)")
+URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
+ADDRESS_RE = re.compile(
+    r"\b(?:ward(?:\s+no\.?)?|street|road|tole|municipality|district)\s*[:#-]?\s*\d+",
+    re.IGNORECASE,
+)
+AMBIGUITY_RE = re.compile(
+    r"\b(?:not\s+sure|maybe|perhaps|ali\s*ali|aliali)\b|अलिअलि|सायद",
+    re.IGNORECASE,
+)
+
+
+# Bounds for one bundled disambiguation call. The selection schema accepts 20
+# answers; the character limit leaves room for instructions and output within
+# both providers' prompt and per-minute token limits.
+MAX_DISAMBIGUATION_REQUESTS = 20
+MAX_DISAMBIGUATION_CHARS = 9000
+
+
+class UnsafePersonalDataError(ValueError):
+    pass
+
+
+def validate_privacy_input(text):
+    if EMAIL_RE.search(text) or PHONE_RE.search(text) or URL_RE.search(text) or ADDRESS_RE.search(text):
+        raise UnsafePersonalDataError(
+            "Remove contact details, links, and exact address information before AI processing."
+        )
+
+
+def _empty_extraction():
+    return MultilingualExtraction(language="unknown")
+
+
+def _serialize_local(skill, method, phrase):
+    return {
+        "id": skill.pk,
+        "name": skill.name,
+        "category": skill.subcategory.category.name,
+        "subcategory": skill.subcategory.name,
+        "method": method,
+        "input_phrase": phrase,
+    }
+
+
+def _serialize_esco(concept, phrase, *, relation="equivalent"):
+    return {
+        "concept_uri": concept.concept_uri,
+        "preferred_label": concept.preferred_label,
+        "input_phrase": phrase,
+        "relation": relation,
+        **esco_safety(relation),
+    }
+
+
+def _claim_status(text, start, end):
+    """Conservatively classify the clause around a deterministic phrase match."""
+    clause_start, clause_end = clause_bounds(text, start, end)
+    clause = text[clause_start:clause_end]
+    scope_start, scope_end = predicate_scope(text, start, end)
+    if is_negated(text, scope_start, scope_end):
+        return "negated"
+    if LEARNING_RE.search(clause):
+        return "learning_interest"
+    if AMBIGUITY_RE.search(clause):
+        return "ambiguous"
+    return "positive"
+
+
+def _deterministic_phrases(text):
+    source_text = text
+    normalized = preprocess_skill_phrase(text)
+    matches = []
+    if not normalized:
+        return matches, []
+    suppressed = []
+    skills = SkillTag.objects.filter(is_active=True).select_related("subcategory__category").prefetch_related("aliases")
+    for skill in skills:
+        phrases = [skill.name, *(alias.phrase for alias in skill.aliases.all())]
+        for phrase in phrases:
+            candidate = preprocess_skill_phrase(phrase)
+            occurrence = re.search(rf"(?<!\w){re.escape(candidate)}(?!\w)", normalized)
+            if not occurrence:
+                continue
+            source_folded = source_text.casefold()
+            source_occurrence = re.search(re.escape(str(phrase).casefold()), source_folded)
+            if source_occurrence is None:
+                source_occurrence = re.search(re.escape(candidate.casefold()), source_folded)
+            if source_occurrence is not None:
+                status = _claim_status(source_folded, source_occurrence.start(), source_occurrence.end())
+            elif is_negated(source_text):
+                status = "negated"
+            elif AMBIGUITY_RE.search(source_text):
+                status = "ambiguous"
+            else:
+                status = "positive"
+            if status == "positive":
+                matches.append(_serialize_local(skill, "exact_text", phrase))
+                break
+            suppressed.append({"id": skill.pk, "name": skill.name, "phrase": phrase, "status": status})
+        if any(item["id"] == skill.pk for item in matches):
+            suppressed = [item for item in suppressed if item["id"] != skill.pk]
+    unique_suppressed = {item["id"]: item for item in suppressed}
+    return matches, list(unique_suppressed.values())
+
+
+def _exact_esco_candidates(candidates, phrase):
+    normalized = preprocess_skill_phrase(phrase)
+    exact = []
+    for candidate in candidates:
+        labels = [candidate.preferred_label]
+        if hasattr(candidate, "labels"):
+            labels.extend(candidate.labels.values_list("label", flat=True))
+        if any(preprocess_skill_phrase(label) == normalized for label in labels):
+            exact.append(candidate)
+    return exact
+
+
+def get_nlp_provider(name=None, **kwargs):
+    """Construct only the explicitly selected provider; never auto-fallback."""
+    selected = (name or settings.NLP_PROVIDER).strip().lower()
+    if selected == "gemini":
+        return GeminiProvider(**kwargs)
+    if selected == "groq":
+        from .groq_provider import GroqProvider
+        return GroqProvider(**kwargs)
+    raise ValueError(f"Unsupported NLP provider: {selected}")
+
+
+def analyze_occupational_text(text, *, context="worker", provider=None):
+    provider = provider or get_nlp_provider()
+    scope = provider.analysis_scope(2) if hasattr(provider, "analysis_scope") else nullcontext()
+    with scope:
+        return _analyze_occupational_text(text, context=context, provider=provider)
+
+
+def _suggested_requirement(item, assertion_type):
+    """Prefer the validated requirement over the provider's raw label, which
+    clients use to choose between required and preferred skills."""
+    return {
+        "required_job_skill": "required", "preferred_job_skill": "preferred",
+    }.get(assertion_type, item.requirement)
+
+
+def _skill_request(key, phrase, allowed, normalized_english=None):
+    request = {
+        "request_key": key, "kind": "skill", "phrase": phrase,
+        "candidates": [
+            {"identifier": identifier,
+             "label": candidate.name if isinstance(candidate, SkillTag) else candidate.preferred_label}
+            for identifier, candidate in allowed.items()
+        ],
+    }
+    if normalized_english:
+        request["normalized_english"] = normalized_english
+    return request
+
+
+def _hybrid_allowlist(found, lexical_esco, blocked_ids):
+    """Local candidates first, then ESCO, keyed by stable identifier."""
+    local = {f"local_skill:{skill.pk}": skill for skill in found.local if skill.pk not in blocked_ids}
+    esco = {concept.concept_uri: concept for concept in found.esco}
+    for concept in lexical_esco:
+        if len(esco) >= semantic_candidates.MAX_ESCO + 1:
+            break
+        esco.setdefault(concept.concept_uri, concept)
+    return {**local, **esco}
+
+
+def _fit_disambiguation(requests, details):
+    """Return semantic additions to their lexical form until the call fits.
+
+    Phrases that already have an exact ESCO match go first, then the last ones.
+    """
+    requests = list(requests)
+    for key, detail in sorted(reversed(details.items()), key=lambda entry: "esco_exact" not in entry[1]):
+        if (
+            len(requests) <= MAX_DISAMBIGUATION_REQUESTS
+            and len(json.dumps(requests, ensure_ascii=False)) <= MAX_DISAMBIGUATION_CHARS
+        ):
+            break
+        if "lexical" not in detail:
+            continue
+        position = next(i for i, request in enumerate(requests) if request["request_key"] == key)
+        if len(detail["lexical"]) > 1:
+            detail["allowed"] = detail["lexical"]
+            requests[position] = _skill_request(key, detail["item"].phrase, detail["lexical"])
+        else:
+            detail["allowed"] = {}
+            del requests[position]
+    return requests
+
+
+def _checked_relation(text, item, selected, relation, *, context):
+    """Downgrade a claimed equivalence that is more specific than the source text."""
+    if relation != "equivalent":
+        return relation
+    label = selected.name if isinstance(selected, SkillTag) else selected.preferred_label
+    checked = classify_skill(text, item.model_copy(update={"normalized_english": label[:200]}), context=context)
+    return relation if checked["assignment_eligible"] else "narrower"
+
+
+def _analyze_occupational_text(text, *, context="worker", provider=None):
+    text = (text or "").strip()
+    if not text:
+        raise ValueError("Text cannot be empty.")
+    validate_privacy_input(text)
+    deterministic, deterministic_suppressed = _deterministic_phrases(text)
+    provider_error = None
+    try:
+        extraction = provider.extract(text, context=context)
+    except NLPProviderError as exc:
+        extraction = _empty_extraction()
+        provider_error = exc.code
+
+    local_matches = {item["id"]: item for item in deterministic}
+    esco_skills = []
+    unresolved = [*extraction.unresolved_terms, *(item["phrase"] for item in deterministic_suppressed)]
+    negated = []
+    suppressed_by_id = {item["id"]: item for item in deterministic_suppressed}
+    ambiguity_requests = []
+    ambiguity_context = {}
+    contextual_skills = []
+    derived_qualifications = []
+
+    # Validation and exact local resolution come first; only skills that pass one
+    # and miss the other are eligible for semantic retrieval. An exact ESCO match
+    # is kept but does not replace a local skill, so those are still looked up,
+    # after the phrases that have no match at all.
+    validations = [classify_skill(text, item, context=context) for item in extraction.skills]
+    results = [normalize_skill_phrase(item.normalized_english, record_unmatched=False) for item in extraction.skills]
+    esco_lookups = {}
+    for skill_index, item in enumerate(extraction.skills):
+        if validations[skill_index]["assignment_eligible"] and results[skill_index].skill is None:
+            candidates = list(search_esco_skills(item.normalized_english, limit=5))
+            esco_lookups[skill_index] = candidates, _exact_esco_candidates(candidates, item.normalized_english)
+    pending = sorted(esco_lookups, key=lambda index: len(esco_lookups[index][1]) == 1)
+    semantic_status, found = semantic_candidates.retrieve_skill_candidates(
+        [(extraction.skills[index].phrase, extraction.skills[index].normalized_english) for index in pending]
+    )
+    semantic = dict(zip(pending, found))
+    blocked_ids = set(suppressed_by_id) | {
+        result.skill.pk for validation, result in zip(validations, results)
+        if result.skill is not None and not validation["assignment_eligible"]
+    }
+    local_review = []
+
+    for skill_index, item in enumerate(extraction.skills):
+        validation, result = validations[skill_index], results[skill_index]
+        contextual_skills.append({**item.model_dump(), **validation})
+        if not validation["assignment_eligible"]:
+            if result.skill is not None:
+                local_matches.pop(result.skill.pk, None)
+            if validation["assertion_type"] in {"negated_worker_ability", "excluded_job_requirement"}:
+                negated.append({**item.model_dump(), "negated": True, "safety_override": "contextual_clause_validation"})
+            elif "qualification" in validation["assertion_type"]:
+                derived_qualifications.append({
+                    "phrase": item.phrase, "normalized_expression": item.normalized_english,
+                    "source_evidence": validation["source_evidence"],
+                    "source_evidence_literal": validation["source_evidence_literal"],
+                    "assertion_type": validation["assertion_type"],
+                    "verification_status": "job_requirement_unverified" if context == "job" else "self_reported_unverified",
+                    "derived_from_skill_claim": True,
+                })
+            else:
+                unresolved.append(item.phrase)
+            continue
+        requirement = _suggested_requirement(item, validation["assertion_type"])
+        if result.skill is not None and result.skill.pk in suppressed_by_id:
+            safety = suppressed_by_id[result.skill.pk]
+            local_matches.pop(result.skill.pk, None)
+            if safety["status"] == "negated":
+                negated.append({**item.model_dump(), "negated": True, "safety_override": "deterministic_clause_negation"})
+            unresolved.append(item.phrase)
+            continue
+        if result.skill is not None:
+            local_matches[result.skill.pk] = _serialize_local(
+                result.skill, result.method, item.phrase
+            ) | {"requirement": requirement, "evidence": item.evidence}
+            continue
+
+        candidates, exact = esco_lookups[skill_index]
+        selected = exact[0] if len(exact) == 1 else None
+        relation = "equivalent"
+        key = f"skill-{skill_index}"
+        allowed = {candidate.concept_uri: candidate for candidate in candidates}
+        found = semantic.get(skill_index)
+        if selected is not None:
+            esco_skills.append(
+                _serialize_esco(selected, item.phrase, relation=relation)
+                | {"requirement": requirement, "evidence": item.evidence}
+            )
+            local_only = _hybrid_allowlist(SkillCandidates(local=found.local), [], blocked_ids) if found else {}
+            if local_only:
+                ambiguity_requests.append(_skill_request(key, item.phrase, local_only, item.normalized_english))
+                ambiguity_context[key] = {
+                    "kind": "skill", "item": item, "allowed": local_only, "requirement": requirement,
+                    "lexical": {}, "esco_exact": True,
+                }
+            continue
+        hybrid = _hybrid_allowlist(found, candidates, blocked_ids) if found else {}
+        if hybrid:
+            # Even a single candidate needs the provider's judgement.
+            ambiguity_requests.append(_skill_request(key, item.phrase, hybrid, item.normalized_english))
+            ambiguity_context[key] = {
+                "kind": "skill", "item": item, "allowed": hybrid, "requirement": requirement, "lexical": allowed,
+            }
+            continue
+        if len(candidates) > 1:
+            ambiguity_requests.append(_skill_request(key, item.phrase, allowed))
+            ambiguity_context[key] = {
+                "kind": "skill", "item": item, "allowed": allowed, "requirement": requirement,
+            }
+            continue
+        unresolved.append(item.phrase)
+
+    occupations = []
+    occupation_evidence = []
+    for occupation_index, item in enumerate(extraction.occupations):
+        validation = classify_occupation(text, item, context=context)
+        occupation_evidence.append({**item.model_dump(), **validation})
+        if not validation["suggestion_eligible"]:
+            if validation["assertion_type"] == "unsupported_occupation":
+                unresolved.append(item.phrase)
+            continue
+        candidates = list(search_esco_occupations(item.normalized_english, limit=5))
+        exact = _exact_esco_candidates(candidates, item.normalized_english)
+        selected = exact[0] if len(exact) == 1 else None
+        key = None
+        if selected is None and len(candidates) > 1:
+            key = f"occupation-{occupation_index}"
+            allowed = {candidate.concept_uri: candidate for candidate in candidates}
+            ambiguity_requests.append({
+                "request_key": key, "kind": "occupation", "phrase": item.phrase,
+                "candidates": [{"identifier": c.concept_uri, "label": c.preferred_label} for c in candidates],
+            })
+        occupations.append({
+            **item.model_dump(),
+            **validation,
+            "concept": _serialize_esco(selected, item.phrase) if selected else None,
+            "candidates": [_serialize_esco(c, item.phrase, relation="candidate") for c in candidates],
+        })
+        if key:
+            ambiguity_context[key] = {
+                "kind": "occupation", "item": item, "allowed": allowed,
+                "occupation_index": len(occupations) - 1,
+            }
+
+    if ambiguity_requests:
+        if semantic_status == semantic_candidates.USED:
+            ambiguity_requests = _fit_disambiguation(ambiguity_requests, ambiguity_context)
+        try:
+            batch = provider.disambiguate_batch(ambiguity_requests, context=context) if ambiguity_requests else None
+        except NLPProviderError:
+            batch = None
+        resolved_local = set()
+        seen = set()
+        for choice in batch.selections if batch else []:
+            detail = ambiguity_context.get(choice.request_key)
+            if detail is None or choice.request_key in seen:
+                continue
+            seen.add(choice.request_key)
+            selected = detail["allowed"].get(choice.selected_identifier)
+            if selected is None or choice.relation == "none":
+                continue
+            item = detail["item"]
+            relation = choice.relation
+            if "lexical" in detail:
+                relation = _checked_relation(text, item, selected, relation, context=context)
+            if isinstance(selected, SkillTag):
+                extra = {"requirement": detail["requirement"], "evidence": item.evidence}
+                suggestion = _serialize_local(selected, "semantic_disambiguation", item.phrase) | extra
+                if relation == "equivalent":
+                    # An exact match for the same skill wins; only fill its gaps.
+                    local_matches[selected.pk] = suggestion | local_matches.get(selected.pk, {})
+                    resolved_local.add(choice.request_key)
+                else:
+                    local_review.append(suggestion | {"relation": relation, **esco_safety(relation)})
+            elif detail["kind"] == "skill":
+                suggestion = _serialize_esco(selected, item.phrase, relation=relation) | {
+                    "requirement": detail["requirement"], "evidence": item.evidence,
+                }
+                esco_skills.append(suggestion)
+                if not suggestion["confirmation_eligible"]:
+                    unresolved.append(item.phrase)
+            else:
+                occupations[detail["occupation_index"]]["concept"] = _serialize_esco(
+                    selected, item.phrase, relation=choice.relation
+                )
+        for key, detail in ambiguity_context.items():
+            if detail["kind"] == "skill" and key not in resolved_local and not any(
+                suggestion["input_phrase"] == detail["item"].phrase for suggestion in esco_skills
+            ):
+                unresolved.append(detail["item"].phrase)
+
+    return {
+        "language": extraction.language,
+        "provider_used": provider_error is None,
+        "provider_error": provider_error,
+        "provider": getattr(provider, "provider_name", "unknown"),
+        "provider_model": getattr(provider, "model_id", None),
+        "extracted_skills": [item.model_dump() for item in extraction.skills],
+        "extracted_occupations": [item.model_dump() for item in extraction.occupations],
+        "local_skill_suggestions": list(local_matches.values()),
+        "local_skill_review_suggestions": local_review,
+        "esco_skill_suggestions": esco_skills,
+        "occupation_suggestions": occupations,
+        "experience": [item.model_dump() for item in extraction.experience],
+        "qualifications": [item.model_dump() for item in extraction.qualifications],
+        "contextual_skills": contextual_skills,
+        "occupation_evidence": occupation_evidence,
+        "validated_experience": [validate_experience(text, item, context=context) for item in extraction.experience],
+        "validated_qualifications": [
+            *(validate_qualification(text, item, context=context) for item in extraction.qualifications),
+            *derived_qualifications,
+        ],
+        "negated_skills": negated,
+        "unresolved_terms": list(dict.fromkeys(unresolved)),
+        "semantic_retrieval": semantic_status,
+        "requires_confirmation": True,
+    }

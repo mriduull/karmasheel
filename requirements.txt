@@ -5,6 +5,8 @@ django-cors-headers==4.9.0
 djangorestframework==3.18.3
 djangorestframework_simplejwt==5.5.1
 gunicorn==26.1.0
+google-genai==3.9.0
+groq==1.7.0
 psycopg==3.3.4
 psycopg-binary==3.3.4
 PyJWT==2.15.1
@@ -18,3 +20,7 @@ RapidFuzz==3.14.5
 
 WeasyPrint==70.0
 whitenoise==6.12.0
+
+# Exact vector search and index validation (taxonomy/embeddings/) and their
+# offline tests. The PyTorch model stack is optional: requirements-embeddings.txt.
+numpy==2.5.5

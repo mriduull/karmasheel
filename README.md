@@ -15,6 +15,11 @@ frontend, PostgreSQL, seeding, and troubleshooting) see
 condensed backend-only version below still works, but the full guide is
 kept up to date first.
 
+Team members setting up the ESCO and optional Gemini integrations should use
+**[`docs/TEAM_SETUP.md`](docs/TEAM_SETUP.md)**. It covers per-developer API
+keys, checksum-verified ESCO acquisition/import, and clean-checkout testing;
+Gemini remains disabled by default.
+
 For a Windows demo using the included local SQLite settings, see
 [`setup.md`](setup.md). Production operators should follow
 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md); defense-report figures should

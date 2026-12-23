@@ -37,6 +37,7 @@ import { LocationPicker } from './LocationPicker'
 import { JobFormSection } from './JobFormSection'
 import { JobSkillDecisionScreen } from './JobSkillDecisionScreen'
 import { JobSkillInferenceResults } from './JobSkillInferenceResults'
+import { NaturalLanguageSkillAssistant } from './NaturalLanguageSkillAssistant'
 
 const WAGE_TYPES: WageType[] = ['HOURLY', 'DAILY', 'MONTHLY', 'FIXED']
 const WORK_TYPES: WorkType[] = ['FULL_TIME', 'PART_TIME', 'CONTRACT', 'ONE_TIME']
@@ -465,6 +466,13 @@ export function JobForm({ mode, job }: JobFormProps) {
               Add required or preferred skills first. Recognized skills automatically select the matching category and subcategory.
             </p>
           </div>
+          <NaturalLanguageSkillAssistant
+            context="job"
+            onAcceptSkill={(name, requirement) => {
+              const setter = requirement === 'preferred' ? setPreferredSkills : setRequiredSkills
+              setter((current) => current.some((item) => item.toLocaleLowerCase() === name.toLocaleLowerCase()) ? current : [...current, name])
+            }}
+          />
           <SkillChipInput ref={requiredSkillsRef} label="Required skills" value={requiredSkills} onChange={setRequiredSkills} />
           <JobSkillInferenceResults
             matches={requiredSkillMatches}

@@ -49,6 +49,10 @@ export default defineConfig(({ command, mode }) => {
       setupFiles: ['./src/test/setup.ts'],
       css: true,
       testTimeout: 15000,
+      // jsdom + MSW files are memory/CPU heavy in this repository. Bounding
+      // workers prevents cold requests from starving behind dozens of parallel
+      // environments while preserving file-level isolation and assertions.
+      maxWorkers: 2,
     },
   }
 })

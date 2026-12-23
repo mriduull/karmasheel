@@ -1,7 +1,7 @@
 from django.db.models import Prefetch
 from rest_framework import generics
 from rest_framework.exceptions import ValidationError
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -10,9 +10,11 @@ from .serializers import (
     CategorySerializer,
     CategoryTreeSerializer,
     JobTaxonomyInferenceRequestSerializer,
+    OccupationalTextAnalysisRequestSerializer,
     SkillTagSerializer,
     SubcategorySerializer,
 )
+from .nlp_services import UnsafePersonalDataError, analyze_occupational_text
 from .services import (
     get_similar_skill_suggestions,
     normalize_skill_phrase,
@@ -247,3 +249,22 @@ class JobTaxonomyInferenceView(APIView):
                 "confidence": round((scores[best_subcategory_id] / total_score) * 100, 2),
             }
         )
+
+
+class OccupationalTextAnalysisView(APIView):
+    """Analyze bounded occupational text without persisting model suggestions."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = OccupationalTextAnalysisRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            values = serializer.validated_data.copy()
+            values.pop("privacy_confirmed")
+            result = analyze_occupational_text(**values)
+        except UnsafePersonalDataError as exc:
+            raise ValidationError({"text": str(exc)}) from exc
+        except ValueError as exc:
+            raise ValidationError({"text": str(exc)}) from exc
+        return Response(result)

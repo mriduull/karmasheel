@@ -317,6 +317,110 @@ if CV_PDF_ENGINE not in {"auto", "basic", "browser", "weasyprint"}:
 # UnmatchedSkillTerm for admin review instead of being auto-matched.
 SKILL_MATCH_THRESHOLD = float(os.getenv("SKILL_MATCH_THRESHOLD", "85"))
 
+# Gemini multilingual extraction. Disabled by default: enabling it sends the
+# bounded occupational text supplied to the NLP endpoint to Google's API.
+GEMINI_THINKING_LEVEL = os.getenv("GEMINI_THINKING_LEVEL", "low").strip().lower()
+if GEMINI_THINKING_LEVEL not in {"low", "medium", "high", "xhigh"}:
+    raise ImproperlyConfigured(
+        "GEMINI_THINKING_LEVEL must be one of: low, medium, high, xhigh."
+    )
+
+GEMINI_NLP = {
+    "ENABLED": env_bool("GEMINI_NLP_ENABLED", False),
+    "API_KEY": os.getenv("GEMINI_API_KEY", "").strip(),
+    "MODEL": os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip(),
+    "THINKING_LEVEL": GEMINI_THINKING_LEVEL,
+    "REQUEST_TIMEOUT_SECONDS": float(os.getenv("GEMINI_REQUEST_TIMEOUT_SECONDS", "30")),
+    "MAX_RETRIES": int(os.getenv("GEMINI_MAX_RETRIES", "0")),
+    "MAX_INPUT_CHARS": int(os.getenv("GEMINI_MAX_INPUT_CHARS", "5000")),
+    "MAX_OUTPUT_CHARS": int(os.getenv("GEMINI_MAX_OUTPUT_CHARS", "20000")),
+    "REQUESTS_PER_MINUTE": int(os.getenv("GEMINI_REQUESTS_PER_MINUTE", "4")),
+    "REQUESTS_PER_DAY": int(os.getenv("GEMINI_REQUESTS_PER_DAY", "15")),
+    "MINIMUM_ATTEMPT_INTERVAL_SECONDS": float(os.getenv("GEMINI_MINIMUM_ATTEMPT_INTERVAL_SECONDS", "15.1")),
+    "QUOTA_LEDGER_PATH": os.getenv("GEMINI_QUOTA_LEDGER_PATH", "").strip(),
+    "CIRCUIT_BREAKER_PATH": os.getenv("GEMINI_CIRCUIT_BREAKER_PATH", "").strip(),
+    "CIRCUIT_BREAKER_FAILURE_THRESHOLD": int(os.getenv("GEMINI_CIRCUIT_BREAKER_FAILURE_THRESHOLD", "2")),
+    "CIRCUIT_BREAKER_COOLDOWN_SECONDS": float(os.getenv("GEMINI_CIRCUIT_BREAKER_COOLDOWN_SECONDS", "180")),
+}
+
+# Groq is diagnostic-only. It is not wired into application extraction or
+# recommendation paths and therefore has no persistent enable switch.
+GROQ_DIAGNOSTIC = {
+    "API_KEY": os.getenv("GROQ_API_KEY", "").strip(),
+    "MODEL": os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip(),
+    "TIMEOUT_SECONDS": float(os.getenv("GROQ_DIAGNOSTIC_TIMEOUT_SECONDS", "30")),
+    "REASONING_EFFORT": os.getenv("GROQ_REASONING_EFFORT", "low").strip().lower(),
+    "DAILY_REQUEST_LIMIT": int(os.getenv("GROQ_DIAGNOSTIC_DAILY_REQUEST_LIMIT", "3")),
+    "REQUESTS_PER_MINUTE": int(os.getenv("GROQ_DIAGNOSTIC_REQUESTS_PER_MINUTE", "3")),
+    "MINIMUM_ATTEMPT_INTERVAL_SECONDS": float(
+        os.getenv("GROQ_DIAGNOSTIC_MINIMUM_ATTEMPT_INTERVAL_SECONDS", "20.1")
+    ),
+}
+if GROQ_DIAGNOSTIC["REASONING_EFFORT"] not in {"low", "medium", "high"}:
+    raise ImproperlyConfigured(
+        "GROQ_REASONING_EFFORT must be one of: low, medium, high."
+    )
+if GROQ_DIAGNOSTIC["MODEL"] != "openai/gpt-oss-120b":
+    raise ImproperlyConfigured(
+        "GROQ_MODEL must be openai/gpt-oss-120b during the controlled diagnostic."
+    )
+
+# Provider selection is explicit and never falls through to another provider.
+# NLP remains disabled unless NLP_ENABLED (or the legacy Gemini flag) is true.
+NLP_PROVIDER = os.getenv("NLP_PROVIDER", "gemini").strip().lower()
+if NLP_PROVIDER not in {"gemini", "groq"}:
+    raise ImproperlyConfigured("NLP_PROVIDER must be one of: gemini, groq.")
+NLP_ENABLED = env_bool("NLP_ENABLED", GEMINI_NLP["ENABLED"])
+GROQ_NLP = {
+    "ENABLED": NLP_ENABLED and NLP_PROVIDER == "groq",
+    "API_KEY": os.getenv("GROQ_API_KEY", "").strip(),
+    "MODEL": os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip(),
+    "REASONING_EFFORT": os.getenv("GROQ_REASONING_EFFORT", "low").strip().lower(),
+    "TEMPERATURE": float(os.getenv("GROQ_TEMPERATURE", "0.6")),
+    "REQUEST_TIMEOUT_SECONDS": float(os.getenv("GROQ_REQUEST_TIMEOUT_SECONDS", "30")),
+    "MAX_RETRIES": int(os.getenv("GROQ_MAX_RETRIES", "0")),
+    "MAX_INPUT_CHARS": int(os.getenv("GROQ_MAX_INPUT_CHARS", "5000")),
+    "EXTRACTION_MAX_COMPLETION_TOKENS": int(os.getenv("GROQ_EXTRACTION_MAX_COMPLETION_TOKENS", "2048")),
+    "DISAMBIGUATION_MAX_COMPLETION_TOKENS": int(os.getenv("GROQ_DISAMBIGUATION_MAX_COMPLETION_TOKENS", "1024")),
+    "REQUESTS_PER_MINUTE": int(os.getenv("GROQ_REQUESTS_PER_MINUTE", "6")),
+    "REQUESTS_PER_DAY": int(os.getenv("GROQ_REQUESTS_PER_DAY", "80")),
+    "TOKENS_PER_MINUTE": int(os.getenv("GROQ_TOKENS_PER_MINUTE", "6000")),
+    "TOKENS_PER_DAY": int(os.getenv("GROQ_TOKENS_PER_DAY", "150000")),
+    "MAX_CONCURRENT_REQUESTS": int(os.getenv("GROQ_MAX_CONCURRENT_REQUESTS", "2")),
+    "MAX_EVALUATION_QUOTA_WAIT_SECONDS": float(os.getenv("GROQ_MAX_EVALUATION_QUOTA_WAIT_SECONDS", "60")),
+    "QUOTA_LEDGER_PATH": os.getenv("GROQ_QUOTA_LEDGER_PATH", "").strip(),
+    "DIAGNOSTIC_STATE_PATH": os.getenv(
+        "GROQ_DIAGNOSTIC_STATE_PATH", str(Path.home() / "karmasheel-evaluation" / "groq-diagnostic-state.json")
+    ).strip(),
+    "CIRCUIT_BREAKER_PATH": os.getenv("GROQ_CIRCUIT_BREAKER_PATH", "").strip(),
+    "CIRCUIT_BREAKER_FAILURE_THRESHOLD": int(os.getenv("GROQ_CIRCUIT_BREAKER_FAILURE_THRESHOLD", "2")),
+    "CIRCUIT_BREAKER_COOLDOWN_SECONDS": float(os.getenv("GROQ_CIRCUIT_BREAKER_COOLDOWN_SECONDS", "180")),
+}
+if GROQ_NLP["MAX_RETRIES"] != 0:
+    raise ImproperlyConfigured("GROQ_MAX_RETRIES must remain 0 during provisional integration.")
+
+# Phase 2K.5D: local multilingual-E5 semantic embedding infrastructure.
+# Disabled by default and never initialized during startup. When enabled it
+# only proposes candidates for NLP disambiguation (taxonomy/semantic_candidates.py);
+# recommendation ranking does not use it. See docs/E5_SEMANTIC_RETRIEVAL.md.
+EMBEDDINGS = {
+    "ENABLED": env_bool("EMBEDDINGS_ENABLED", False),
+    "MODEL_ID": os.getenv("EMBEDDINGS_MODEL_ID", "intfloat/multilingual-e5-small").strip(),
+    # Pinned revision (commit hash) on the official model repository, recorded
+    # 2026-12-19. Override via EMBEDDINGS_MODEL_REVISION for a verified update.
+    "MODEL_REVISION": os.getenv(
+        "EMBEDDINGS_MODEL_REVISION", "614241f622f53c4eeff9890bdc4f31cfecc418b3"
+    ).strip(),
+    "EMBEDDING_DIM": int(os.getenv("EMBEDDINGS_DIM", "384")),
+    "MAX_SEQ_LENGTH": int(os.getenv("EMBEDDINGS_MAX_SEQ_LENGTH", "512")),
+    "BATCH_SIZE": int(os.getenv("EMBEDDINGS_BATCH_SIZE", "32")),
+    # Conservative default for an i5-8265U (4 cores / 8 threads) development
+    # laptop - see docs/E5_SEMANTIC_RETRIEVAL.md for the measurement basis.
+    "CPU_THREADS": int(os.getenv("EMBEDDINGS_CPU_THREADS", "4")),
+    "MODEL_CACHE_DIR": os.getenv("EMBEDDINGS_MODEL_CACHE_DIR", "").strip(),
+    "INDEX_DIR": os.getenv("EMBEDDINGS_INDEX_DIR", str(BASE_DIR / "var" / "embeddings_index")).strip(),
+}
+
 # Explainable hybrid recommendation engine (Week 4)
 # All component weights live here rather than as magic numbers in
 # recommendations/services.py or views. FINAL_WEIGHT_* must sum to 1.0 -

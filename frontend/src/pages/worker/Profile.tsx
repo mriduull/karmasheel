@@ -36,6 +36,7 @@ import { SkillMatchReview } from '@/components/shared/SkillMatchReview'
 import { JobSkillInferenceResults } from '@/components/shared/JobSkillInferenceResults'
 import { LocationPicker } from '@/components/shared/LocationPicker'
 import { ProfilePhotoUpload } from '@/components/shared/ProfilePhotoUpload'
+import { NaturalLanguageSkillAssistant } from '@/components/shared/NaturalLanguageSkillAssistant'
 
 /**
  * Four independently-PATCHable sections, matching the design spec's
@@ -538,6 +539,14 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
       isSaved={isSaved}
       error={formError}
     >
+      <NaturalLanguageSkillAssistant
+        context="worker"
+        onAcceptSkill={(name) => markSkillsEdited(
+          skillInput.some((item) => skillNameKey(item) === skillNameKey(name))
+            ? skillInput
+            : [...skillInput, name],
+        )}
+      />
       <SkillChipInput
         ref={skillInputRef}
         label="Your skills"
