@@ -45,6 +45,20 @@ the portable ReportLab renderer. It cannot show Nepali: the download of a CV
 that contains any returns 503 with an explanation, never a PDF with black boxes.
 `CV_PDF_ENGINE=browser` is for development and is refused when `DEBUG` is off.
 
+### Nepali font in browser-made PDFs
+
+The CV template lists the bundled font first and limits it to Devanagari with
+`unicode-range`, so English keeps DejaVu Sans. Keep that order. When the bundled
+font came after DejaVu Sans and Arial, Chrome drew some Nepali text, always
+including the bold name in our checks, as empty boxes. Chrome 149 and 159 both did
+this, but only on computers without a Nepali font of their own. WeasyPrint, which
+production uses, was not affected. Why Chrome skips the font is not known.
+
+`BrowserFontTests` lets the browser use only DejaVu Sans, whatever is installed, and
+checks the glyphs drawn on the page. Extracted text is not evidence: Chrome also
+records it for empty boxes. The tests control fonts with Fontconfig, so they run on
+Linux only. The browser renderer on Windows and macOS has not been checked.
+
 ### Photo limits
 
 | Upload | Largest size |

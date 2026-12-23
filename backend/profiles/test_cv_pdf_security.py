@@ -107,6 +107,50 @@ def pdf_fonts(pdf):
     return fonts
 
 
+def drawn_glyphs(pdf):
+    """Glyphs that Chrome's drawing commands use: {font name: (glyph IDs, font)}.
+
+    This is what appears on the page, unlike extracted text, which Chrome also
+    records for characters that it draws as empty boxes (glyph 0).
+    """
+
+    def entry(number):
+        return re.search(
+            rb"(?m)^" + number + rb" 0 obj\r?\n(.*?)(?=stream\r?\n|endobj)", pdf, re.DOTALL
+        )
+
+    def reference(key, dictionary):
+        return re.search(rb"/" + key + rb" \[?(\d+) 0 R", dictionary)[1]
+
+    drawn = {}
+    pages = re.findall(rb"<</Type /Page\n.*?(?=endobj)", pdf, re.DOTALL)
+    for page in pages:
+        names = dict(re.findall(rb"/(F\d+) (\d+) 0 R", page))
+        content = pdf_streams(pdf[entry(reference(b"Contents", page)).start() :])[0]
+        # Text recorded for copying is not drawn.
+        content = re.sub(rb"/ActualText\s*<[^>]*>", b"", content)
+        font = None
+        for selected, codes in re.findall(
+            rb"/(F\d+) [\d.]+ Tf|((?:<[0-9A-Fa-f]+>|\[[^\]]*\])\s*T[jJ])", content
+        ):
+            if selected:
+                font = entry(names[selected])[1]
+                continue
+            name = re.search(rb"/BaseFont /\w+\+([\w-]+)", font)[1].decode()
+            if name not in drawn:
+                descendant = entry(reference(b"DescendantFonts", font))[1]
+                descriptor = entry(reference(b"FontDescriptor", descendant))[1]
+                file = entry(reference(b"FontFile2", descriptor))
+                data = pdf_streams(pdf[file.start() :])[0]
+                drawn[name] = (set(), TTFont(BytesIO(data)))
+            for code in re.findall(rb"<([0-9A-Fa-f]+)>", codes):
+                text = code.decode()
+                drawn[name][0].update(
+                    int(text[index : index + 4], 16) for index in range(0, len(text), 4)
+                )
+    return drawn
+
+
 class CVTestsBase(TestCase):
     def setUp(self):
         media = tempfile.TemporaryDirectory()
@@ -166,6 +210,21 @@ class CVTestsBase(TestCase):
         self.assertIn(b"startxref", pdf)
         # WeasyPrint keeps page objects inside compressed streams.
         self.assertRegex(b"\n".join([pdf, *pdf_streams(pdf)]), rb"/Type\s*/Page\b")
+
+    def name_width(self, pdf):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "cv.pdf"
+            source.write_bytes(pdf)
+            subprocess.run(
+                ["pdftoppm", "-r", "100", "-png", "-singlefile", source, source],
+                check=True,
+            )
+            page = Image.open(f"{source}.png").convert("L")
+        # The heading band at the top of the page, right of the margin.
+        band = page.crop((0, 70, page.width, 160)).point(lambda value: value < 100)
+        left, _, right, _ = band.getbbox()
+        self.assertGreater(right - left, 20)
+        return right - left
 
 
 class PortableRendererTests(CVTestsBase):
@@ -359,21 +418,6 @@ class WeasyPrintRendererTests(CVTestsBase):
         self.user.last_name = self.user.last_name.replace("्", "्\u200c")
         self.user.save()
         self.assertGreater(self.name_width(self.render()), joined * 1.1)
-
-    def name_width(self, pdf):
-        with tempfile.TemporaryDirectory() as folder:
-            source = Path(folder) / "cv.pdf"
-            source.write_bytes(pdf)
-            subprocess.run(
-                ["pdftoppm", "-r", "100", "-png", "-singlefile", source, source],
-                check=True,
-            )
-            page = Image.open(f"{source}.png").convert("L")
-        # The heading band at the top of the page, right of the margin.
-        band = page.crop((0, 70, page.width, 160)).point(lambda value: value < 100)
-        left, _, right, _ = band.getbbox()
-        self.assertGreater(right - left, 20)
-        return right - left
 
     def extract(self, pdf):
         return subprocess.run(
@@ -584,25 +628,163 @@ class BrowserIsolationTests(IsolationBase):
                     ).stdout
                     self.assertNotIn(b"LOCAL-FILE-SECRET", text)
 
-    @needs_poppler
-    @override_settings(CV_PDF_ENGINE="browser", CV_PDF_ALLOW_BROWSER=True)
-    def test_browser_still_renders_a_nepali_cv(self):
-        self.store_valid_photo()
-        self.user.first_name, self.user.last_name = NEPALI_NAME.split()
-        with patch.object(
-            services, "_render_pdf_with_weasyprint", side_effect=AssertionError
-        ):
-            pdf = services.render_worker_cv_pdf(self.profile)
-        text = subprocess.run(
-            ["pdftotext", "-", "-"], input=pdf, capture_output=True, check=True
-        ).stdout.decode()
-        self.assertIn("Panel Wiring", text)
-        self.assertRegex(pdf, rb"/Subtype\s*/Image")
-        embedded = set(re.findall(rb"/FontName\s*/\w+\+([\w-]+)", pdf))
-        self.assertIn(b"NotoSansDevanagari-Bold", embedded)
-
     def test_an_error_page_is_not_returned_as_a_cv(self):
         with patch.object(
             pdf_browser._PageHandler, "do_GET", lambda handler: handler.send_error(500)
         ):
             self.assertIsNone(print_to_pdf(self.browser, "<p>hi</p>", timeout=60))
+
+
+DEJAVU_FOLDER = next(
+    (
+        folder
+        for folder in map(
+            Path,
+            (
+                "/usr/share/fonts/truetype/dejavu",  # Debian and Ubuntu
+                "/usr/share/fonts/dejavu-sans-fonts",  # Fedora
+                "/usr/share/fonts/TTF",  # Arch
+            ),
+        )
+        if (folder / "DejaVuSans.ttf").is_file()
+    ),
+    None,
+)
+
+
+@unittest.skipUnless(sys.platform == "linux", "Fonts are controlled with Fontconfig")
+@unittest.skipIf(
+    DEJAVU_FOLDER is None and not TOOLS_REQUIRED, "The DejaVu fonts are not installed"
+)
+@override_settings(CV_PDF_ENGINE="browser", CV_PDF_ALLOW_BROWSER=True)
+class BrowserFontTests(CVTestsBase):
+    """Nepali in a browser that can use no installed font except DejaVu Sans.
+
+    A Nepali font on the computer would hide a bundled font that is not used.
+    """
+
+    def setUp(self):
+        super().setUp()
+        with patch.object(services, "_browser_executable", services._NOT_CHECKED):
+            self.browser = services._find_chromium_browser()
+        if self.browser is None:
+            self.skipTest("No Chromium browser is installed")
+        self.assertIsNotNone(DEJAVU_FOLDER, "The DejaVu fonts are not installed")
+
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        fonts = Path(folder.name) / "fonts"
+        fonts.mkdir()
+        for name in ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf"):
+            shutil.copy(DEJAVU_FOLDER / name, fonts)
+        config = Path(folder.name) / "fonts.conf"
+        config.write_text(
+            '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd">'
+            f"<fontconfig><dir>{fonts}</dir>"
+            f"<cachedir>{folder.name}/cache</cachedir></fontconfig>"
+        )
+        for replacement in (
+            patch.dict(os.environ, {"FONTCONFIG_FILE": str(config)}),
+            patch.object(services, "_browser_executable", self.browser),
+            # A silent fallback would let these tests pass without the browser.
+            patch.object(
+                services, "_render_pdf_with_weasyprint", side_effect=AssertionError
+            ),
+        ):
+            replacement.start()
+            self.addCleanup(replacement.stop)
+
+    def render(self, name=None, address=None):
+        if name:
+            self.user.first_name, self.user.last_name = name.split()
+        if address:
+            self.profile.address = address
+        pdf = services.render_worker_cv_pdf(self.profile)
+        self.assert_valid_pdf(pdf)
+        self.assertIn(b"Skia/PDF", pdf)
+        return pdf
+
+    def assert_draws(self, drawn, name, text):
+        """The font's own glyph for each character is on the page."""
+
+        folder = services.FONT_DIR if "Devanagari" in name else DEJAVU_FOLDER
+        font = TTFont(folder / f"{name}.ttf")
+        glyphs = {font.getGlyphID(font.getBestCmap()[ord(letter)]) for letter in text}
+        self.assertLessEqual(glyphs, drawn[name][0], name)
+
+    def assert_no_empty_boxes(self, drawn):
+        for name, (glyphs, _) in drawn.items():
+            self.assertNotIn(0, glyphs, name)
+
+    @needs_poppler
+    def test_browser_still_renders_a_nepali_cv(self):
+        self.store_valid_photo()
+        # Joined letters, signs on every side of a letter, digits and English.
+        pdf = self.render(NEPALI_NAME, "वडा नं. ५, क्षेत्रपाटी, काठमाडौं २०८३, Ward 17")
+        drawn = drawn_glyphs(pdf)
+        self.assert_no_empty_boxes(drawn)
+        self.assertEqual(
+            set(drawn),
+            {
+                "NotoSansDevanagari-Bold",
+                "NotoSansDevanagari-Regular",
+                "DejaVuSans-Bold",
+                "DejaVuSans",
+            },
+        )
+        # The name is a bold heading and the address is regular text.
+        self.assert_draws(drawn, "NotoSansDevanagari-Bold", "रमश")
+        self.assert_draws(drawn, "NotoSansDevanagari-Regular", "वडनपटकठम५२०८३")
+        self.assert_draws(drawn, "DejaVuSans", "Ward17PanelWiring9811111111")
+        self.assert_draws(drawn, "DejaVuSans-Bold", "SKILLS")
+
+        for weight in ("Bold", "Regular"):
+            name = f"NotoSansDevanagari-{weight}"
+            glyphs, embedded = drawn[name]
+            bundled = TTFont(services.FONT_DIR / f"{name}.ttf")
+            characters = {
+                bundled.getGlyphID(glyph): character
+                for character, glyph in bundled.getBestCmap().items()
+            }
+            # Joined letters have glyphs that no single character maps to.
+            self.assertTrue(glyphs - set(characters), f"{name} was not shaped")
+            self.assertFalse(
+                [glyph for glyph in glyphs if characters.get(glyph, 0x900) < 0x900],
+                f"{name} was used for English",
+            )
+            for glyph in glyphs:
+                self.assertEqual(
+                    self.outline(embedded, glyph), self.outline(bundled, glyph)
+                )
+
+        text = subprocess.run(
+            ["pdftotext", "-", "-"], input=pdf, capture_output=True, check=True
+        ).stdout.decode()
+        self.assertIn("Panel Wiring", text)
+        self.assertRegex(pdf, rb"/Subtype\s*/Image")
+
+    def outline(self, font, glyph):
+        coordinates, ends, _ = font["glyf"][font.getGlyphName(glyph)].getCoordinates(
+            font["glyf"]
+        )
+        return list(coordinates), list(ends)
+
+    @needs_poppler
+    def test_nepali_name_is_drawn_joined(self):
+        joined = self.name_width(self.render(NEPALI_NAME))
+        # A zero-width non-joiner after each virama keeps the letters separate.
+        apart = self.name_width(self.render(NEPALI_NAME.replace("्", "्\u200c")))
+        self.assertGreater(apart, joined * 1.1)
+
+    def test_english_cv_keeps_its_font(self):
+        drawn = drawn_glyphs(self.render())
+        self.assert_no_empty_boxes(drawn)
+        self.assertEqual(set(drawn), {"DejaVuSans", "DejaVuSans-Bold"})
+        self.assert_draws(drawn, "DejaVuSans-Bold", "RameshShrestha")
+
+    def test_a_missing_character_is_detected(self):
+        """Shows that the checks above can fail, and that no other font is used."""
+
+        drawn = drawn_glyphs(self.render(address="漢字"))
+        self.assertEqual(set(drawn), {"DejaVuSans", "DejaVuSans-Bold"})
+        self.assertIn(0, drawn["DejaVuSans"][0])
