@@ -1,9 +1,11 @@
 import type { ReactElement, ReactNode } from 'react'
-import { render } from '@testing-library/react'
+import { getConfig, render } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
-import { vi } from 'vitest'
+import { onTestFinished, vi } from 'vitest'
 import { useAuthStore } from '@/state/authStore'
+import { API_ROOT } from '@/test/msw/handlers'
+import { server } from '@/test/msw/server'
 import type { CurrentUser } from '@/types/user'
 
 export function createTestQueryClient(): QueryClient {
@@ -39,6 +41,36 @@ export function renderWithProviders(
   }
 
   return render(ui, { wrapper: Wrapper })
+}
+
+/**
+ * Watches for the mocked API's next answer to `path` (query string included).
+ * Call it inside a test, before the action that causes the request, then await
+ * the function it returns. That wait ends with the response, not a time limit,
+ * so a slow machine cannot fail it. If no response comes, the test's own timeout
+ * applies.
+ *
+ * When the test ends, however it ends, the listener is removed and a wait that
+ * is still open is rejected. Otherwise it would leave React's act() mode off for
+ * the next test, and a later response could resume the finished one.
+ */
+export function watchForResponse(path: string): () => Promise<void> {
+  const answered = new Promise<void>((resolve, reject) => {
+    const listener = ({ request }: { request: Request }) => {
+      if (request.url === `${API_ROOT}${path}`) resolve()
+    }
+    server.events.on('response:mocked', listener)
+    onTestFinished(() => {
+      server.events.removeListener('response:mocked', listener)
+      reject(new Error(`The test ended before ${path} was answered.`))
+    })
+  })
+  // A test may fail before it starts to wait.
+  answered.catch(() => {})
+
+  // Testing Library's own wrapper for waits: React may update the page meanwhile
+  // without act() warnings.
+  return () => getConfig().asyncWrapper(() => answered)
 }
 
 /**

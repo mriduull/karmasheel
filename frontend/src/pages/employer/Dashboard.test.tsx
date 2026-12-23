@@ -5,7 +5,7 @@ import { screen, waitFor } from '@testing-library/react'
 import { axe } from 'jest-axe'
 import { server } from '@/test/msw/server'
 import { API_ROOT } from '@/test/msw/handlers'
-import { renderWithProviders, resetAuthStore, setAuthenticatedUser } from '@/test/utils'
+import { renderWithProviders, resetAuthStore, setAuthenticatedUser, watchForResponse } from '@/test/utils'
 import { buildEmployerJobFixture, buildEmployerProfileFixture } from '@/test/fixtures'
 import { EmployerDashboard } from './Dashboard'
 
@@ -32,7 +32,9 @@ describe('EmployerDashboard', () => {
       http.get(`${API_ROOT}/jobs/`, () => HttpResponse.json([])),
     )
 
+    const profileResponse = watchForResponse('/profiles/employer/me/')
     renderWithProviders(<EmployerDashboard />)
+    await profileResponse()
 
     expect(
       await screen.findByRole('heading', { name: /welcome, demo_employer_verified · himal builders/i }),

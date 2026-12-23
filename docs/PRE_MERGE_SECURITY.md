@@ -181,13 +181,54 @@ Not a defect: `jti` in an access token is not used in any query, so only its pre
 Evidence: the tests in `UserIdClaimTests` failed before the fix (72 cases) and pass after it, on SQLite
 and PostgreSQL.
 
+## Fixed: two timing-sensitive frontend tests
+
+Fixed on 2026-12-23, in test code only. No application defect was found. The tests are "auto-selects
+category and subcategory from employer-entered skills" (`JobForm.test.tsx`) and "renders the username
+and organization name" (employer `Dashboard.test.tsx`).
+
+**Cause.** Each test put a whole chain of work inside one Testing Library wait, which has a fixed limit
+of 1,000 ms of real time:
+
+- Dashboard: the first `getComputedStyle` call in a test file makes jsdom parse its built-in style
+  sheet, which took 580 to 710 ms. Role queries need it, so the first `findByRole` paid for it while the
+  mocked response waited.
+- JobForm: the form's 350 ms delay, the category request, a render, the subcategory request and another
+  render. This took 820 to 930 ms on an idle machine.
+
+**Change.**
+
+- `src/test/setup.ts` makes that first `getComputedStyle` call before the tests of each file.
+- `watchForResponse()` in `src/test/utils.tsx` waits for a mocked response itself, not for a time limit.
+  Only the render after it is still under the 1,000 ms limit. If no response comes, the test fails at
+  the existing 15 s test timeout.
+- When a test ends, passed or failed, the helper removes its listener and rejects a wait that is still
+  open. `src/test/utils.test.tsx` checks this after a pass, a timeout and an early failure, including a
+  late response in the next test. An earlier draft without this cleanup fails two of those checks.
+- All assertions are kept, and JobForm has one more. No sleeps, retries, skips or longer timeouts.
+
+**Evidence.** Failed runs, with the two tests always run at the same time, on 8 cores:
+
+| Load | Original Dashboard | Original JobForm | Fixed Dashboard | Fixed JobForm |
+|---|---|---|---|---|
+| None added | 0 of 15 | 0 of 15 | 0 of 15 | 0 of 15 |
+| 4 busy processes | 0 of 15 | 0 of 15 | 0 of 15 | 0 of 15 |
+| 8 busy processes | 6 of 10 | 6 of 10 | 0 of 10 | 0 of 10 |
+
+Only the last row shows a difference. All 12 failures were the original symptom. An interrupted
+comparison the day before is not counted, because the helper changed afterwards; in it, the original
+tests also failed 4 of 30 runs without added load.
+
+Five deliberate faults in a copy of the application each failed on the matching assertion: organization
+name missing, username missing, category not set, subcategory not set, and message missing. The full
+suite passed twice with the CI configuration (358 tests, 2 of them meant to fail), and lint and
+TypeScript are clean.
+
+A machine slow enough to need over 1,000 ms for one render could still fail these tests.
+
 ## Still open
 
 1. Pillow CVE-2026-137940, accepted temporarily; see above.
 2. CI now installs Pango and fails if the WeasyPrint tests cannot run. Confirm on the first CI
    run, together with the dependency audits.
-3. Two frontend tests can fail on a busy machine: "auto-selects category and subcategory" in
-   `JobForm.test.tsx` and "renders the username and organization name" in the employer
-   `Dashboard.test.tsx`. On an idle machine they already use 690 to 860 ms of a 1,000 ms limit, with
-   the old and new packages alike. Neither test was changed.
-4. The deployment blockers listed in `docs/DEPLOYMENT.md`.
+3. The deployment blockers listed in `docs/DEPLOYMENT.md`.

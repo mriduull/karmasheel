@@ -7,7 +7,7 @@ import { Route, Routes } from 'react-router-dom'
 import { axe } from 'jest-axe'
 import { server } from '@/test/msw/server'
 import { API_ROOT } from '@/test/msw/handlers'
-import { renderWithProviders, resetAuthStore, setAuthenticatedUser } from '@/test/utils'
+import { renderWithProviders, resetAuthStore, setAuthenticatedUser, watchForResponse } from '@/test/utils'
 import { CATEGORY_FIXTURES, SUBCATEGORY_FIXTURES, buildEmployerJobFixture } from '@/test/fixtures'
 import { JobForm } from './JobForm'
 
@@ -172,7 +172,16 @@ describe('JobForm', () => {
 
       const requiredSkillInput = screen.getByLabelText('Required skills')
       await user.type(requiredSkillInput, 'Ghar wiring')
+
+      // The form waits 350 ms after the last change, asks for the matching
+      // category, then loads that category's subcategories.
+      const inferenceResponse = watchForResponse('/taxonomy/infer-job-category/')
+      const subcategoriesResponse = watchForResponse('/taxonomy/subcategories/?category=1')
       await user.click(within(requiredSkillInput.closest('div') as HTMLElement).getByRole('button', { name: 'Add' }))
+      await inferenceResponse()
+      // Without this, a category that is never set would only show as a timeout.
+      await waitFor(() => expect(screen.getByLabelText('Category')).toHaveValue('1'))
+      await subcategoriesResponse()
 
       await waitFor(() => {
         expect(screen.getByLabelText('Category')).toHaveValue('1')
