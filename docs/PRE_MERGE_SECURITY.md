@@ -294,6 +294,44 @@ TypeScript are clean.
 
 A machine slow enough to need over 1,000 ms for one render could still fail these tests.
 
+## Fixed: unused photo files after a rollback
+
+Fixed on 2026-12-23. A new photo is written to disk while its profile is being saved. When a
+surrounding transaction rolled back, the database kept the old photo but the new file stayed. Old
+photos were not lost this way. Django runs code after a commit but not after a rollback, so the model
+cannot do this cleanup alone.
+
+| Where photos are written | Before | Now |
+|---|---|---|
+| Worker profile API | Correct: the save was its own transaction | Also refuses to run inside another transaction |
+| Django admin | Cleaned up after an exception, not after a rollback without one | Both |
+| `normalize_profile_photos --apply` | No cleanup if its transaction failed | Cleaned up |
+
+No other application code saves a photo. The demo data commands create profiles without one.
+
+- All three use `discard_rolled_back_photos()` in `profiles/photo_storage.py`, which replaces
+  `discard_new_photos_on_error()`. When its block ends, for whatever reason, it deletes each photo
+  written inside it that no profile refers to. This includes rolled-back savepoints.
+- It must be outside every transaction, because a caller could still roll back later. Django's
+  `durable` check enforces this with a `RuntimeError`, before anything is written. Setting
+  `ATOMIC_REQUESTS` would therefore make worker profile writes fail clearly.
+- A second defect was found and fixed. If a commit succeeded but reported an error, such as after a
+  lost connection, the new photo was deleted although the profile used it. The database is now asked
+  first. If it cannot answer, the file is kept.
+
+Evidence: the final tests, run on the old code, failed 9 of 36 on SQLite and 10 of 36 on PostgreSQL. All
+pass now. The `profiles` tests, which include photos and CVs, pass on SQLite (205, 2 of them skipped
+because they need row locks) and on isolated PostgreSQL (205, none skipped). The two concurrency tests
+passed five more times on PostgreSQL.
+
+Remaining limits, which leave an unused file but never a profile without its photo:
+
+- Code that saves a photo in its own transaction without `discard_rolled_back_photos()`, such as in a
+  shell or a future command. The model cannot detect this. A test records it.
+- A process that is killed between writing the file and the cleanup, or a cleanup that fails.
+
+`python manage.py normalize_profile_photos` lists such files. It does not delete them.
+
 ## Full verification on 2026-12-23
 
 Commit `2e09525`, with nine local commits ahead of origin. Python 3.12.3, Node 24.18.0 (CI uses 22),

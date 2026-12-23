@@ -12,6 +12,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from profiles.models import WorkerProfile
+from profiles.photo_storage import discard_rolled_back_photos
 from profiles.photos import (
     MAX_PHOTO_BYTES,
     InvalidPhoto,
@@ -26,7 +27,7 @@ from profiles.photos import (
 def replace_photo_if_unchanged(pk, old_name, data):
     """Point the profile to a new file unless its photo changed meanwhile."""
 
-    with transaction.atomic():
+    with discard_rolled_back_photos(WorkerProfile), transaction.atomic():
         profile = WorkerProfile.objects.select_for_update().filter(pk=pk).first()
         if profile is None or profile.profile_photo.name != old_name:
             return False

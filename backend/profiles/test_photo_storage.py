@@ -1,5 +1,6 @@
 """Stored photo files must stay in step with the database."""
 
+import contextlib
 import tempfile
 import threading
 from io import BytesIO, StringIO
@@ -11,7 +12,15 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from django.db import DatabaseError, connections, models, transaction
+from django.db import (
+    DatabaseError,
+    InterfaceError,
+    OperationalError,
+    connection,
+    connections,
+    models,
+    transaction,
+)
 from django.test import TransactionTestCase, override_settings, skipUnlessDBFeature
 from django.urls import reverse
 from PIL import Image
@@ -19,6 +28,7 @@ from rest_framework.test import APIClient
 
 from .management.commands.normalize_profile_photos import replace_photo_if_unchanged
 from .models import WorkerProfile
+from .photo_storage import delete_unused_photo, discard_rolled_back_photos
 from .photos import MAX_PHOTO_BYTES, is_normalized_photo, make_photo_file, normalize_photo
 
 FOLDER = "worker_profile_photos"
@@ -28,6 +38,28 @@ def png(color="blue", size=(20, 10)):
     buffer = BytesIO()
     Image.new("RGB", size, color).save(buffer, "PNG")
     return buffer.getvalue()
+
+
+def after_saving(action):
+    """Do something after each profile save, still inside the caller's transaction."""
+
+    original = WorkerProfile.save
+
+    def save(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        action()
+
+    return patch.object(WorkerProfile, "save", save)
+
+
+def fail():
+    raise DatabaseError
+
+
+def roll_back():
+    """Roll back without an exception."""
+
+    transaction.set_rollback(True)
 
 
 class PhotoStorageTestsBase(TransactionTestCase):
@@ -119,6 +151,158 @@ class ApiPhotoStorageTests(PhotoStorageTestsBase):
         )
         self.assertEqual(response.status_code, 400)
         self.assert_only_file(name)
+
+
+    def test_failed_upload_leaves_no_file(self):
+        """The first photo, a replacement, and the photo of a new profile."""
+
+        for method in ("_do_update", "_do_insert"):
+            if method == "_do_insert":
+                self.profile.delete()
+            for old in ("", "blue") if method == "_do_update" else ("",):
+                with self.subTest(method=method, old=old):
+                    name = self.give_photo(color=old) if old else ""
+                    send = self.client.post if method == "_do_insert" else self.client.patch
+                    photo = SimpleUploadedFile("a.png", png("red"), "image/png")
+                    with (
+                        patch.object(models.Model, method, side_effect=DatabaseError),
+                        self.assertRaises(DatabaseError),
+                    ):
+                        send(self.url, {"profile_photo": photo}, format="multipart")
+                    self.assertEqual(self.files(), {name} - {""})
+                    if method == "_do_insert":
+                        self.assertFalse(WorkerProfile.objects.exists())
+                    else:
+                        self.assertEqual(self.stored_name() or "", name)
+
+    def test_failure_after_the_photo_is_committed_keeps_the_new_photo(self):
+        old = self.give_photo()
+        with after_saving(fail), self.assertRaises(DatabaseError):
+            self.send("red")
+        self.assertNotEqual(self.stored_name(), old)
+        self.assert_only_file(self.stored_name())
+
+    def test_a_request_inside_another_transaction_is_refused(self):
+        """Such as with ATOMIC_REQUESTS, where a later rollback could not be cleaned up."""
+
+        old = self.give_photo()
+        with self.assertRaises(RuntimeError), transaction.atomic():
+            self.send("red")
+        self.assert_only_file(old)
+
+
+class RollbackTests(PhotoStorageTestsBase):
+    """Transactions inside ``discard_rolled_back_photos``."""
+
+    def test_committed_replacements_keep_only_the_last_photo(self):
+        self.give_photo()
+        with discard_rolled_back_photos(WorkerProfile), transaction.atomic():
+            self.give_photo(color="red")
+            new = self.give_photo(color="green")
+            self.assertEqual(len(self.files()), 3)
+        self.assert_only_file(new)
+
+    def test_outer_rollback_removes_every_new_file(self):
+        old = self.give_photo()
+        with (
+            self.assertRaises(ZeroDivisionError),
+            discard_rolled_back_photos(WorkerProfile),
+            transaction.atomic(),
+        ):
+            with transaction.atomic():
+                self.give_photo(color="red")
+            self.give_photo(color="green")
+            self.assertEqual(len(self.files()), 3)
+            1 / 0
+        self.assert_only_file(old)
+
+    def test_explicit_rollback_removes_the_new_file(self):
+        old = self.give_photo()
+        with discard_rolled_back_photos(WorkerProfile), transaction.atomic():
+            self.give_photo(color="red")
+            roll_back()
+        self.assert_only_file(old)
+
+    def test_rolled_back_creation_leaves_nothing(self):
+        user = get_user_model().objects.create_user(
+            username="new-worker", phone_number="9811111113", password="x", role="WORKER"
+        )
+        photo = make_photo_file(normalize_photo(png()))
+        with discard_rolled_back_photos(WorkerProfile), transaction.atomic():
+            WorkerProfile.objects.create(user=user, profile_photo=photo)
+            self.assertEqual(len(self.files()), 1)
+            roll_back()
+        self.assertFalse(WorkerProfile.objects.filter(user=user).exists())
+        self.assertEqual(self.files(), set())
+
+    def test_rolled_back_savepoint_in_a_committed_transaction(self):
+        self.give_photo()
+        with discard_rolled_back_photos(WorkerProfile), transaction.atomic():
+            kept = self.give_photo(color="red")
+            for undo in (roll_back, fail):
+                with contextlib.suppress(DatabaseError), transaction.atomic():
+                    self.give_photo(color="green")
+                    undo()
+        self.assert_only_file(kept)
+
+    def test_a_new_file_that_another_profile_uses_is_kept(self):
+        old = self.give_photo()
+        other = self.make_profile("other-worker", "9811111112")
+        with discard_rolled_back_photos(WorkerProfile):
+            with transaction.atomic():
+                shared = self.give_photo(color="red")
+                roll_back()
+            WorkerProfile.objects.filter(pk=other.pk).update(profile_photo=shared)
+        self.assertEqual(self.stored_name(), old)
+        self.assertEqual(self.stored_name(other), shared)
+        self.assertEqual(self.files(), {old, shared})
+
+    def test_must_be_outside_every_transaction(self):
+        old = self.give_photo()
+        with self.assertRaises(RuntimeError), transaction.atomic():
+            with discard_rolled_back_photos(WorkerProfile):
+                self.give_photo(color="red")
+        self.assert_only_file(old)
+
+    def test_commit_that_succeeds_but_reports_an_error_keeps_the_photo(self):
+        self.give_photo()
+        commit = connection.commit
+
+        def commit_and_lose_the_answer():
+            commit()
+            raise OperationalError
+
+        with (
+            patch.object(connection, "commit", commit_and_lose_the_answer),
+            self.assertRaises(OperationalError),
+        ):
+            self.give_photo(color="red")
+        self.assertIn(self.stored_name(), self.files())
+
+    def test_failed_check_keeps_the_file_and_the_original_error(self):
+        old = self.give_photo()
+        for error in (DatabaseError, InterfaceError):
+            with (
+                self.subTest(error),
+                patch.object(WorkerProfile._base_manager, "using", side_effect=error),
+                self.assertLogs("profiles.photo_storage", "ERROR"),
+            ):
+                delete_unused_photo(WorkerProfile, old, "default")
+            self.assert_only_file(old)
+
+    def test_without_the_block_the_command_lists_the_unused_file(self):
+        """The known limit of saving a photo in any other transaction."""
+
+        old = self.give_photo()
+        with transaction.atomic():
+            new = self.give_photo(color="red")
+            roll_back()
+        self.assertEqual(self.stored_name(), old)
+        self.assertEqual(self.files(), {old, new})
+        output = StringIO()
+        call_command("normalize_profile_photos", stdout=output)
+        self.assertIn(f"Unused file: {new}", output.getvalue())
+        self.assertNotIn(f"Unused file: {old}", output.getvalue())
 
 
 class ModelPhotoStorageTests(PhotoStorageTestsBase):
@@ -220,6 +404,19 @@ class ModelPhotoStorageTests(PhotoStorageTestsBase):
 
     @skipUnlessDBFeature("has_select_for_update")
     def test_concurrent_replacements_leave_one_file(self):
+        self.replace_concurrently(lambda color: None)
+
+    @skipUnlessDBFeature("has_select_for_update")
+    def test_concurrent_replacements_and_rollbacks_leave_one_file(self):
+        def finish(color):
+            if color == "red":
+                roll_back()
+            if color == "green":
+                fail()
+
+        self.replace_concurrently(finish)
+
+    def replace_concurrently(self, finish):
         self.give_photo()
         barrier = threading.Barrier(4)
         errors = []
@@ -229,8 +426,14 @@ class ModelPhotoStorageTests(PhotoStorageTestsBase):
                 profile = WorkerProfile.objects.get(pk=self.profile.pk)
                 photo = make_photo_file(normalize_photo(png(color)))
                 barrier.wait(30)
-                profile.profile_photo = photo
-                profile.save()
+                with (
+                    contextlib.suppress(DatabaseError),
+                    discard_rolled_back_photos(WorkerProfile),
+                    transaction.atomic(),
+                ):
+                    profile.profile_photo = photo
+                    profile.save()
+                    finish(color)
             except Exception as exc:
                 errors.append(exc)
             finally:
@@ -292,6 +495,16 @@ class AdminPhotoStorageTests(PhotoStorageTestsBase):
                 side_effect=DatabaseError,
             ),
             self.assertRaises(DatabaseError),
+        ):
+            self.post(profile_photo=self.upload())
+        self.assert_only_file(old)
+
+
+    def test_rollback_without_an_exception_removes_the_new_file(self):
+        old = self.give_photo()
+        with patch(
+            "profiles.admin.WorkerProfileAdmin.log_change",
+            side_effect=lambda *args: roll_back(),
         ):
             self.post(profile_photo=self.upload())
         self.assert_only_file(old)
@@ -393,3 +606,12 @@ class NormalizeCommandTests(PhotoStorageTestsBase):
             replace_photo_if_unchanged(self.profile.pk, old, normalize_photo(png()))
         )
         self.assert_only_file(new)
+
+    def test_rolled_back_conversion_leaves_only_the_original(self):
+        old = self.store_original()
+        with after_saving(fail), self.assertRaises(DatabaseError):
+            self.run_command("--apply")
+        self.assert_only_file(old)
+        with after_saving(roll_back):
+            self.run_command("--apply")
+        self.assert_only_file(old)

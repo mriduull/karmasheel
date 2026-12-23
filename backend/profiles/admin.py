@@ -3,7 +3,7 @@ from django.contrib import admin
 from django.core.files.uploadedfile import UploadedFile
 
 from .models import EmployerProfile, WorkerProfile
-from .photo_storage import discard_new_photos_on_error
+from .photo_storage import discard_rolled_back_photos
 from .photos import InvalidPhoto, PhotoProcessingBusy, normalize_photo_upload
 
 
@@ -66,7 +66,7 @@ class WorkerProfileAdmin(admin.ModelAdmin):
     def changeform_view(self, request, *args, **kwargs):
         # The admin saves inside its own transaction, which can still roll back
         # after the photo has been written.
-        with discard_new_photos_on_error(self.model):
+        with discard_rolled_back_photos(self.model):
             return super().changeform_view(request, *args, **kwargs)
 
     fieldsets = (

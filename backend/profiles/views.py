@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 from accounts.permissions import IsEmployer, IsWorker
 
 from .models import EmployerProfile, WorkerProfile
+from .photo_storage import discard_rolled_back_photos
 from .photos import PhotoProcessingBusy
 from .serializers import (
     EmployerProfileSerializer,
@@ -56,7 +57,8 @@ class WorkerProfileView(APIView):
 
         serializer = WorkerProfileSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
-        serializer.save(user=request.user)
+        with discard_rolled_back_photos(WorkerProfile):
+            serializer.save(user=request.user)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     def _update(self, request, partial):
@@ -75,7 +77,8 @@ class WorkerProfileView(APIView):
             context={"request": request},
         )
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        with discard_rolled_back_photos(WorkerProfile):
+            serializer.save()
         return Response(serializer.data)
 
     def put(self, request):

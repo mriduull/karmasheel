@@ -4,8 +4,8 @@ from django.db import models, router, transaction
 
 from .photo_storage import (
     delete_photo_after_commit,
+    delete_unused_photo,
     note_new_photo,
-    remove_photo_file,
 )
 
 
@@ -137,8 +137,10 @@ class WorkerProfile(models.Model):
                     delete_photo_after_commit(type(self), previous, using)
         except BaseException:
             if is_new_file and self.profile_photo._committed:
-                # Written a moment ago under a new name, so nothing refers to it.
-                remove_photo_file(self.profile_photo.storage, self.profile_photo.name)
+                # Checked first, because a commit can succeed and still report an
+                # error, for example when the connection is lost.
+                note_new_photo(self.profile_photo.name)
+                delete_unused_photo(type(self), self.profile_photo.name, using)
                 self.profile_photo = getattr(self, "_stored_photo", "")
             raise
         if is_new_file:
