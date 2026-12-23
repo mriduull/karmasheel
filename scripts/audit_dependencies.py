@@ -5,9 +5,10 @@ Complements pip-audit, which cannot assess local builds such as the CPU-only
 ``torch==2.15.0+cpu``. Here the ``+cpu`` part is dropped, so that the build is
 checked as the release it was made from. pip and setuptools are included.
 
-An accepted advisory is always printed, and stops being accepted as soon as a
-fixed version is published. Everything else, including a failed request, makes
-the script exit with an error. Only package names and versions are sent.
+An accepted advisory is always printed. It stops being accepted as soon as a
+release without it is published, or when its condition no longer holds or cannot
+be checked. Everything else, including a failed request, makes the script exit
+with an error. Only package names and versions are sent, to OSV and PyPI.
 
 Stdlib only. Usage, from the environment to check:
     python scripts/audit_dependencies.py
@@ -21,21 +22,36 @@ import sys
 import urllib.request
 from importlib import metadata
 
-API = "https://api.osv.dev/v1"
+import imagemath_guard
 
-# (package, version, advisory): why it is accepted.
+API = "https://api.osv.dev/v1"
+PYPI = "https://pypi.org/pypi"
+MAX_PROBLEMS = 20  # printed for each advisory
+
+
+def imagemath_problems():
+    """Why the Pillow exception does not apply; empty if it does."""
+    try:
+        uses = imagemath_guard.find_uses()
+    except imagemath_guard.InspectionError as error:
+        return [f"the search for ImageMath is incomplete: {error}"]
+    return [f"ImageMath is used in {use}" for use in uses]
+
+
+# (package, version, advisory): why it is accepted, and a check of the condition.
 # Reviewed in docs/PRE_MERGE_SECURITY.md; keep both in step.
 ACCEPTED = {
     ("pillow", "13.0.0", "CVE-2026-137940"): (
-        "approved 2026-12-22; ImageMath is never used and no fix is released"
+        "approved 2026-12-22, while no fix is released and no use of ImageMath is found",
+        imagemath_problems,
     ),
 }
 
 
-def request(path, body=None):
+def request(path, body=None, api=API):
     data = None if body is None else json.dumps(body).encode()
     query = urllib.request.Request(
-        f"{API}/{path}", data, {"Content-Type": "application/json"}
+        f"{api}/{path}", data, {"Content-Type": "application/json"}
     )
     with urllib.request.urlopen(query, timeout=60) as response:
         return json.load(response)
@@ -83,6 +99,27 @@ def fixed_versions(advisory, package):
     }
 
 
+def newer_release_without(package, version, names):
+    """The newest release, if OSV does not list the advisory for it.
+
+    An advisory may name only the last affected version, and never a fixed one.
+    """
+    newest = request(f"{package}/json", api=PYPI)["info"]["version"]
+    if newest == version:
+        return None
+    affected = {found for _, found in advisory_ids({package: newest})}
+    return None if affected & names else newest
+
+
+def exception_problems(package, version, names, fixed, check):
+    """Why an approved exception no longer applies; empty if it does."""
+    if fixed:
+        return ["a fixed version is released"]
+    if newest := newer_release_without(package, version, names):
+        return [f"{newest} is released and not listed as affected"]
+    return check()
+
+
 def main():
     packages = installed_packages()
     rejected = 0
@@ -90,22 +127,30 @@ def main():
         advisory = request(f"vulns/{advisory_id}")
         names = {advisory_id, *advisory.get("aliases", [])}
         fixed = sorted(fixed_versions(advisory, name))
-        reason = next(
+        exception = next(
             (
-                text
-                for (package, version, accepted), text in ACCEPTED.items()
+                entry
+                for (package, version, accepted), entry in ACCEPTED.items()
                 if (package, version) == (name, packages[name]) and accepted in names
             ),
             None,
         )
-        accepted = reason is not None and not fixed
+        problems = []
+        if exception:
+            reason, check = exception
+            problems = exception_problems(name, packages[name], names, fixed, check)
+        accepted = exception is not None and not problems
         rejected += not accepted
         print(
             f"{'ACCEPTED' if accepted else 'VULNERABLE'}: {name} {packages[name]} "
             f"{', '.join(sorted(names))}: {advisory.get('summary', 'no summary')}"
         )
-        if reason:
+        if exception:
             print(f"  Exception: {reason}")
+        for problem in problems[:MAX_PROBLEMS]:
+            print(f"  Exception refused: {problem}")
+        if len(problems) > MAX_PROBLEMS:
+            print(f"  Exception refused: {len(problems) - MAX_PROBLEMS} more")
         if fixed:
             print(f"  Fixed in: {', '.join(fixed)}")
     local = [f"{name} {version}" for name, version in packages.items() if "+" in version]

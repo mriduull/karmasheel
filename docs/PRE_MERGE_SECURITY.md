@@ -30,21 +30,58 @@ frontend; see below.
 | Flaw | Integer division or modulo in `ImageMath` can crash the process on a crafted image |
 | Fix | None. 13.0.0 is the newest release |
 
-Why it cannot be reached:
+Why it is accepted:
 
-- No application code and no other installed package imports `ImageMath`. It was not loaded in a
-  process that normalized photos and rendered CVs with both PDF engines.
+- No use of `ImageMath` is found in the application or in any installed package. It was also not
+  loaded in a process that normalized photos and rendered CVs with both PDF engines.
 - Uploads are opened only as JPEG, PNG or WebP, and stored photos in CVs only as JPEG. The TIFF files
   named in the advisory are refused, also when renamed to `.jpg`.
 
-Remove the exception when any of these happens:
+### Conditions, checked on every audit
 
-- Pillow publishes a fix. Upgrade, then run the photo and CV tests.
-- Any code or dependency starts to use `ImageMath`.
+Until 2026-12-23 the audit only compared the package, version and advisory. Now
+`scripts/audit_dependencies.py` refuses the exception, and fails, when any of these is true:
 
-It is listed twice: `ACCEPTED` in `scripts/audit_dependencies.py`, and `--ignore-vuln` in
-`.github/workflows/ci.yml` (two jobs). The script prints the finding on every run and fails once OSV
-lists a fixed version.
+- The package, version or advisory differs from the approved one.
+- OSV lists a fixed version, or a newer Pillow release on PyPI is not listed as affected. The advisory
+  names only the last affected version, so waiting for a "fixed" entry alone could miss a fix.
+- `scripts/imagemath_guard.py` finds a use of `ImageMath` or its compiled part, `_imagingmath`.
+- The search is incomplete: a file or folder is unreadable, a file that names Pillow cannot be parsed,
+  a package is an editable install, an archive is on the import path, or Pillow's files are not found.
+
+An audit service that fails also fails the audit.
+
+The guard searches this repository and everything on Python's import path, Pillow included. It leaves
+out only Pillow's definition of the module and the guard itself. In Python code it finds imports, also
+renamed ones, attribute access, module names in strings, and PIL modules chosen at run time, such as
+`import_module(f"PIL.{name}")`. In compiled libraries, `.pyc` and `.pth` files it looks for the name.
+Comments, docstrings and sentences do not count. When in doubt, it reports a use.
+
+**Limits.** This is a search of the code, not proof that `ImageMath` cannot run. It does not see:
+
+- A module name that is fully computed, encoded, or read from data, a file or the network.
+- Code that loads every module of a package, or that is downloaded or generated later.
+- Files that are not Python, compiled or `.pth` files, such as scripts without an extension,
+  notebooks and templates.
+- Other virtual environments, and an environment other than the one that runs the audit. Render's
+  build does not run the audit.
+
+`pip-audit` in CI ignores the advisory without conditions, because it has no way to express them. The
+guarded audit runs before it in both jobs, so a refused exception fails the job. A test checks this
+order, that neither step can be skipped or ignored, and that `pip-audit` ignores nothing else. Running
+`pip-audit` alone is not enough.
+
+When the exception is refused, upgrade Pillow or remove the use, then run the photo and CV tests. When
+Pillow is fixed, delete the exception from `ACCEPTED` in the script and from `--ignore-vuln` in
+`.github/workflows/ci.yml` (two jobs).
+
+### Review date: proposed, not approved
+
+The exception has no end date. Proposal: store a "review by" date next to it in `ACCEPTED`, and make
+the audit warn before that date and fail after it. A renewal would be a commit that states who
+reviewed it, whether Pillow has a fix, and the new date. The exception would also be reviewed before
+the first production deployment, and whenever the advisory's severity or description changes. The
+interval and the reviewer still have to be chosen.
 
 ## Auditing an environment
 
@@ -55,7 +92,12 @@ python scripts/audit_dependencies.py
 ```
 
 It checks every installed package with OSV, including pip and setuptools. `pip-audit` alone skips the
-CPU build of torch, so both tools check it under its public version number.
+CPU build of torch, so both tools check it under its public version number. With the E5 packages it
+takes about 40 seconds, mostly for the `ImageMath` search. Its tests need no network:
+
+```bash
+python -m unittest discover -s scripts
+```
 
 ## Frontend packages
 
@@ -274,7 +316,7 @@ did not change, so its results are from the first run.
    security fixes. Django requires it, so it cannot be removed here. Watch for a Django release that
    replaces it. The audits will report any new advisory.
 2. Pillow CVE-2026-137940, accepted temporarily; see above. Still no fix on 2026-12-23: 13.0.0 is the
-   newest release, and nothing uses `ImageMath`.
+   newest release, and no use of `ImageMath` is found. A review date is proposed but not approved.
 3. CI now installs Pango and fails if the WeasyPrint tests cannot run. Confirm on the first CI
    run, together with the dependency audits.
 4. The deployment blockers listed in `docs/DEPLOYMENT.md`.
