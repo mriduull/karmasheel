@@ -6,12 +6,11 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 
 from django.conf import settings
-from django.db.models import Q
 
-from .esco_services import search_esco_occupations, search_esco_skills
+from .esco_services import exact_esco_concepts, search_esco_occupations, search_esco_skills
 from .contextual_validation import (
     LEARNING_RE, clause_bounds, classify_occupation, classify_skill, esco_safety,
-    is_excluded_by_claim, is_negated, is_same_claim, is_unsupported_specialization, predicate_scope,
+    contains_excluded_claim, is_negated, is_same_claim, is_unsupported_specialization, predicate_scope,
     unresolved_qualifiers, validate_experience, validate_qualification,
 )
 from .gemini_provider import GeminiProvider
@@ -205,15 +204,18 @@ class _Offer:
 
 
 def _identities(concept):
-    """A concept and its approved equivalents in the other taxonomy."""
+    """A concept and its approved equivalents in the other taxonomy.
+
+    An ESCO concept is identified by its URI, which is the same in every release.
+    """
     mappings = LocalSkillEscoMapping.objects.filter(
         status=LocalSkillEscoMapping.Status.APPROVED, mapping_type=LocalSkillEscoMapping.MappingType.EQUIVALENT,
     )
     if isinstance(concept, SkillTag):
-        return {("local", concept.pk), *(("esco", pk) for pk in mappings.filter(
-            local_skill=concept).values_list("esco_skill_id", flat=True))}
-    return {("esco", concept.pk), *(("local", pk) for pk in mappings.filter(
-        esco_skill=concept).values_list("local_skill_id", flat=True))}
+        return {("local", concept.pk), *(("esco", uri) for uri in mappings.filter(
+            local_skill=concept).values_list("esco_skill__concept_uri", flat=True))}
+    return {("esco", concept.concept_uri), *(("local", pk) for pk in mappings.filter(
+        esco_skill__concept_uri=concept.concept_uri).values_list("local_skill_id", flat=True))}
 
 
 @dataclass
@@ -224,33 +226,39 @@ class _Denial:
     settled: set  # taxonomies where exactly one concept has its exact name
 
 
-def _exact_concepts(name):
-    """Every active local skill and every ESCO skill with exactly this name.
-
-    Unlike the usual lookups this neither prefers one of several matches nor stops
-    at a search limit, so a single result is really the only one.
-    """
-    normalized = preprocess_skill_phrase(name)
-    if not normalized:
-        return [], []
-    names = [
+def _exact_local_skills(names):
+    """Map each normalized name to every active local skill with that name or alias."""
+    wanted = {preprocess_skill_phrase(name) for name in names} - {""}
+    if not wanted:
+        return {}
+    found = {}
+    for pk, label in (
         *SkillTag.objects.filter(is_active=True).values_list("pk", "name"),
         *SkillAlias.objects.filter(skill__is_active=True).values_list("skill_id", "phrase"),
-    ]
-    local = SkillTag.objects.filter(pk__in={pk for pk, label in names if preprocess_skill_phrase(label) == normalized})
-    esco = EscoSkill.objects.filter(
-        Q(preferred_label__iexact=normalized) | Q(labels__normalized_label=normalized)
-    ).distinct()
-    return list(local), list(esco)
+    ):
+        normalized = preprocess_skill_phrase(label)
+        if normalized in wanted:
+            found.setdefault(normalized, set()).add(pk)
+    records = SkillTag.objects.in_bulk({pk for pks in found.values() for pk in pks})
+    return {name: [records[pk] for pk in sorted(pks)] for name, pks in found.items()}
 
 
-def _denied_claims(skills, validations, results):
+def _is_denied(validation):
+    """A denial of its own, not a positive claim that a denial overruled."""
+    return validation["assertion_type"] in DENIALS and validation["reason"] != CONTRADICTION
+
+
+def _denied_claims(skills, validations, results, exact_esco):
     """Denied entries, resolved from the database only and never sent to a provider."""
+    exact_local = _exact_local_skills([
+        item.normalized_english for item, validation in zip(skills, validations) if _is_denied(validation)
+    ])
     denied = []
     for item, validation, result in zip(skills, validations, results):
-        if validation["assertion_type"] in DENIALS and validation["reason"] != CONTRADICTION:
+        if _is_denied(validation):
             identities, possible = set(), set()
-            for concepts in _exact_concepts(item.normalized_english):
+            name = preprocess_skill_phrase(item.normalized_english)
+            for concepts in (exact_local.get(name, []), exact_esco.get(name, [])):
                 found = set().union(*map(_identities, concepts))
                 (identities if len(concepts) == 1 else possible).update(found)
             settled = {
@@ -288,24 +296,27 @@ def _shares_identity(offer, denial):
     return bool(_identities(offer.concept) & (denial.identities | denial.possible))
 
 
+def _is_known_conflict(text, offer, denial):
+    """Whether a conflict is plausible without any lookup."""
+    return _shares_identity(offer, denial) or contains_excluded_claim(text, offer.claim, denial.claim)
+
+
 def _is_open(text, offer, denial):
     """Whether it is still open that a denial means this offer.
 
-    Settled only by an exclusion in the positive phrase, or by a taxonomy in which
-    the denied name belongs to exactly one skill, and that is another one.
+    Settled only by a taxonomy in which the denied name belongs to exactly one skill,
+    and that is another one. Nothing settles it if the claim contains the denied words.
     """
-    if is_excluded_by_claim(text, offer.claim, denial.claim):
-        return False
-    return _shares_identity(offer, denial) or not denial.settled & {kind for kind, _ in _identities(offer.concept)}
+    return _is_known_conflict(text, offer, denial) or not denial.settled & {kind for kind, _ in _identities(offer.concept)}
 
 
 def _review_open_denials(text, offers, denied, known):
     """Split offers into confirmable ones and ``(offer, reason)`` pairs for review.
 
     A denied claim without a single exact identity may still name the offered skill.
-    If their known identities do not already meet, local retrieval shows whether that
-    is plausible: the offered skill is a candidate for
-    the denied claim, or both claims share an ESCO candidate. That is never proof, so
+    If neither their known identities nor their words already meet, local retrieval
+    shows whether that is plausible: the offered skill is a candidate for the denied
+    claim, or both claims share an ESCO candidate. That is never proof, so
     the offer is reviewed, not denied, and no similarity score is used. When a lookup
     is unavailable, incomplete or over budget the question stays open, and the offer
     is reviewed as well. ``known`` holds candidates already retrieved, by skill index.
@@ -322,7 +333,7 @@ def _review_open_denials(text, offers, denied, known):
     }
     lookups = [
         (offer.claim, denial.claim) for offer, denials in zip(offers, open_denials)
-        for denial in denials if not _shares_identity(offer, denial)
+        for denial in denials if not _is_known_conflict(text, offer, denial)
     ]
     for claims in ([denied_claim for _, denied_claim in lookups], [claim for claim, _ in lookups]):
         # At most semantic_candidates.MAX_PHRASES are looked up in each round.
@@ -331,13 +342,14 @@ def _review_open_denials(text, offers, denied, known):
             found.update(zip(pairs, semantic_candidates.retrieve_skill_candidates(pairs)[1]))
 
     def judge(offer, denial):
-        if _shares_identity(offer, denial):
+        if _is_known_conflict(text, offer, denial):
             return POSSIBLE_CONTRADICTION
         own, other = found.get(key(offer.claim)), found.get(key(denial.claim))
         is_local = isinstance(offer.concept, SkillTag)
-        if other and offer.concept in (other.local if is_local else other.esco):
+        own_uris, other_uris = ({concept.concept_uri for concept in c.esco} if c else set() for c in (own, other))
+        if other and (offer.concept in other.local if is_local else offer.concept.concept_uri in other_uris):
             return POSSIBLE_CONTRADICTION
-        if own and other and {concept.pk for concept in own.esco} & {concept.pk for concept in other.esco}:
+        if own_uris & other_uris:
             return POSSIBLE_CONTRADICTION
         # A missing or stale index leaves its list empty.
         if not own or not other or not own.esco or not other.esco or (is_local and not other.local):
@@ -456,12 +468,24 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
         and is_unsupported_specialization(text, item.phrase, result.skill.name) else result
         for item, validation, result in zip(skills, validations, results)
     ]
+    exact_esco = exact_esco_concepts([
+        item.normalized_english for item, validation, result in zip(skills, validations, results)
+        if _is_denied(validation) or (validation["assignment_eligible"] and result.skill is None)
+    ])
     esco_lookups = {}
     for skill_index, item in enumerate(skills):
         if validations[skill_index]["assignment_eligible"] and results[skill_index].skill is None:
             candidates = list(search_esco_skills(item.normalized_english, limit=5))
+            exact = _exact_esco_candidates(candidates, item.normalized_english)
+            # The search stops at its limit and misses punctuation variants.
+            known = {concept.concept_uri for concept in exact}
+            missed = [
+                concept for concept in exact_esco.get(preprocess_skill_phrase(item.normalized_english), [])
+                if concept.concept_uri not in known
+            ]
+            candidates = [*missed, *candidates]
             esco_lookups[skill_index] = candidates, [
-                concept for concept in _exact_esco_candidates(candidates, item.normalized_english)
+                concept for concept in (*exact, *missed)
                 if not is_unsupported_specialization(text, item.phrase, concept.preferred_label)
             ]
     pending = sorted(esco_lookups, key=lambda index: len(esco_lookups[index][1]) == 1)
@@ -649,7 +673,7 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
                 unresolved.append(detail["item"].phrase)
 
     contradiction_check = "not_needed"
-    denied = _denied_claims(skills, validations, results)
+    denied = _denied_claims(skills, validations, results, exact_esco)
     if denied:
         scanned = SkillTag.objects.in_bulk([match["id"] for match in deterministic if match["id"] in local_matches])
         offers += [

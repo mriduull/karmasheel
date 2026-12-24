@@ -69,6 +69,10 @@ Known conservative rejections, which leave a valid skill for manual review:
 - A general skill whose specific form is denied, such as "I cook, but not Nepali
   food" or "I repair locks. I do not repair steel locks.", unless the denied form
   has its own exact name in the taxonomy.
+- A claim whose own words exclude something, such as "all locks except steel locks",
+  if the provider also returns the excluded part as denied.
+- A phrase that is the exact name of several ESCO skills. The provider is asked to
+  choose; if it does not, no skill is suggested.
 - Related but different skills, if one is denied and shares an E5 candidate with
   the other. In a sample of 90 skills this affected about 1% of pairs from
   different subcategories and 23% of pairs within one. The sample describes the
@@ -87,25 +91,26 @@ These fidelity checks run on every provider answer, using the word lists in
   as written in `unresolved_qualifiers`. It may be a specialization, location,
   recipient, condition or exclusion; a person decides. `restored_qualifiers` is
   always empty and is kept only for API compatibility.
-- **Contradictions.** If the provider returns the same claim as positive and
-  denied, the denial wins in either order (`contradictory_provider_claims`).
-  Entries that rest on overlapping words are the same claim whatever they are
-  called, unless the text itself excludes the denied part ("all locks except steel
-  locks"). Entries on different words are the same claim only if they lead to the
-  same skill and stand in one predicate or state no different detail. With such a
-  detail ("I cook, but not Nepali food") the positive claim is not denied, only
-  reviewed as described next. A final check repeats this once every pathway has resolved its
-  skill (text scan, names, ESCO and E5), using approved equivalent local-ESCO
-  mappings. Denied claims are never sent to a provider.
+- **Contradictions.** If the provider returns the same claim as positive and denied,
+  the denial wins in either order (`contradictory_provider_claims`). Entries that
+  rest on overlapping words are the same claim whatever they are called. If the
+  positive phrase itself excludes the denied part ("all locks except steel locks"),
+  the conflict is not proven and the claim is only reviewed. Entries on different
+  words are the same claim only if they lead to the same skill and stand in one
+  predicate or state no different detail. With such a detail ("I cook, but not
+  Nepali food") the positive claim is not denied, only reviewed as described next. A
+  final check repeats this once every pathway has resolved its skill (text scan,
+  names, ESCO and E5), using approved equivalent local-ESCO mappings. Denied claims
+  are never sent to a provider.
 - **Possible contradictions.** Differently worded claims may mean the same skill
-  ("I mend taps. I do not service faucets."). Only two things settle that a denial
-  means something else: the positive phrase itself excludes it ("all locks except
-  steel locks"), or its name belongs to exactly one skill in the taxonomy of the
-  offered skill, and that is a different one. A name shared by several skills
+  ("I mend taps. I do not service faucets."). Only one thing settles that a denial
+  means something else: its name belongs to exactly one skill in the taxonomy of
+  the offered skill, and that is a different one. A name shared by several skills
   settles nothing, and neither does a stated material, cuisine or other detail:
   "at a steel factory" says nothing about the faucets.
-  If both claims lead to the same skill, the offer is review-only
-  (`possible_contradiction`). Otherwise both are looked up in the local E5 index:
+  If both claims lead to the same skill, or the positive phrase contains the denied
+  words ("everything except plumbing and weld frames"), the offer is always
+  review-only (`possible_contradiction`). Otherwise both are looked up in the local E5 index:
   at most eight denied and eight positive claims per analysis, with no provider
   request. The offer is review-only if the offered skill is a candidate for the
   denied claim, or if both share an ESCO candidate. This is a sign of a conflict,
@@ -113,6 +118,14 @@ These fidelity checks run on every provider answer, using the word lists in
   index is missing or stale, or the limit is reached, the offer is also review-only
   (`contradiction_not_checked`). `contradiction_check` reports `not_needed`,
   `complete` or `incomplete`.
+- **Exact names.** Names, aliases, preferred and alternative labels are compared
+  after the same normalization, so "faucet-servicing" equals "faucet servicing". For
+  ESCO, all skills of the latest release count, identified by concept URI, without a
+  result limit. Alternative labels are read through their index. Preferred labels
+  have no normalized column, so each server process reads them once and again after
+  an import. Changing `EscoSkill.preferred_label` other than through `import_esco`
+  needs a restart. An index in the database would need a migration that adds and
+  fills a normalized column, and a change to `import_esco`; neither has been made.
 - **Specialization.** Every recognized qualifier in a name needs affirmative
   evidence in the text; a lack of contradiction is not enough. Evidence is the word
   itself, a synonym, a translation or a spelling. Broader and narrower words,

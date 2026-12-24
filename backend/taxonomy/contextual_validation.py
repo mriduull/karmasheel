@@ -499,7 +499,8 @@ def is_same_claim(text, positive, denied, *, same_skill=False):
         (span, other) for span in spans for other in denied_spans if span[0] < other[1] and other[0] < span[1]
     ]
     if overlaps:
-        # "Cook everything except Nepali food" itself sets the denied part aside.
+        # "All locks except steel locks" may set the denied part aside. That leaves the
+        # conflict unproven, not settled: see :func:`contains_excluded_claim`.
         return not all(
             span[0] <= other[0] and other[1] <= span[1] and _excluded(text, *other) for span, other in overlaps
         )
@@ -507,12 +508,11 @@ def is_same_claim(text, positive, denied, *, same_skill=False):
     return same_name and not _is_separate_claim(text, positive, denied)
 
 
-def is_excluded_by_claim(text, positive, denied):
-    """Whether the positive phrase itself excludes the denied part.
+def contains_excluded_claim(text, positive, denied):
+    """Whether the positive phrase contains the denied words behind an exclusion.
 
-    "All locks except steel locks" is the only wording that settles a denial. Another
-    stated detail does not: in "I do not service faucets at a steel factory", steel
-    says nothing about the faucets.
+    This never confirms the positive claim. In "everything except plumbing and weld
+    frames", a claim of welding that spans the sentence rests on the excluded words.
     """
     return not is_same_claim(text, positive, denied, same_skill=True) and not _is_separate_claim(text, positive, denied)
 

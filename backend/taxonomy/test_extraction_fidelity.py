@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 from django.test import SimpleTestCase, TestCase
 
 from taxonomy.contextual_validation import classify_occupation, classify_skill
+from taxonomy import esco_services
 from taxonomy.models import (
     Category, EscoDatasetRelease, EscoSkill, EscoSkillLabel, LocalSkillEscoMapping, SkillAlias, SkillTag, Subcategory,
 )
@@ -562,6 +563,10 @@ class CanonicalTargetTests(TestCase):
             skill_type="skill/competence", status="released",
         ) for key, label in (("pastry", "decorate pastry"), ("faucets", "replace faucets")))
 
+    def setUp(self):
+        esco_services.reset_preferred_index()
+        self.addCleanup(esco_services.reset_preferred_index)
+
     def confirmable(self, result):
         return [i["name"] for i in result["local_skill_suggestions"]] + [
             i["preferred_label"] for i in result["esco_skill_suggestions"] if i["confirmation_eligible"]]
@@ -700,11 +705,45 @@ class CanonicalTargetTests(TestCase):
             for order in self.both_orders(positive, denied):
                 with self.subTest(claims=[(claim.phrase, claim.negated) for claim in order]):
                     self.assertEqual(self.confirmable(self.resolve(text, order, self.leaking, lookups=lookups)[0]), ["Leaking Tap Repair"])
-        # An exception stated inside the positive phrase
-        for order in self.both_orders(skill("repair all locks except steel locks", "lock repair"),
-                                      skill("steel locks", "steel lock repair", negated=True)):
-            with self.subTest(claims=[(claim.phrase, claim.negated) for claim in order]):
-                self.assertEqual(self.confirmable(analyze("I repair all locks except steel locks", skills=order)), ["Lock Repair"])
+
+    def test_a_claim_that_contains_the_denied_words_is_never_confirmed(self):
+        """An exclusion makes the conflict uncertain, so it is reviewed, not denied."""
+        frames = "I do everything except plumbing and weld frames."
+        locks = "I repair all locks except steel locks"
+        SkillTag.objects.create(subcategory=self.general.subcategory, name="Steel Lock Repair")
+        for text, positive, denied, name in (
+            (frames, skill(frames.rstrip("."), "frame welding"), skill("weld frames", "frame welding", negated=True), "weld steel frames"),
+            # Even if the denied name is exactly another skill
+            (frames, skill(frames.rstrip("."), "frame welding"), skill("weld frames", "decorate pastry", negated=True), "weld steel frames"),
+            # A genuine exclusion
+            (locks, skill("repair all locks except steel locks", "lock repair"), skill("steel locks", "steel lock repair", negated=True), "Lock Repair"),
+        ):
+            for order in self.both_orders(positive, denied):
+                with self.subTest(denied=denied.normalized_english, first_negated=order[0].negated), patch(
+                        "taxonomy.nlp_services.is_unsupported_specialization", return_value=False):
+                    result = analyze(text, skills=order)
+                    self.assert_review_only(result, name, "possible_contradiction")
+                    # The evidence is kept as given, and the claim is not turned into a denial
+                    self.assertEqual(result["extracted_skills"], [item.model_dump() for item in order])
+                    self.assertEqual([i["phrase"] for i in result["negated_skills"]], [denied.phrase])
+
+    def test_the_final_check_also_reviews_an_excluded_claim(self):
+        """The same through E5, where only the resolved skill is confirmable."""
+        text = "I do everything except plumbing and ice cakes."
+        whole = text.rstrip(".")
+        for order in self.both_orders(skill(whole, "cake icing"), skill("ice cakes", "icing of cakes", negated=True)):
+            result, sent = self.resolve(text, order, self.pastry, esco=True, lookups={
+                whole: SkillCandidates([], [self.pastry]), "ice cakes": SkillCandidates([self.general], [self.steel])})
+            self.assert_review_only(result, "decorate pastry", "possible_contradiction")
+            self.assertEqual(sent, [whole])
+
+    def test_an_unrelated_exclusion_keeps_a_separate_claim(self):
+        text = "I repair locks. I do all jobs except weld steel frames."
+        for order in self.both_orders(skill("repair locks", "lock repair"), skill("weld steel frames", "frame welding", negated=True)):
+            result, _ = self.resolve(text, order, self.general, lookups={
+                "repair locks": SkillCandidates([self.general], [self.pastry]),
+                "weld steel frames": SkillCandidates([self.leaking], [self.steel])})
+            self.assertEqual(self.confirmable(result), ["Lock Repair"])
 
     def test_one_contradicted_claim_does_not_remove_a_skill_another_claim_supports(self):
         text = "I repair locks. I do lock work."
@@ -783,6 +822,79 @@ class CanonicalTargetTests(TestCase):
         for skills in self.both_orders(skill("mend taps", "tap mending"), skill("service faucets", "faucet servicing", negated=True)):
             result, _ = self.resolve(self.MEND, skills, self.faucets, esco=True, lookups={"service faucets": None})
             self.assert_review_only(result, "replace faucets", "possible_contradiction")
+
+    def concept(self, label, key, release=None):
+        return EscoSkill.objects.create(
+            release=release or self.steel.release, concept_uri=f"http://example.test/skill/{key}", preferred_label=label,
+            skill_type="skill/competence", status="released")
+
+    def settled_by(self, name="faucet servicing"):
+        """The check for a denied ``name`` that was not retrieved, in both orders."""
+        self.mend()
+        checks = set()
+        for order in self.both_orders(skill("mend taps", "tap mending"), skill("service faucets", name, negated=True)):
+            result, _ = self.resolve(self.MEND, order, self.pastry, esco=True, lookups={
+                "mend taps": SkillCandidates([], [self.pastry]), "service faucets": None})
+            checks.add((*self.confirmable(result), result["contradiction_check"]))
+        self.assertEqual(len(checks), 1)
+        return checks.pop()
+
+    def test_punctuation_variants_of_one_label_are_ambiguous(self):
+        settled, open_ = ("decorate pastry", "not_needed"), ("incomplete",)
+        self.concept("Faucet-Servicing", "one")
+        for name in ("faucet servicing", "faucet-servicing", "Faucet  servicing."):
+            with self.subTest(name=name):
+                self.assertEqual(self.settled_by(name), settled)
+        for variant in ("faucet servicing", "faucet/servicing", "(faucet) servicing"):
+            other = self.concept(variant, "two")
+            for name in ("faucet servicing", "faucet-servicing"):
+                with self.subTest(variant=variant, name=name):
+                    self.assertEqual(self.settled_by(name), open_)
+            other.delete()
+        # Longer labels with the same words are other names
+        self.concept("faucet servicing tools", "three")
+        self.concept("servicing faucet", "four")
+        self.assertEqual(self.settled_by(), settled)
+        # A preferred label against an alternative one
+        self.label(self.steel, "faucet servicing")
+        self.assertEqual(self.settled_by(), open_)
+
+    def test_uniqueness_is_by_concept_within_the_latest_release(self):
+        old = EscoDatasetRelease.objects.create(version="0-old", source_name="test")
+        self.concept("faucet servicing", "one")
+        self.concept("faucet servicing", "one", old)
+        self.concept("faucet-servicing", "retired", old)
+        self.assertEqual(self.settled_by(), ("decorate pastry", "not_needed"))
+        self.concept("faucet-servicing", "two")
+        self.assertEqual(self.settled_by(), ("incomplete",))
+
+    def test_one_concept_in_two_releases_is_the_same_skill(self):
+        old = EscoDatasetRelease.objects.create(version="0-old", source_name="test")
+        earlier = self.concept("overhaul of taps", "one", old)
+        self.concept("faucet servicing", "one")
+        for order in self.mend():
+            result, _ = self.resolve(self.MEND, order, earlier, esco=True)
+            self.assertEqual(self.confirmable(result), [])
+
+    def test_a_positive_claim_is_not_given_one_of_several_exact_concepts(self):
+        self.concept("tap mending", "one")
+        text, claim = "I mend taps", skill("mend taps", "tap mending")
+        self.assertEqual(self.confirmable(analyze(text, skills=[claim])), ["tap mending"])
+        self.concept("tap-mending", "two")
+        self.assertEqual(self.confirmable(analyze(text, skills=[claim])), [])
+
+    def test_preferred_labels_are_read_once_until_they_change(self):
+        names = [f"faucet servicing {number}" for number in range(12)]
+        found = {"decorate pastry": [self.pastry]}
+        for queries in (5, 4, 4):  # The first call also reads the labels
+            with self.assertNumQueries(queries):
+                self.assertEqual(esco_services.exact_esco_concepts([*names, "decorate-pastry"]), found)
+        with self.assertNumQueries(0):
+            self.assertEqual(esco_services.exact_esco_concepts(["", " - "]), {})
+        # An import that renames a skill keeps the counts and updates the release
+        EscoSkill.objects.filter(pk=self.pastry.pk).update(preferred_label="ice-pastry")
+        self.pastry.release.save()
+        self.assertEqual(esco_services.exact_esco_concepts(["ice pastry", "decorate pastry"]), {"ice pastry": [self.pastry]})
 
     def test_only_a_unique_local_name_settles_a_denial(self):
         self.mend()
