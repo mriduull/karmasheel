@@ -708,7 +708,13 @@ def workflow_jobs():
             step = re.sub(r"(?m)^ *#.*\n?", "", "        " + step)
             keys = {"text": step, "name": "", "id": "", "if": "", "run": ""}
             for key, value in re.findall(r"(?m)^        ([\w-]+):(.*(?:\n {9,}.*)*)", step):
-                keys[key] = " ".join(value.split()).removeprefix(">- ")
+                lines = [" ".join(line.split()) for line in value.strip().split("\n")]
+                # "|" keeps the lines, which are separate commands. ">-" joins them.
+                keys[key] = (
+                    "\n".join(lines[1:])
+                    if lines[0] == "|"
+                    else " ".join(lines).removeprefix(">- ")
+                )
             steps.append(keys)
         jobs[job.split(":")[0]] = steps
     return jobs
@@ -725,14 +731,18 @@ def simulate(steps, failing=(), cancelled_at=None):
         cancelled = cancelled or step is cancelled_at
         run = not failed and not cancelled
         if step["if"]:
-            condition = re.fullmatch(r"\$\{\{ (.+) \}\}", step["if"])[1]
-            run = True
+            condition = re.fullmatch(r"\$\{\{ (.+) \}\}", step["if"])
+            if not condition:
+                raise AssertionError(f"unknown condition: {step['if']}")
+            condition, run = condition[1], True
             for term in condition.split(" && "):
                 if term == "!cancelled()":
                     run = run and not cancelled
                     continue
-                name = re.fullmatch(r"steps\.(\w+)\.outcome == 'success'", term)[1]
-                run = run and by_id.get(name) == "success"
+                name = re.fullmatch(r"steps\.(\w+)\.outcome == 'success'", term)
+                if not name:
+                    raise AssertionError(f"unknown condition: {term}")
+                run = run and by_id.get(name[1]) == "success"
             # GitHub adds success() to a condition without a status function.
             if "cancelled()" not in condition:
                 run = run and not failed
@@ -749,9 +759,30 @@ class WorkflowTests(unittest.TestCase):
 
     pip-audit ignores the advisory without conditions, so it may only run after our
     own audit has checked them. These tests read ci.yml; they do not run it.
+
+    They catch mistakes and simple ways to weaken a gate. They cannot catch every
+    change that would, such as one to an action or to another file, so changes to
+    ci.yml still need a review.
     """
 
     AUDITED = ("backend", "backend-embeddings")
+    # The exact commands of the security gates. A pipe, "; true", a missing option or
+    # a lower threshold makes them differ. Change them here only on purpose.
+    COMMANDS = {
+        "inventory": "python -m pip freeze --all | sed 's/+cpu$//' > \"$RUNNER_TEMP/installed.txt\"",
+        "audit_tests": "python -m unittest discover -s scripts",
+        "osv": "python scripts/audit_dependencies.py",
+        "pip_audit": "python -m pip install pip-audit",
+        "ignoring": (
+            "python -m pip_audit --strict --disable-pip --no-deps "
+            f"-r \"$RUNNER_TEMP/installed.txt\" --ignore-vuln {CVE}"
+        ),
+        "smoke": (
+            "python manage.py check --deploy --fail-level ERROR\n"
+            "python manage.py collectstatic --noinput\n"
+            'python -c "from config.wsgi import application; assert application is not None"'
+        ),
+    }
 
     def setUp(self):
         self.jobs = workflow_jobs()
@@ -833,7 +864,44 @@ class WorkflowTests(unittest.TestCase):
                     outcomes, _ = simulate(steps, cancelled_at=step)
                     self.assertEqual(set(outcomes[index:]), {"skipped"})
 
-    def test_no_failure_is_hidden(self):
+    def test_every_job_runs_without_a_condition(self):
+        """A job that is skipped counts as passed on GitHub."""
+        text = WORKFLOW.read_text().split("\njobs:\n", 1)[1]
+        headers = {
+            job.split(":")[0]: set(re.findall(r"(?m)^    ([\w-]+):", job))
+            for job in re.split(r"(?m)^  (?=[\w-]+:$)", text)[1:]
+        }
+        self.assertEqual(
+            list(headers), ["backend", "backend-embeddings", "backend-postgres", "frontend"]
+        )
+        for job, keys in headers.items():
+            with self.subTest(job):
+                # Neither "if" nor "needs", which also skips a job.
+                self.assertLessEqual(
+                    keys,
+                    {"runs-on", "timeout-minutes", "env", "services", "defaults", "steps"},
+                )
+                if job in self.AUDITED:
+                    # "defaults" can replace the shell that stops at the first error.
+                    self.assertNotIn("defaults", keys)
+        self.assertNotRegex(WORKFLOW.read_text(), r"(?m)^defaults:")
+
+    def test_security_gates_run_exactly_the_reviewed_commands(self):
+        for job in self.AUDITED:
+            for name, step in self.parts(job).items():
+                if name not in self.COMMANDS:
+                    continue
+                with self.subTest(job=job, step=name):
+                    self.assertEqual(step["run"], self.COMMANDS[name])
+                    # GitHub uses pipefail only where bash is named, and the package
+                    # list has a pipe. Any other shell might ignore errors.
+                    shell = step.get("shell", "").split(" #")[0]
+                    self.assertEqual(shell, "bash" if name == "inventory" else "")
+
+    def test_the_smoke_test_uses_production_settings(self):
+        self.assertIn('DJANGO_DEBUG: "False"', self.parts("backend")["smoke"]["text"])
+
+    def test_no_common_way_of_hiding_a_failure_is_used(self):
         text = WORKFLOW.read_text()
         for hiding in ("continue-on-error", "always()", "failure()", "||", "set +e", "exit 0"):
             self.assertNotIn(hiding, text)
@@ -842,11 +910,6 @@ class WorkflowTests(unittest.TestCase):
                 with self.subTest(job=job, step=step["run"] or step["text"]):
                     # Fails if a step can fail without failing its job.
                     self.assertTrue(simulate(steps, [step])[1])
-
-    def test_a_failed_package_list_is_not_hidden_by_its_pipe(self):
-        for job in self.AUDITED:
-            # GitHub uses pipefail only where bash is named.
-            self.assertEqual(self.parts(job)["inventory"]["shell"].split(" #")[0], "bash")
 
     def test_every_job_that_ignores_an_advisory_runs_the_guarded_audit_first(self):
         ignoring = [
@@ -859,10 +922,6 @@ class WorkflowTests(unittest.TestCase):
         accepted = {advisory for _, _, advisory in audit.ACCEPTED}
         for job in ignoring:
             steps, parts = self.jobs[job], self.parts(job)
-            self.assertEqual(parts["osv"]["run"], "python scripts/audit_dependencies.py")
-            self.assertEqual(
-                parts["audit_tests"]["run"], "python -m unittest discover -s scripts"
-            )
             order = [steps.index(parts[name]) for name in ("audit_tests", "osv", "ignoring")]
             self.assertEqual(order, sorted(order))
             # Named directly, not only through another step.

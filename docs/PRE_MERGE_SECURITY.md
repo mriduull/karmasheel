@@ -180,6 +180,17 @@ A job that exceeds its time limit is cancelled, so tests that hang still prevent
 `WorkflowTests` in `scripts/test_audit_dependencies.py` reads the conditions from `ci.yml` and follows them
 through these cases. It simulates GitHub's rules and does not run the workflow.
 
+It also fails when:
+
+- A job is missing or gets a condition (`if` or `needs`). GitHub counts a skipped job as passed.
+- The command of a security step in either backend job differs from the reviewed one. This covers
+  `| cat`, `; true`, a missing `--strict` and a lower failure level in the production check.
+- One of these steps gets another shell, or `continue-on-error`, `always()` or `||` appears.
+
+This catches mistakes and simple weakenings, not every possible one. It does not see changes to the
+actions, the runner, other files, or repository settings, and someone who can change the workflow can
+change the tests too. Changes to `ci.yml` still need a review.
+
 ## Frontend packages
 
 Fixed on 2026-12-22. `npm audit` had reported 10 vulnerable packages (1 critical, 5 high, 4 moderate),
