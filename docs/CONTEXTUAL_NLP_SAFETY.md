@@ -49,7 +49,7 @@ Known limitations that can still let a wrong suggestion through:
 - Other wording of inability, such as "I struggle with" or `gahro`, is not recognized.
 - `na ... na` split across sentences is not paired.
 - A possible contradiction is missed if E5 returns no shared candidate, if the
-  denied claim's exact name is a different skill of the same taxonomy, or if the
+  denied claim's exact name belongs only to a different skill of the same taxonomy, or if the
   provider leaves the denied claim out of its answer.
 - `unresolved_qualifiers`, `review_reason` and `contradiction_check` are not shown
   in the interface yet, so a user does not see that a detail was left out or why a
@@ -66,6 +66,9 @@ Known conservative rejections, which leave a valid skill for manual review:
 - "electrical wiring in a house" for house wiring and "leakage in pipes" for
   leaking pipe repair, which read like places; `बाइक` for motorcycle repair; and a
   specific taxonomy skill for a general phrase, such as tap repair without "leaking".
+- A general skill whose specific form is denied, such as "I cook, but not Nepali
+  food" or "I repair locks. I do not repair steel locks.", unless the denied form
+  has its own exact name in the taxonomy.
 - Related but different skills, if one is denied and shares an E5 candidate with
   the other. In a sample of 90 skills this affected about 1% of pairs from
   different subcategories and 23% of pairs within one. The sample describes the
@@ -89,23 +92,27 @@ These fidelity checks run on every provider answer, using the word lists in
   Entries that rest on overlapping words are the same claim whatever they are
   called, unless the text itself excludes the denied part ("all locks except steel
   locks"). Entries on different words are the same claim only if they lead to the
-  same skill and are not separate. They are separate when they stand in different
-  predicates and the denied one states a detail the other lacks ("I cook, but not
-  Nepali food"). A final check repeats this once every pathway has resolved its
+  same skill and stand in one predicate or state no different detail. With such a
+  detail ("I cook, but not Nepali food") the positive claim is not denied, only
+  reviewed as described next. A final check repeats this once every pathway has resolved its
   skill (text scan, names, ESCO and E5), using approved equivalent local-ESCO
   mappings. Denied claims are never sent to a provider.
 - **Possible contradictions.** Differently worded claims may mean the same skill
-  ("I mend taps. I do not service faucets."). If a denied claim has no exact name
-  in the taxonomy of the offered skill, and the text does not set it apart (by an
-  explicit exclusion, or by a material or cuisine that only the denial states), both
-  claims are looked up in the local E5 index: at most eight denied and eight
-  positive claims per analysis, with no provider request. The offer becomes
-  review-only (`possible_contradiction`) if the offered skill is a candidate for
-  the denied claim, or if both share an ESCO candidate. This is a sign of a
-  conflict, not proof: the claim is not marked as denied. If E5 is off or
-  unavailable, an index is missing or stale, or the limit is reached, the offer is
-  also review-only (`contradiction_not_checked`). `contradiction_check` reports
-  `not_needed`, `complete` or `incomplete`.
+  ("I mend taps. I do not service faucets."). Only two things settle that a denial
+  means something else: the positive phrase itself excludes it ("all locks except
+  steel locks"), or its name belongs to exactly one skill in the taxonomy of the
+  offered skill, and that is a different one. A name shared by several skills
+  settles nothing, and neither does a stated material, cuisine or other detail:
+  "at a steel factory" says nothing about the faucets.
+  If both claims lead to the same skill, the offer is review-only
+  (`possible_contradiction`). Otherwise both are looked up in the local E5 index:
+  at most eight denied and eight positive claims per analysis, with no provider
+  request. The offer is review-only if the offered skill is a candidate for the
+  denied claim, or if both share an ESCO candidate. This is a sign of a conflict,
+  not proof: the claim is not marked as denied. If E5 is off or unavailable, an
+  index is missing or stale, or the limit is reached, the offer is also review-only
+  (`contradiction_not_checked`). `contradiction_check` reports `not_needed`,
+  `complete` or `incomplete`.
 - **Specialization.** Every recognized qualifier in a name needs affirmative
   evidence in the text; a lack of contradiction is not enough. Evidence is the word
   itself, a synonym, a translation or a spelling. Broader and narrower words,

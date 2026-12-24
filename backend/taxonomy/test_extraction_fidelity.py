@@ -488,10 +488,19 @@ class PipelineTests(TestCase):
         self.assertEqual(result["contextual_skills"][0]["unresolved_qualifiers"], ["Nepali"])
         self.assertEqual((result["language"], result["provider_language"]), ("ne-romanized", "ne"))
 
-    def test_denying_a_specific_skill_does_not_hide_the_general_one(self):
-        result = analyze("Khana pakauchu tara Nepali khana banauna aaudaina.", language="ne-romanized", skills=[
-            skill("Khana pakauchu", "food cooking"), skill("khana banauna", "food cooking", negated=True)])
-        self.assertEqual(self.names(result), ["Food Cooking"])
+    def test_denying_a_specific_skill_keeps_the_general_one(self):
+        """Confirmable if the denial has its own exact skill, otherwise for review."""
+        text = "Khana pakauchu tara Nepali khana banauna aaudaina."
+        general = skill("Khana pakauchu", "food cooking")
+        named = skill("Nepali khana banauna", "nepali food cooking", negated=True)
+        for order in ([general, named], [named, general]):
+            result = analyze(text, language="ne-romanized", skills=order)
+            self.assertEqual((self.names(result), result["contradiction_check"]), (["Food Cooking"], "not_needed"))
+        result = analyze(text, language="ne-romanized", skills=[general, skill("khana banauna", "food cooking", negated=True)])
+        self.assertEqual(self.names(result), [])
+        self.assertEqual([(i["name"], i["review_reason"]) for i in result["local_skill_review_suggestions"]],
+                         [("Food Cooking", "possible_contradiction")])
+        self.assertEqual(result["contextual_skills"][0]["assertion_type"], "positive_worker_ability")
         self.assertEqual(result["negated_skills"][0]["normalized_english"], "food cooking")
         self.assertEqual(result["contextual_skills"][1]["unresolved_qualifiers"], ["Nepali"])
 
@@ -683,13 +692,14 @@ class CanonicalTargetTests(TestCase):
             ("I mend leaking taps and locks", skill("mend leaking taps", "tap mending"), skill("locks", "lock repair", negated=True)),
             ("I mend leaking taps but I cannot weld steel frames", skill("mend leaking taps", "tap mending"),
              skill("weld steel frames", "frame welding")),
-            # The same skill, with a stated difference
-            ("I mend leaking taps. I do not mend leaking marble taps.", skill("mend leaking taps", "tap mending"),
-             skill("mend leaking marble taps", "leaking tap repair")),
         ):
+            lookups = {
+                positive.phrase: SkillCandidates([self.leaking], [self.pastry]),
+                denied.phrase: SkillCandidates([self.general], [self.steel]),
+            }
             for order in self.both_orders(positive, denied):
                 with self.subTest(claims=[(claim.phrase, claim.negated) for claim in order]):
-                    self.assertEqual(self.confirmable(self.resolve(text, order, self.leaking)[0]), ["Leaking Tap Repair"])
+                    self.assertEqual(self.confirmable(self.resolve(text, order, self.leaking, lookups=lookups)[0]), ["Leaking Tap Repair"])
         # An exception stated inside the positive phrase
         for order in self.both_orders(skill("repair all locks except steel locks", "lock repair"),
                                       skill("steel locks", "steel lock repair", negated=True)):
@@ -707,16 +717,86 @@ class CanonicalTargetTests(TestCase):
                 "lock work": unrelated, "repair locks": other, "do lock work": other})
             self.assertEqual([i["input_phrase"] for i in result["local_skill_suggestions"]], ["repair locks"])
 
-    def test_separate_claims_are_kept_in_both_orders(self):
-        for text, positive, denied, expected in (
-            ("I repair locks. I do not repair steel locks.", skill("repair locks", "lock repair"),
-             skill("repair steel locks", "lock repair", negated=True), ["Lock Repair"]),
-            ("I repair locks but I am unable to weld steel frames", skill("repair locks", "lock repair"),
-             skill("weld steel frames", "frame welding"), ["Lock Repair"]),
-        ):
-            for order in ([positive, denied], [denied, positive]):
-                with self.subTest(text=text, first=order[0].phrase):
-                    self.assertEqual(self.confirmable(analyze(text, skills=order)), expected)
+    def test_an_unrelated_denial_keeps_an_exact_match_in_both_orders(self):
+        positive, denied = skill("repair locks", "lock repair"), skill("weld steel frames", "frame welding")
+        for order in self.both_orders(positive, denied):
+            with self.subTest(first=order[0].phrase):
+                result, _ = self.resolve("I repair locks but I am unable to weld steel frames", order, self.general, lookups={
+                    "repair locks": SkillCandidates([self.general], [self.pastry]),
+                    "weld steel frames": SkillCandidates([self.leaking], [self.steel])})
+                self.assertEqual(self.confirmable(result), ["Lock Repair"])
+
+    def test_a_stated_material_does_not_settle_a_denial_of_the_same_skill(self):
+        for denied in ("repair steel locks", "repair locks at a steel factory", "repair locks for steel workers"):
+            for order in self.both_orders(skill("mend locks", "lock repair"), skill(denied, "lock repair", negated=True)):
+                with self.subTest(denied=denied, first=order[0].phrase):
+                    result = analyze(f"I mend locks. I do not {denied}.", skills=order)
+                    self.assertEqual(self.confirmable(result), [])
+                    self.assertEqual([i["name"] for i in result["local_skill_review_suggestions"] if "review_reason" in i], ["Lock Repair"])
+                    self.assertEqual([i["phrase"] for i in result["negated_skills"]], [denied])
+
+    def test_an_incidental_material_does_not_bypass_the_check(self):
+        self.mend()
+        for detail in ("at a steel factory", "for steel workers", "in a Nepali restaurant", "with wooden handles"):
+            text = f"I mend taps. I do not service faucets {detail}."
+            for phrase in (f"service faucets {detail}", "service faucets"):
+                for order in self.both_orders(skill("mend taps", "tap mending"), skill(phrase, "faucet servicing", negated=True)):
+                    for found, reason, check in (
+                        (SkillCandidates([self.tap], [self.pastry]), "possible_contradiction", "complete"),
+                        (None, "contradiction_not_checked", "incomplete"),
+                    ):
+                        with self.subTest(detail=detail, phrase=phrase, first=order[0].phrase, reason=reason):
+                            result, sent = self.resolve(text, order, self.tap, lookups={
+                                "mend taps": SkillCandidates([self.tap], [self.steel]), phrase: found})
+                            self.assert_review_only(result, "Tap Overhaul", reason, check)
+                            self.assertEqual(sent, ["mend taps"])
+
+    def label(self, concept, label):
+        EscoSkillLabel.objects.create(skill=concept, language="en", kind="alternative", label=label, normalized_label=label)
+
+    def test_only_a_unique_esco_label_settles_a_denial(self):
+        self.mend()
+        order = [skill("mend taps", "tap mending"), skill("service faucets", "faucet servicing", negated=True)]
+        lookups = {"mend taps": SkillCandidates([], [self.pastry]), "service faucets": None}
+        self.label(self.steel, "faucet servicing")
+        for skills in (order, order[::-1]):
+            result, _ = self.resolve(self.MEND, skills, self.pastry, esco=True, lookups=lookups)
+            self.assertEqual((self.confirmable(result), result["contradiction_check"]), (["decorate pastry"], "not_needed"))
+        self.label(self.faucets, "faucet servicing")
+        for skills in (order, order[::-1]):
+            # Neither concept is chosen, so the denial must be looked up
+            result, _ = self.resolve(self.MEND, skills, self.pastry, esco=True, lookups=lookups)
+            self.assert_review_only(result, "decorate pastry", "contradiction_not_checked", "incomplete")
+            self.assertIn(["service faucets"], self.retrieved)
+            # Either of them is a possible match for the denial
+            result, _ = self.resolve(self.MEND, skills, self.faucets, esco=True, lookups={"service faucets": None})
+            self.assert_review_only(result, "replace faucets", "possible_contradiction")
+
+    def test_a_duplicate_label_beyond_the_search_limit_is_found(self):
+        self.mend()
+        for number in range(6):
+            EscoSkill.objects.create(
+                release=self.steel.release, concept_uri=f"http://example.test/skill/a{number}",
+                preferred_label=f"a{number} faucet servicing", skill_type="skill/competence", status="released")
+        for concept in (self.steel, self.faucets):
+            self.label(concept, "faucet servicing")
+        for skills in self.both_orders(skill("mend taps", "tap mending"), skill("service faucets", "faucet servicing", negated=True)):
+            result, _ = self.resolve(self.MEND, skills, self.faucets, esco=True, lookups={"service faucets": None})
+            self.assert_review_only(result, "replace faucets", "possible_contradiction")
+
+    def test_only_a_unique_local_name_settles_a_denial(self):
+        self.mend()
+        lookups = {"mend taps": SkillCandidates([self.tap], [self.steel]), "service faucets": None}
+        order = [skill("mend taps", "tap mending"), skill("service faucets", "faucet servicing", negated=True)]
+        SkillAlias.objects.create(skill=self.general, phrase="faucet servicing", language="EN")
+        for skills in (order, order[::-1]):
+            result, _ = self.resolve(self.MEND, skills, self.tap, lookups=lookups)
+            self.assertEqual((self.confirmable(result), result["contradiction_check"]), (["Tap Overhaul"], "not_needed"))
+        # Now also the name of another skill
+        SkillTag.objects.create(subcategory=self.leaking.subcategory, name="Faucet Servicing")
+        for skills in (order, order[::-1]):
+            result, _ = self.resolve(self.MEND, skills, self.tap, lookups=lookups)
+            self.assert_review_only(result, "Tap Overhaul", "contradiction_not_checked", "incomplete")
 
     MEND = "I mend taps. I do not service faucets."
 
@@ -773,13 +853,11 @@ class CanonicalTargetTests(TestCase):
                     self.assertEqual(self.confirmable(result), ["replace faucets" if esco else "Tap Overhaul"])
                     self.assertEqual((result["contradiction_check"], sent), ("complete", ["mend taps"]))
 
-    def test_settled_or_separate_denials_need_no_lookup(self):
+    def test_a_settled_denial_needs_no_lookup(self):
         self.mend()
         for text, denied in (
             # The denied name is another skill of the same taxonomy
             ("I mend taps. I do not repair locks.", skill("repair locks", "lock repair")),
-            # The text states the difference
-            ("I mend taps. I do not mend marble taps.", skill("mend marble taps", "marble tap mending")),
         ):
             for order in self.both_orders(skill("mend taps", "tap mending"), denied):
                 with self.subTest(text=text, first=order[0].phrase):
