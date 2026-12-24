@@ -697,28 +697,204 @@ class FingerprintTests(unittest.TestCase):
         )
 
 
+def workflow_jobs():
+    """{job: [step]} of ci.yml, each step with its text, name, id, if and run."""
+    jobs = {}
+    text = WORKFLOW.read_text().split("\njobs:\n", 1)[1]
+    for job in re.split(r"(?m)^  (?=[\w-]+:$)", text)[1:]:
+        steps = []
+        for step in re.split(r"(?m)^      - ", job.split("    steps:\n", 1)[1])[1:]:
+            # Comments between two steps belong to neither.
+            step = re.sub(r"(?m)^ *#.*\n?", "", "        " + step)
+            keys = {"text": step, "name": "", "id": "", "if": "", "run": ""}
+            for key, value in re.findall(r"(?m)^        ([\w-]+):(.*(?:\n {9,}.*)*)", step):
+                keys[key] = " ".join(value.split()).removeprefix(">- ")
+            steps.append(keys)
+        jobs[job.split(":")[0]] = steps
+    return jobs
+
+
+def simulate(steps, failing=(), cancelled_at=None):
+    """Follow GitHub's rules: the outcome of each step, and whether the job fails.
+
+    A step without a condition runs only while no step has failed. This does not run
+    the steps, and it understands only the conditions that ci.yml uses.
+    """
+    outcomes, by_id, failed, cancelled = [], {}, False, False
+    for step in steps:
+        cancelled = cancelled or step is cancelled_at
+        run = not failed and not cancelled
+        if step["if"]:
+            condition = re.fullmatch(r"\$\{\{ (.+) \}\}", step["if"])[1]
+            run = True
+            for term in condition.split(" && "):
+                if term == "!cancelled()":
+                    run = run and not cancelled
+                    continue
+                name = re.fullmatch(r"steps\.(\w+)\.outcome == 'success'", term)[1]
+                run = run and by_id.get(name) == "success"
+            # GitHub adds success() to a condition without a status function.
+            if "cancelled()" not in condition:
+                run = run and not failed
+        outcome = "skipped" if not run else "failure" if step in failing else "success"
+        failed = failed or outcome == "failure"
+        outcomes.append(outcome)
+        if step["id"]:
+            by_id[step["id"]] = outcome
+    return outcomes, failed
+
+
 class WorkflowTests(unittest.TestCase):
-    """pip-audit ignores the advisory without conditions, so CI must also run our audit."""
+    """The audits must run after failed tests, and nothing may hide a failure.
+
+    pip-audit ignores the advisory without conditions, so it may only run after our
+    own audit has checked them. These tests read ci.yml; they do not run it.
+    """
+
+    AUDITED = ("backend", "backend-embeddings")
+
+    def setUp(self):
+        self.jobs = workflow_jobs()
+
+    def find(self, job, text):
+        (step,) = [step for step in self.jobs[job] if text in step["run"]]
+        return step
+
+    def parts(self, job):
+        """The steps that the scenarios refer to."""
+        parts = {
+            "install": self.find(job, "pip install -r requirements.txt"),
+            "tests": self.find(job, "manage.py test"),
+            "inventory": self.find(job, "pip freeze"),
+            "audit_tests": self.find(job, "unittest discover -s scripts"),
+            "osv": self.find(job, "scripts/audit_dependencies.py"),
+            "pip_audit": self.find(job, "pip install pip-audit"),
+            "ignoring": self.find(job, "--ignore-vuln"),
+        }
+        if job == "backend":
+            parts["smoke"] = self.find(job, "check --deploy")
+        return parts
+
+    def assert_scenario(self, failing, skipped):
+        """Only the named steps are skipped, and the job fails if a step does."""
+        for job in self.AUDITED:
+            parts = self.parts(job)
+            with self.subTest(job=job, failing=failing):
+                steps = self.jobs[job]
+                outcomes, failed = simulate(steps, [parts[name] for name in failing])
+                result = {
+                    name: outcomes[steps.index(step)] for name, step in parts.items()
+                }
+                self.assertEqual(
+                    {name for name, outcome in result.items() if outcome == "skipped"},
+                    skipped & set(parts),
+                )
+                self.assertEqual(failed, bool(failing))
+
+    def test_everything_succeeds(self):
+        self.assert_scenario([], set())
+
+    def test_failed_application_tests_skip_no_audit(self):
+        self.assert_scenario(["tests"], set())
+
+    def test_any_failed_check_between_installation_and_audit_skips_no_audit(self):
+        for job in self.AUDITED:
+            steps, parts = self.jobs[job], self.parts(job)
+            first, last = steps.index(parts["install"]), steps.index(parts["inventory"])
+            for step in steps[first + 1 : last]:
+                with self.subTest(job=job, step=step["run"]):
+                    outcomes, failed = simulate(steps, [step])
+                    self.assertEqual(set(outcomes[last:]), {"success"})
+                    self.assertTrue(failed)
+
+    def test_failed_installation_skips_everything_that_needs_it(self):
+        everything = set(self.parts("backend"))
+        self.assert_scenario(["install"], everything - {"install"})
+
+    def test_failed_inventory_skips_the_vulnerability_checks(self):
+        self.assert_scenario(["inventory"], {"osv", "pip_audit", "ignoring"})
+
+    def test_failed_verification_of_the_exception_never_ignores_the_advisory(self):
+        self.assert_scenario(["audit_tests"], {"pip_audit", "ignoring"})
+        # A refused exception, another vulnerability and an unreachable service.
+        self.assert_scenario(["osv"], {"pip_audit", "ignoring"})
+        self.assert_scenario(["tests", "osv"], {"pip_audit", "ignoring"})
+        self.assert_scenario(["tests", "audit_tests", "osv"], {"pip_audit", "ignoring"})
+
+    def test_failed_pip_audit_fails_the_job(self):
+        self.assert_scenario(["pip_audit"], {"ignoring"})
+        self.assert_scenario(["ignoring"], set())
+        self.assert_scenario(["tests", "ignoring"], set())
+
+    def test_nothing_starts_after_cancellation(self):
+        for job, steps in self.jobs.items():
+            for index, step in enumerate(steps):
+                with self.subTest(job=job, step=index):
+                    outcomes, _ = simulate(steps, cancelled_at=step)
+                    self.assertEqual(set(outcomes[index:]), {"skipped"})
+
+    def test_no_failure_is_hidden(self):
+        text = WORKFLOW.read_text()
+        for hiding in ("continue-on-error", "always()", "failure()", "||", "set +e", "exit 0"):
+            self.assertNotIn(hiding, text)
+        for job, steps in self.jobs.items():
+            for step in steps:
+                with self.subTest(job=job, step=step["run"] or step["text"]):
+                    # Fails if a step can fail without failing its job.
+                    self.assertTrue(simulate(steps, [step])[1])
+
+    def test_a_failed_package_list_is_not_hidden_by_its_pipe(self):
+        for job in self.AUDITED:
+            # GitHub uses pipefail only where bash is named.
+            self.assertEqual(self.parts(job)["inventory"]["shell"].split(" #")[0], "bash")
 
     def test_every_job_that_ignores_an_advisory_runs_the_guarded_audit_first(self):
-        text = WORKFLOW.read_text()
-        jobs = re.split(r"(?m)^  (?=[\w-]+:$)", text.split("\njobs:\n", 1)[1])
-        ignoring = [job for job in jobs if "--ignore-vuln" in job]
-        self.assertEqual(
-            [job.split(":")[0] for job in ignoring], ["backend", "backend-embeddings"]
-        )
+        ignoring = [
+            job
+            for job, steps in self.jobs.items()
+            if any("--ignore-vuln" in step["text"] for step in steps)
+        ]
+        self.assertEqual(ignoring, list(self.AUDITED))
+        self.assertEqual(WORKFLOW.read_text().count("--ignore-vuln"), len(ignoring))
         accepted = {advisory for _, _, advisory in audit.ACCEPTED}
         for job in ignoring:
-            steps = re.split(r"(?m)^      - ", job)
-            runs = [i for i, step in enumerate(steps) if "scripts/audit_dependencies.py" in step]
-            ignores = [i for i, step in enumerate(steps) if "--ignore-vuln" in step]
-            self.assertEqual(len(runs), 1)
-            self.assertLess(runs[0], min(ignores))
-            self.assertRegex(steps[runs[0]], r"run: python scripts/audit_dependencies\.py\s*(#|$)")
-            for step in (steps[runs[0]], *(steps[i] for i in ignores)):
-                self.assertNotRegex(step, r"(?m)^\s+if:|\|\|")
-            self.assertNotIn("continue-on-error", job)
-            self.assertLessEqual(set(re.findall(r"--ignore-vuln[ =](\S+)", job)), accepted)
+            steps, parts = self.jobs[job], self.parts(job)
+            self.assertEqual(parts["osv"]["run"], "python scripts/audit_dependencies.py")
+            self.assertEqual(
+                parts["audit_tests"]["run"], "python -m unittest discover -s scripts"
+            )
+            order = [steps.index(parts[name]) for name in ("audit_tests", "osv", "ignoring")]
+            self.assertEqual(order, sorted(order))
+            # Named directly, not only through another step.
+            for name in ("inventory", "audit_tests", "osv"):
+                self.assertEqual(parts[name]["id"], name)
+                self.assertIn(
+                    f"steps.{name}.outcome == 'success'", parts["ignoring"]["if"]
+                )
+            ignored = re.findall(r"--ignore-vuln[ =](\S+)", parts["ignoring"]["run"])
+            self.assertEqual(len(ignored), 1)
+            self.assertLessEqual(set(ignored), accepted)
+
+    def test_every_backend_test_run_is_still_there(self):
+        runs = {
+            job: [step["run"] for step in steps if "manage.py test" in step["run"]]
+            for job, steps in self.jobs.items()
+        }
+        self.assertEqual(
+            runs,
+            {
+                "backend": ["python manage.py test --settings=config.test_settings"],
+                "backend-embeddings": [
+                    "python manage.py test taxonomy.test_embeddings "
+                    "taxonomy.test_embedding_index taxonomy.test_groq_retrieval_evaluation "
+                    "--settings=config.test_settings"
+                ],
+                "backend-postgres": [
+                    "python manage.py test --settings=config.ci_postgres_settings"
+                ],
+                "frontend": [],
+            },
+        )
 
 
 if __name__ == "__main__":

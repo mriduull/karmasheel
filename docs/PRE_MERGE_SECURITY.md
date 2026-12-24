@@ -104,9 +104,8 @@ supply chain:
   Render's build does not run the audit.
 
 `pip-audit` in CI ignores the advisory without conditions, because it has no way to express them. The
-guarded audit runs before it in both jobs, so a refused exception fails the job. A test checks this
-order, that neither step can be skipped or ignored, and that `pip-audit` ignores nothing else. Running
-`pip-audit` alone is not enough.
+guarded audit runs before it in both jobs, so a refused exception fails the job. `pip-audit` starts only
+if the guarded audit and its own tests have passed. Running `pip-audit` alone is not enough.
 
 When the exception is refused, upgrade Pillow or remove the use, then run the photo and CV tests. When
 Pillow is fixed, delete the exception from `ACCEPTED` in the script and from `--ignore-vuln` in
@@ -159,6 +158,27 @@ takes about 40 to 70 seconds, mostly for the `ImageMath` search. Its tests need 
 ```bash
 python -m unittest discover -s scripts
 ```
+
+### In CI, also when application tests fail
+
+Until 2026-12-23 a failed application test skipped the audits of its job. Now, in both backend jobs:
+
+| Step | Runs if these steps succeeded |
+|---|---|
+| List the installed packages | Installation |
+| Offline tests of the audit | Installation |
+| OSV, with the guard | Installation, package list |
+| `pip-audit`, which ignores the accepted advisory | Package list, offline tests, OSV, installation of `pip-audit` |
+| Production settings and startup (`backend` only) | Installation |
+
+Any failed step still fails its job, and nothing is skipped silently: a step is only skipped when one that
+it needs failed, or when the run is cancelled. When OSV fails for any reason, also because the service is
+down, `pip-audit` does not run, because nothing has then verified the exception that it applies.
+
+A job that exceeds its time limit is cancelled, so tests that hang still prevent the audits.
+
+`WorkflowTests` in `scripts/test_audit_dependencies.py` reads the conditions from `ci.yml` and follows them
+through these cases. It simulates GitHub's rules and does not run the workflow.
 
 ## Frontend packages
 
