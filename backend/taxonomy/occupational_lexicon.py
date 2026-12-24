@@ -18,31 +18,32 @@ DEVANAGARI_RE = re.compile(r"[\u0904-\u0939\u0958-\u0961\u0972-\u097F]")
 @dataclass(frozen=True)
 class Qualifier:
     english: str
-    source: re.Pattern  # the word as users write it, in either script
-    covers: re.Pattern  # English wording that already carries the meaning
-    claims: re.Pattern  # English wording that needs evidence for this meaning
-    evidence: re.Pattern  # ``source`` and other wording that supports the claim
+    source: re.Pattern  # the meaning as users write it, in either script
+    claims: re.Pattern  # the same meaning in an English skill name
 
 
-def _qualifier(english, latin, devanagari="", covers="", claims="", also=""):
-    """``claims`` leaves out trades ("masonry") that ``covers`` accepts; ``also``
-    lists synonyms and inflections that support a claim but are not the word itself."""
+def _qualifier(english, latin, devanagari="", claims=""):
+    """One meaning. Every form must be a synonym, translation, spelling or inflection.
+
+    A form is evidence that the text states this meaning, so a broader or narrower
+    word, a related tool, material or activity, or a word with another common
+    meaning must not be listed. Leaving a form out only means manual review.
+    """
     forms = [rf"(?:{latin})"] + ([rf"(?:{devanagari}){_CASE}"] if devanagari else [])
-    evidence = [*forms, *([rf"(?:{also}){_CASE}"] if also else [])]
     return Qualifier(
         english, re.compile(f"{_START}(?:{'|'.join(forms)}){_END}", re.IGNORECASE),
-        re.compile(rf"\b(?:{covers or re.escape(english)})", re.IGNORECASE),
-        re.compile(rf"\b(?:{claims or covers or re.escape(english)})\b", re.IGNORECASE),
-        re.compile(f"{_START}(?:{'|'.join(evidence)}){_END}", re.IGNORECASE),
+        re.compile(rf"\b(?:{claims or re.escape(english)})\b", re.IGNORECASE),
     )
 
 
-# Words with a common second meaning are left out: "iron" (ironing), "pani"
-# (water / also), "bas" (bus / bamboo), "sun" (gold / listen).
+# Left out for a second meaning: "iron" (ironing), "pani" (water, also), "bas" (bus,
+# bamboo), "sun" (gold, listen), "chhala" (leather, skin), "sisa" (glass, lead),
+# "nal" (tap, pipe), "kal" (tap, machine), "bike" (motorcycle, bicycle), "cab" (taxi,
+# driver's cabin), "uni" (woollen, they), "inside"/"bhitra" (interior, a place).
 _D = r"[\u0900-\u097F]*"
 NATIONALITIES = (
-    _qualifier("Nepali", "nepali|nepalese", "नेपाली", "nepal", "nepali|nepalese"),
-    _qualifier("Newari", "newari|newar|newa", "नेवारी|नेवार", "newa", "newari?|newa"),
+    _qualifier("Nepali", "nepali|nepalese", "नेपाली", "nepali|nepalese"),
+    _qualifier("Newari", "newari|newar|newa", "नेवारी|नेवार", "newari?|newa"),
     _qualifier("Thakali", "thakali", "थकाली"),
     _qualifier("Indian", "indian", "इन्डियन|भारतीय"),
     _qualifier("Chinese", "chinese", "चाइनिज|चिनियाँ"),
@@ -53,69 +54,64 @@ NATIONALITIES = (
     _qualifier("Japanese", "japanese", "जापानी|जापानिज"),
 )
 MATERIALS = (
-    _qualifier("wooden", "wood|wooden|timber|kath", "काठ", "wood|timber|carpent|joiner", "wood|wooden|timber",
-               "lumber|plywood|daura|lakdi|लकडी|दाउरा|प्लाइउड"),
-    _qualifier("bamboo", "bamboo|baans|bans", "बाँस", also="बास"),
+    _qualifier("wooden", "wood|wooden|timber|kath|lakdi", "काठ|लकडी", "wood|wooden|timber"),
+    _qualifier("bamboo", "bamboo|baans|bans", "बाँस"),
     _qualifier("marble", "marble|marbal", "मार्बल|संगमरमर"),
-    _qualifier("brick", "bricks?|itta|inta", "इँटा|इटा|ईंटा", "brick|mason", "bricks?|bricklaying", "bricklay\\w*"),
-    _qualifier("stone", "stones?|dhunga", "ढुङ्गा|ढुंगा", "stone|rock|mason", "stones?", "rocks?|gitti|गिट्टी"),
-    _qualifier("steel", "steel", "स्टिल", also="stainless|rebar|इस्पात"),
-    _qualifier("aluminium", "alumin(?:i)?um", "आल्मुनियम|एल्युमिनियम", "alumin", "alumin(?:i)?um", "almuniam|आलमुनियम"),
-    _qualifier("glass", "glass|kaanch", "काँच|सिसा", "glass|glaz", "glass", "sisa|aina|ऐना|शिसा"),
-    _qualifier("concrete", "concrete", "कंक्रिट", also="dhalan|rcc|formwork|ढलान"),
-    _qualifier("cement", "cement", "सिमेन्ट", also="simenti|सिमेन्टी"),
-    _qualifier("leather", "leather|chhala", "छाला"),
-    _qualifier("silk", "silk|resham", "रेशम|सिल्क", also="reshmi|रेशमी"),
-    _qualifier("woollen", "wool|woollen|woolen", "ऊन|ऊनी", "wool", "wool|woollen|woolen", "oon|uni|उन|उनी"),
+    _qualifier("brick", "bricks?|bricklaying|itta|inta", "इँटा|इटा|ईंटा", "bricks?|bricklaying"),
+    _qualifier("stone", "stones?|dhunga", "ढुङ्गा|ढुंगा", "stones?"),
+    _qualifier("steel", "steel", "स्टिल|इस्पात"),
+    _qualifier("aluminium", "alumin(?:i)?um|almuniam", "आल्मुनियम|आलमुनियम|एल्युमिनियम", "alumin(?:i)?um"),
+    _qualifier("glass", "glass|kaanch", "काँच"),
+    _qualifier("concrete", "concrete", "कंक्रिट"),
+    _qualifier("cement", "cement|simenti", "सिमेन्ट|सिमेन्टी"),
+    _qualifier("leather", "leather", "लेदर"),
+    _qualifier("silk", "silk|resham|reshmi", "रेशम|रेशमी|सिल्क"),
+    _qualifier("woollen", "wool|woollen|woolen|oon", "ऊन|ऊनी", "wool|woollen|woolen"),
 )
 LEAKING = (
-    _qualifier("leaking", "leak|leaks|leaking|leaky|chuhine", "चुहिने|चुहिएको|चुहावट", "leak", r"leak\w*",
-               rf"leak\w+|drip\w*|chuh[ei]\w*|chuha(?:wa|u)t|tapk\w+|चुहि{_D}|लिक"),
+    _qualifier("leaking", r"leak|leaks|leaking|leaky|leaked|leakages?|chuh[ei]\w*|chuha(?:wa|u)t", rf"चुहि{_D}|चुहावट|लिक",
+               "leak|leaks|leaking|leaky|leaked|leakages?"),
 )
 _SEWING = (
-    _qualifier("sewing", "sewing(?= machine)|silai(?= (?:machine|mesin))", "सिलाइ(?= मेसिन)|सिलाई(?= मेसिन)",
-               "sew|tailor|stitch", r"sewing(?= machine)", rf"sew\w*|stitch\w*|tailor\w*|sila[iu]\w*|सिला{_D}"),
+    _qualifier("sewing", "(?:sewing|stitching|silai|silaune)(?= (?:machines?|mesin))", "(?:सिलाइ|सिलाई|सिलाउने)(?= मेसिन)",
+               "(?:sewing|stitching)(?= machine)"),
 )
-# Objects have many names, so their evidence is broad: only a name whose object
-# the text does not mention in any known way is unsupported.
 QUALIFIERS = (
     *NATIONALITIES, *MATERIALS, *LEAKING, *_SEWING,
     # Equipment and vehicles
-    _qualifier("forklift", "forklift", "फोर्कलिफ्ट", also="fork lift|फोर्क लिफ्ट"),
-    _qualifier("excavator", "excavator|jcb", "एक्साभेटर|जेसीबी", "excavat|jcb|digger|backhoe", "excavators?|jcb|backhoe",
-               "excavators|diggers?|backhoe|dozer|डोजर|स्काभेटर"),
-    _qualifier("tractor", "tractor", "ट्र्याक्टर", claims="tractors?", also="tractors|tyakter|ट्याक्टर"),
-    _qualifier("crane", "crane", "क्रेन", claims="cranes?", also="cranes"),
-    _qualifier("truck", "truck", "ट्रक", "truck|lorry", "trucks?|lorry", "trucks|lorry|lorries|tipper|टिपर|लरी"),
-    _qualifier("bus", "bus", "", claims="bus|buses", also="buses|minibus|microbus|बस"),
-    _qualifier("taxi", "taxi|cab", "ट्याक्सी", "taxi|cab\\b", "taxis?|cab", "taxis|cabs"),
-    _qualifier("car", "cars?", "कार", "cars?\\b|automo", "cars?", "gadi|gaadi|gari|vehicles?|automobiles?|गाडी|जीप|jeep|van"),
-    _qualifier("motorcycle", "motorcycles?|motorbikes?|motorcaikal", "मोटरसाइकल", "motor|bike|two.wheel",
-               "motorcycles?|motorbikes?", "bikes?|two.wheelers?|scooters?|scooty|बाइक|स्कुटर|स्कुटी|मोटर साइकल"),
+    _qualifier("forklift", "forklifts?|fork lift", "फोर्कलिफ्ट|फोर्क लिफ्ट", "forklifts?"),
+    _qualifier("excavator", "excavators?", "एक्साभेटर|स्काभेटर", "excavators?"),
+    _qualifier("JCB", "jcb", "जेसीबी"),
+    _qualifier("backhoe", "backhoes?", claims="backhoes?"),
+    _qualifier("bulldozer", "bulldozers?|dozers?", "डोजर|बुलडोजर", "bulldozers?|dozers?"),
+    _qualifier("tractor", "tractors?|tyakter", "ट्र्याक्टर|ट्याक्टर", "tractors?"),
+    _qualifier("crane", "cranes?", "क्रेन", "cranes?"),
+    _qualifier("truck", "trucks?|lorry|lorries", "ट्रक|लरी", "trucks?|lorry|lorries"),
+    _qualifier("bus", "bus|buses", "बस", "bus|buses"),
+    _qualifier("taxi", "taxis?", "ट्याक्सी", "taxis?"),
+    _qualifier("car", "cars?", "कार", "cars?"),
+    _qualifier("motorcycle", "motorcycles?|motorbikes?|motorcaikal", "मोटरसाइकल|मोटर साइकल|बाइक", "motorcycles?|motorbikes?"),
     # Places, surfaces and building parts
-    _qualifier("house", "house|household|home|domestic|residential|ghar", "घर", "hous|home|domestic|resident|building",
-               "houses?|household|homes?|domestic|residential",
-               rf"houses|homes|housing|housekeep\w*|flats?|apartments?|buildings?|gharelu|gharayasi|घरेलु|घरायसी|घरभित्र"),
-    _qualifier("wall", "walls?|bhitta", "भित्ता|पर्खाल", "wall", "walls?",
-               "parkhal|rooms?|kotha|house|home|ghar|buildings?|interior|exterior|कोठा|घर"),
-    _qualifier("interior", "interior|bhitri", "भित्री", "interior|indoor|inside|inner", "interior|indoor",
-               "indoor|inside|inner|bhitra|rooms?|kotha|भित्र|कोठा"),
-    _qualifier("exterior", "exterior|bahiri", "बाहिरी", "exterior|outdoor|outside|outer", "exterior|outdoor",
-               "outdoor|outside|outer|bahira|yard|garden|बाहिर|बगैँचा"),
-    _qualifier("roof", "roof|roofing|chhana", "छाना", "roof", "roofs?|roofing", "roofs|chhano|jasta|jastapata|छानो|जस्ता|जस्तापाता"),
-    _qualifier("floor", "floors?|bhuin?", "भुइँ|भुईँ", "floor", "floors?|flooring", "flooring|फ्लोर|tiles?|टायल"),
-    _qualifier("window", "windows?|jhyal", "झ्याल", "window", "windows?", "glass|kaanch|sisa|काँच|सिसा"),
-    _qualifier("door", "doors?|dhoka", "ढोका", "door", "doors?", "gates?|shutters?|dailo|गेट|दैलो|सटर"),
-    _qualifier("furniture", "furniture", "फर्निचर", "furniture|carpent|cabinet", "furniture|cabinets?",
-               "tables?|chairs?|beds?|sofas?|cabinets?|cupboards?|almirah|daraj|khat|mech|टेबल|कुर्सी|मेच|खाट|दराज|सोफा"),
-    _qualifier("pipe", "pipes?|paip", "पाइप", "pipe|plumb", "pipes?|pipework", r"pipe\w*|plumb\w*|drains?|पाइपलाइन|प्लम्बिङ"),
-    _qualifier("tap", "taps?|faucets?|dhara", "धारा", "tap|faucet", "taps?|faucets?", r"plumb\w*|nal|nalko|tuti|kal|नल|टुटी|कल|धारो"),
+    _qualifier("house", "houses?|households?|homes?|domestic|residential|ghar|gharelu|gharayasi", "घर|घरेलु|घरायसी",
+               "houses?|households?|homes?|domestic|residential"),
+    _qualifier("wall", "walls?|bhitta|parkhal", "भित्ता|पर्खाल", "walls?"),
+    _qualifier("interior", r"interior|inner|bhitri|bhitra(?= ko\b)", "भित्री|भित्रको"),
+    _qualifier("indoor", "indoor|bhitri", "भित्री"),
+    _qualifier("exterior", r"exterior|outer|bahiri|bahira(?= ko\b)", "बाहिरी|बाहिरको"),
+    _qualifier("outdoor", "outdoor|bahiri", "बाहिरी"),
+    _qualifier("roof", "roofs?|roofing|chhana|chhano", "छाना|छानो", "roofs?|roofing"),
+    _qualifier("floor", "floors?|flooring|bhuin?", "भुइँ|भुईँ|फ्लोर", "floors?|flooring"),
+    _qualifier("window", "windows?|jhyal", "झ्याल", "windows?"),
+    _qualifier("door", "doors?|dhoka|dailo", "ढोका|दैलो", "doors?"),
+    _qualifier("furniture", "furniture", "फर्निचर"),
+    _qualifier("cabinet", "cabinets?", "क्याबिनेट", "cabinets?"),
+    _qualifier("pipe", "pipes?|piping|pipework|paip", "पाइप", "pipes?|piping|pipework"),
+    _qualifier("tap", "taps?|faucets?|dhara|tuti", "धारा|धारो|टुटी", "taps?|faucets?"),
     # Food and technique
-    _qualifier("fish", "fish|machha", "माछा", claims="fish", also="maachha|macha|seafood"),
-    _qualifier("tandoor", "tandoori?", "तन्दुर|तन्दुरी", "tandoor", "tandoori?"),
-    _qualifier("grilled", "grill|grilled|grilling", "ग्रिल", "grill|barbec|bbq", "grill|grilled|grilling",
-               r"barbec\w*|bbq|sekuwa|poleko|polne|सेकुवा|पोलेको"),
-    _qualifier("spray", "spray|spraying", "स्प्रे", "spray", "spray|spraying"),
+    _qualifier("fish", "fish|machha|maachha", "माछा"),
+    _qualifier("tandoor", "tandoori?", "तन्दुर|तन्दुरी", "tandoori?"),
+    _qualifier("grilled", "grill|grilled|grilling", "ग्रिल", "grill|grilled|grilling"),
+    _qualifier("spray", "spray|spraying", "स्प्रे", "spray|spraying"),
 )
 
 
@@ -145,17 +141,17 @@ PEOPLE = (
     r"boys?|girls?|patients?|tourists?|employers?|owners?|friends?|babies|baby|baccha\w*|bachcha\w*|manche\w*|manchhe\w*|"
     r"grahak\w*|bidyarthi\w*|pahuna\w*|pariwar\w*|(?:बच्चा|ग्राहक|मान्छे|मानिस|विद्यार्थी|पाहुना|परिवार|केटाकेटी)[\u0900-\u097F]*)"
 )
-_SPEECH = r"(?:speak\w*|spoken|language|bol\w+|bhasa\w*|bhasha\w*|(?:बोल|भाषा)[\u0900-\u097F]*)"
 _CUISINE = "(?:" + "|".join(q.source.pattern for q in NATIONALITIES) + ")"
+# Words that make a nationality a cuisine. Not "cook" (a person) or "kitchen" (a place).
 _FOOD = (
     r"(?:foods?|cuisines?|dish(?:es)?|meals?|curry|curries|momos?|snacks?|sweets?|bread|breakfast|lunch|dinner|recipes?|"
-    r"style|cook\w*|kitchen|khana\w*|khaja|parikar|pakau\w+|(?:खाना|खाजा|परिकार|पकाउ|भान्सा)[\u0900-\u097F]*)"
+    r"style|cooking|khana\w*|khaja|parikar|pakau\w+|(?:खाना|खाजा|परिकार|पकाउ)[\u0900-\u097F]*)"
 )
+_FOOD_ADJECTIVE = r"(?:traditional|authentic|fast|street|home|homemade|local|special|spicy|vegetarian|veg|mitho|मिठो)"
 # "Nepali food", "Nepali ra Indian khana", "Chinese fast food", or "cook Nepali".
 CUISINE_GROUP_RE = re.compile(
-    rf"{_CUISINE}(?:\s*(?:,|/|and\b|or\b|ra\b|र(?=\s))\s*{_CUISINE})*"
-    rf"(?:\s+(?!{PEOPLE}{_END}|{_SPEECH}{_END})[^\s,.;।]+)?\s+{_FOOD}{_END}"
-    rf"|{_START}(?:cook\w*|khana)\s+(?:[^\s,.;।]+\s+)?{_CUISINE}\W*$", re.IGNORECASE,
+    rf"{_CUISINE}(?:\s*(?:,|/|and\b|or\b|ra\b|र(?=\s))\s*{_CUISINE})*(?:\s+{_FOOD_ADJECTIVE})?\s+{_FOOD}{_END}"
+    rf"|{_START}(?:cook|cooks|cooking|khana)\s+(?:{_FOOD_ADJECTIVE}\s+)?{_CUISINE}\W*$", re.IGNORECASE,
 )
 COOKING_RE = re.compile(r"\b(?:cook\w*|foods?|cuisines?|dish(?:es)?|meals?|chef)\b", re.IGNORECASE)
 

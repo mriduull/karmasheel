@@ -52,7 +52,9 @@ choose between required and preferred skills. The provider's own label stays in
 Three fidelity checks run on every provider answer, using the word lists in
 `occupational_lexicon.py`:
 
-- **Qualifiers.** A dropped qualifier is restored only for a few noun pairs whose
+- **Qualifiers.** The claim is validated first; a negated, excluded, uncertain,
+  learning-only or otherwise rejected claim is never rewritten. For a positive
+  claim, a dropped qualifier is restored only for a few noun pairs whose
   attachment is clear (cuisine + food, material + building part or furniture,
   leaking + tap/pipe/roof, sewing + machine). It must stand directly before its
   noun, once, not in a list, in a predicate that excludes nothing ("bahek",
@@ -62,8 +64,10 @@ Three fidelity checks run on every provider answer, using the word lists in
   or condition. `extracted_skills` keeps the provider's answer, and the source
   meaning is kept even when the taxonomy maps it to a more general skill.
 - **Specialization.** Every recognized qualifier in a name needs affirmative
-  evidence in the text; a lack of contradiction is not enough. The evidence may be
-  a synonym or a translation. It must come from the same predicate and coordinated
+  evidence in the text; a lack of contradiction is not enough. Evidence is the word
+  itself, a synonym, a translation or a spelling. Broader and narrower words,
+  related equipment, parts and activities, and ambiguous words are not: a vehicle
+  is not a car, and a glass panel is not a window. It must come from the same predicate and coordinated
   task and not be excluded. A cuisine must describe food, not a language, person or
   place; a material must not merely describe a workplace. An unsupported provider
   name is `underspecified_concept`: not assignable and not used for retrieval. The

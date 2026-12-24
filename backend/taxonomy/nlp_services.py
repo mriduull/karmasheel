@@ -244,8 +244,20 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
         provider_error = exc.code
 
     language = extraction.language if provider_error else resolve_language(text, extraction.language)
-    # Work on the restored items; the provider's own answer stays in "extracted_skills".
-    restorations = [restore_qualifiers(text, item) for item in extraction.skills]
+    # Validate the provider's claim before touching its wording. Only a positive claim
+    # may be restored; its own answer always stays in "extracted_skills".
+    validations, restorations = [], []
+    for item in extraction.skills:
+        validation = classify_skill(text, item, context=context)
+        restoration = restore_qualifiers(text, item, allowed=validation["assignment_eligible"])
+        if restoration[1]:
+            revalidation = classify_skill(text, restoration[0], context=context)
+            if revalidation["assignment_eligible"]:
+                validation = revalidation
+            else:
+                restoration = restore_qualifiers(text, item, allowed=False)
+        validations.append(validation)
+        restorations.append(restoration)
     skills = [item for item, _, _ in restorations]
 
     local_matches = {item["id"]: item for item in deterministic}
@@ -262,7 +274,6 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
     # and miss the other are eligible for semantic retrieval. An exact ESCO match
     # is kept but does not replace a local skill, so those are still looked up,
     # after the phrases that have no match at all.
-    validations = [classify_skill(text, item, context=context) for item in skills]
     results = [normalize_skill_phrase(item.normalized_english, record_unmatched=False) for item in skills]
     # A name, alias or fuzzy match may lead to a skill more specific than the source.
     # It is then only a candidate. A rejected item keeps its match, to block that skill.
@@ -285,10 +296,18 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
         [(skills[index].phrase, skills[index].normalized_english) for index in pending]
     )
     semantic = dict(zip(pending, found))
-    blocked_ids = set(suppressed_by_id) | {
+    # "I cook, but not Nepali food": a denied claim whose English name lost its detail
+    # must not hide a general skill that the provider also extracted as positive.
+    affirmed_ids = {
         result.skill.pk for validation, result in zip(validations, results)
-        if result.skill is not None and not validation["assignment_eligible"]
+        if result.skill is not None and validation["assignment_eligible"]
     }
+    rejected_ids = [
+        result.skill.pk if result.skill is not None and not validation["assignment_eligible"]
+        and not (restoration[2] and result.skill.pk in affirmed_ids) else None
+        for validation, restoration, result in zip(validations, restorations, results)
+    ]
+    blocked_ids = {*suppressed_by_id, *rejected_ids} - {None}
     local_review = []
 
     for skill_index, item in enumerate(skills):
@@ -296,8 +315,7 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
         contextual_skills.append({**item.model_dump(), **validation, "restored_qualifiers": restorations[skill_index][1],
                                   "unresolved_qualifiers": restorations[skill_index][2]})
         if not validation["assignment_eligible"]:
-            if result.skill is not None:
-                local_matches.pop(result.skill.pk, None)
+            local_matches.pop(rejected_ids[skill_index], None)
             if validation["assertion_type"] in {"negated_worker_ability", "excluded_job_requirement"}:
                 negated.append({**item.model_dump(), "negated": True, "safety_override": "contextual_clause_validation"})
             elif "qualification" in validation["assertion_type"]:

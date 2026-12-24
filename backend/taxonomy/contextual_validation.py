@@ -346,10 +346,10 @@ def _is_supported(qualifier, name, words):
     if qualifier in NATIONALITIES and COOKING_RE.search(name):
         # The language spoken or the people served do not name a cuisine.
         return any(qualifier.source.search(group.group()) for group in _affirmed(CUISINE_GROUP_RE, words))
-    affirmed = _affirmed(qualifier.evidence, words)
+    affirmed = _affirmed(qualifier.source, words)
     if qualifier in NATIONALITIES and not _PEOPLE_RE.search(name):
-        return any(not _FOLLOWED_BY_PEOPLE_RE.match(words, match.end()) for match in affirmed)
-    if qualifier in MATERIALS or qualifier in LEAKING:
+        affirmed = [match for match in affirmed if not _FOLLOWED_BY_PEOPLE_RE.match(words, match.end())]
+    if qualifier in NATIONALITIES or qualifier in MATERIALS or qualifier in LEAKING:
         return any(not _names_a_place(words, match) for match in affirmed)
     return bool(affirmed)
 
@@ -368,13 +368,14 @@ def is_unsupported_specialization(text, phrase, name):
     return not all(_is_supported(qualifier, name, words) for qualifier in claimed)
 
 
-def restore_qualifiers(text, item):
+def restore_qualifiers(text, item, *, allowed=True):
     """Return ``(item, restored, unresolved)`` for detail the provider dropped.
 
     A qualifier is restored only for the noun pairs in ``ATTACHED``, when it stands
     directly before its noun, once, not negated and not part of a list, in a
     predicate that excludes nothing. Otherwise the provider's wording is kept and
-    the stated qualifier is only reported, as written.
+    the stated qualifier is only reported, as written. ``allowed`` must be false for
+    a claim that is not positive: a denied or uncertain task is not rewritten.
     """
     found = _occurrences(text, item.phrase)
     if len(found) != 1 or not _STATED_RE.search(text):
@@ -385,7 +386,7 @@ def restore_qualifiers(text, item):
     pairs = []
     for qualifiers, noun, english in ATTACHED:
         for qualifier in qualifiers:
-            if qualifier.covers.search(name):
+            if qualifier.claims.search(name):
                 continue
             pattern = re.compile(rf"{qualifier.source.pattern}(?:\s+ko)?\s+(?={noun})", re.IGNORECASE)
             pairs += [
@@ -393,7 +394,7 @@ def restore_qualifiers(text, item):
                 if start <= match.end() < stop
             ]
     restored = []
-    if len(pairs) == 1 and not _EXCLUSION_RE.search(text[low:high]) and not any(
+    if allowed and len(pairs) == 1 and not _EXCLUSION_RE.search(text[low:high]) and not any(
         pattern.search(text[max(low, pairs[0][0] - _NEAR):pairs[0][0]]) for pattern in (_EXCLUDED_BEFORE_RE, _LISTED_BEFORE_RE)
     ):
         position, qualifier, english = pairs[0]
@@ -416,7 +417,7 @@ def restore_qualifiers(text, item):
         elif leading := _EXCLUDED_BEFORE_RE.search(text[max(low, first - _NEAR):first]):
             words = leading.group() + words
         elif not words.casefold().startswith("non") and any(
-            q.source.search(words) and q.covers.search(name) for q in QUALIFIERS
+            q.source.search(words) and q.claims.search(name) for q in QUALIFIERS
         ):
             continue
         unresolved.append(words)
