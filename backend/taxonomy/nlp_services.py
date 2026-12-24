@@ -40,6 +40,11 @@ MAX_DISAMBIGUATION_REQUESTS = 20
 MAX_DISAMBIGUATION_CHARS = 9000
 
 
+# A known phrase in the text whose skill is more specific than the text. Unlike a
+# negated or uncertain one, it does not block the skill for other phrases.
+UNSUPPORTED = "unsupported_specialization"
+
+
 class UnsafePersonalDataError(ValueError):
     pass
 
@@ -117,6 +122,8 @@ def _deterministic_phrases(text):
                 status = "ambiguous"
             else:
                 status = "positive"
+            if status == "positive" and is_unsupported_specialization(source_text, str(phrase), skill.name):
+                status = UNSUPPORTED
             if status == "positive":
                 matches.append(_serialize_local(skill, "exact_text", phrase))
                 break
@@ -245,7 +252,7 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
     esco_skills = []
     unresolved = [*extraction.unresolved_terms, *(item["phrase"] for item in deterministic_suppressed)]
     negated = []
-    suppressed_by_id = {item["id"]: item for item in deterministic_suppressed}
+    suppressed_by_id = {item["id"]: item for item in deterministic_suppressed if item["status"] != UNSUPPORTED}
     ambiguity_requests = []
     ambiguity_context = {}
     contextual_skills = []
@@ -257,17 +264,22 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
     # after the phrases that have no match at all.
     validations = [classify_skill(text, item, context=context) for item in skills]
     results = [normalize_skill_phrase(item.normalized_english, record_unmatched=False) for item in skills]
-    # A fuzzy match is only similar text: it may name a skill the source does not state.
+    # A name, alias or fuzzy match may lead to a skill more specific than the source.
+    # It is then only a candidate. A rejected item keeps its match, to block that skill.
     results = [
         SkillMatchResult(None, "unmatched", result.confidence, result.normalized_phrase, candidate=result.candidate)
-        if result.method == "fuzzy" and is_unsupported_specialization(text, item.phrase, result.skill.name) else result
-        for item, result in zip(skills, results)
+        if validation["assignment_eligible"] and result.skill is not None
+        and is_unsupported_specialization(text, item.phrase, result.skill.name) else result
+        for item, validation, result in zip(skills, validations, results)
     ]
     esco_lookups = {}
     for skill_index, item in enumerate(skills):
         if validations[skill_index]["assignment_eligible"] and results[skill_index].skill is None:
             candidates = list(search_esco_skills(item.normalized_english, limit=5))
-            esco_lookups[skill_index] = candidates, _exact_esco_candidates(candidates, item.normalized_english)
+            esco_lookups[skill_index] = candidates, [
+                concept for concept in _exact_esco_candidates(candidates, item.normalized_english)
+                if not is_unsupported_specialization(text, item.phrase, concept.preferred_label)
+            ]
     pending = sorted(esco_lookups, key=lambda index: len(esco_lookups[index][1]) == 1)
     semantic_status, found = semantic_candidates.retrieve_skill_candidates(
         [(skills[index].phrase, skills[index].normalized_english) for index in pending]

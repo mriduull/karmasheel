@@ -8,7 +8,8 @@ ambiguous for positive taxonomy assignment.
 import re
 
 from .occupational_lexicon import (
-    ATTACHED, COOKING_RE, CUISINE_GROUP_RE, NATIONALITIES, PEOPLE, QUALIFIERS, names_activity, names_person,
+    ATTACHED, COOKING_RE, CUISINE_GROUP_RE, LEAKING, MATERIALS, NATIONALITIES, PEOPLE, QUALIFIERS, names_activity,
+    names_person,
 )
 
 
@@ -40,13 +41,6 @@ REQUIRED_RE = re.compile(r"\b(?:required|must|need(?:ed)?|" + _NEEDED_ROMAN + r"
 LICENSE_RE = re.compile(r"\b(?:licen[cs]e|permit|authorization)\b|अनुमतिपत्र", re.IGNORECASE)
 GRADE_TEN_NORMALIZED_RE = re.compile(r"\b(?:grade|class)\s*(?:ten|10)\b", re.IGNORECASE)
 GRADE_TEN_SOURCE_RE = re.compile(r"\bclass\s*(?:ten|10)\b|कक्षा\s*(?:दस|१०)|१०\s*कक्षा", re.IGNORECASE)
-SPECIFICITY_RULES = {
-    "wiring": ("house", "ghar", "domestic", "building", "electrical accessories"),
-    "painting": ("wall", "interior", "exterior", "spray"),
-    "cooking": ("fish", "tandoor", "grill", "nepali", "indian"),
-    "driving": ("car", "truck", "taxi", "bus"),
-    "woodworking": ("furniture", "flooring", "cabinet", "door"),
-}
 YEAR_RE = re.compile(
     r"(?:\b(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|"
     r"ek|dui|tin|char|panch)\s*(?:years?|barsa|barsha)\b|[०-९]+\s*वर्ष|"
@@ -267,9 +261,26 @@ def source_scope(text, phrase):
 
 # --- Qualifier fidelity ----------------------------------------------------
 _ANY_QUALIFIER = "(?:" + "|".join(q.source.pattern for q in QUALIFIERS) + ")"
-_NEGATED_WORD = r"\b(?:non|not|no|never|without|except)[\s-]+(?:an?\s+|the\s+)?"
-_NEGATED_BEFORE_RE = re.compile(_NEGATED_WORD + "$", re.IGNORECASE)
-_NEGATED_AFTER_RE = re.compile(r"\s+(?:bahek|chhodera|nabhaeko|nabhayeko|बाहेक|नभएको|होइन|hoina)", re.IGNORECASE)
+# "Everything except leaking taps", "Nepali khana bahek": the words between the
+# marker and the qualifier are its noun and verb. "matra hoina" (not only) is not one.
+_EXCLUDED_BEFORE_RE = re.compile(
+    r"(?:\b(?:non|not|no|never|without)[\s-]+(?:an?\s+|the\s+)?"
+    r"|\b(?:except(?:ing)?|excluding|besides|(?:other|rather)\s+than|apart\s+from|instead\s+of)\s+(?:[^\s,.;।]+\s+){0,3})$",
+    re.IGNORECASE,
+)
+_EXCLUDED_AFTER_RE = re.compile(
+    r"(?:\s+(?!matra|मात्र)[^\s,.;।]+){0,3}?\s+(?:baa?hek|chh?ode(?:ra|r)|siwaya?|sivaya?|excluded|excepted|"
+    r"(?:बाहेक|छोडेर|सिवाय)[\u0900-\u097F]*)(?![\w\u0900-\u097F])"
+    r"|(?:\s+(?!matra|मात्र)[^\s,.;।]+)?\s+(?:nabh?a(?:y?e)ko|hoina|नभएको|होइन)(?![\w\u0900-\u097F])", re.IGNORECASE,
+)
+_EXCLUSION_RE = re.compile(
+    r"\b(?:non|without|except(?:ing)?|excluding|excluded|excepted|besides|(?:other|rather)\s+than|apart\s+from|instead\s+of|"
+    r"baa?hek|chh?ode(?:ra|r)|siwaya?|sivaya?|nabh?a(?:y?e)ko)\b|बाहेक|छोडेर|सिवाय|नभएको", re.IGNORECASE,
+)
+# "in a steel factory", "steel factory ma": where the work is, not what it is on.
+_PLACE_BEFORE_RE = re.compile(r"\b(?:in|at|near|inside|outside|beside|behind|from)\s+(?:(?:an?|the|my|our)\s+)?$", re.IGNORECASE)
+_NOUN_AFTER_RE = re.compile(r"\s+(?!(?:and|or|ra|ani|र|work|repairs?|[a-z]+ing)(?![\w\u0900-\u097F]))[^\s,.;।]+", re.IGNORECASE)
+_PLACE_AFTER_RE = re.compile(r"(?:\s+ko|को)?\s+[^\s,.;।]+(?:\s+(?:ma|bata)\b|(?:मा|बाट)(?![\u0900-\u097F]))", re.IGNORECASE)
 _STATED = rf"(?:\bnon[\s-]?)?{_ANY_QUALIFIER}(?:\s+(?:ko|ka|ki|ma)\b)?"
 _STATED_RE = re.compile(_STATED, re.IGNORECASE)
 _STATED_BEFORE_RE = re.compile(rf"{_STATED}\s+$", re.IGNORECASE)
@@ -311,61 +322,59 @@ def _own_words(text, phrase):
     return source[low:high]
 
 
+def _excluded(words, start, end):
+    return bool(
+        _EXCLUDED_BEFORE_RE.search(words[max(0, start - _NEAR):start]) or _EXCLUDED_AFTER_RE.match(words, end)
+    )
+
+
 def _affirmed(pattern, words):
-    """Mentions in ``words`` that are not negated ("non-leaking", "Nepali bahek")."""
-    return [
-        match for match in pattern.finditer(words)
-        if not _NEGATED_BEFORE_RE.search(words[max(0, match.start() - _NEAR):match.start()]) and not _NEGATED_AFTER_RE.match(words[match.end():])
-    ]
+    """Mentions in ``words`` that are not excluded ("non-leaking", "Nepali khana bahek")."""
+    return [match for match in pattern.finditer(words) if not _excluded(words, *match.span())]
 
 
-def _term(term):
-    return re.compile(rf"\b{re.escape(term)}(?:s|es|ed|ing|ry)?\b", re.IGNORECASE)
+def _names_a_place(words, match):
+    before = words[max(0, match.start() - _NEAR):match.start()]
+    return bool(
+        _PLACE_AFTER_RE.match(words, match.end())
+        or (_PLACE_BEFORE_RE.search(before) and _NOUN_AFTER_RE.match(words, match.end()))
+    )
+
+
+def _is_supported(qualifier, name, words):
+    """Whether ``words`` affirm that ``qualifier`` describes the work in ``name``."""
+    if qualifier in NATIONALITIES and COOKING_RE.search(name):
+        # The language spoken or the people served do not name a cuisine.
+        return any(qualifier.source.search(group.group()) for group in _affirmed(CUISINE_GROUP_RE, words))
+    affirmed = _affirmed(qualifier.evidence, words)
+    if qualifier in NATIONALITIES and not _PEOPLE_RE.search(name):
+        return any(not _FOLLOWED_BY_PEOPLE_RE.match(words, match.end()) for match in affirmed)
+    if qualifier in MATERIALS or qualifier in LEAKING:
+        return any(not _names_a_place(words, match) for match in affirmed)
+    return bool(affirmed)
 
 
 def is_unsupported_specialization(text, phrase, name):
-    """Whether ``name`` is more specific than what the text says about ``phrase``."""
-    source, position, _ = _locate(text, phrase)
-    if position < 0:
-        return False  # Not literal: there is no position to judge by.
-    generics = [
-        [term for term in terms if _term(term).search(name)]
-        for generic, terms in SPECIFICITY_RULES.items() if generic in phrase.casefold()
-    ]
-    named_qualifiers = [qualifier for qualifier in QUALIFIERS if qualifier.covers.search(name)]
-    if not any(generics) and not named_qualifiers:
+    """Whether ``name`` states a recognized qualifier that the text does not affirm.
+
+    Applies to English names from the provider and to local or ESCO skills. A lack
+    of contradiction is not evidence. A phrase that is not literal is judged by the
+    whole text, because its position is unknown.
+    """
+    claimed = [qualifier for qualifier in QUALIFIERS if qualifier.claims.search(name)]
+    if not claimed:
         return False
     words = _own_words(text, phrase)
-    for named in filter(None, generics):
-        sources = [_term(term) for term in named] + [
-            q.source for q in QUALIFIERS if any(q.covers.match(term) for term in named)
-        ]
-        if not any(_affirmed(pattern, words) for pattern in sources):
-            return True
-    for qualifier in named_qualifiers:
-        mentions = list(qualifier.source.finditer(words))
-        affirmed = _affirmed(qualifier.source, words)
-        if mentions and not affirmed:
-            return True
-        if qualifier not in NATIONALITIES:
-            continue
-        if COOKING_RE.search(name):
-            # The language spoken or the people served do not name a cuisine.
-            if not any(qualifier.source.search(group.group()) for group in _affirmed(CUISINE_GROUP_RE, words)):
-                return True
-        elif affirmed and not _PEOPLE_RE.search(name) and all(
-            _FOLLOWED_BY_PEOPLE_RE.match(words[match.end():]) for match in affirmed
-        ):
-            return True
-    return False
+    return not all(_is_supported(qualifier, name, words) for qualifier in claimed)
 
 
 def restore_qualifiers(text, item):
     """Return ``(item, restored, unresolved)`` for detail the provider dropped.
 
     A qualifier is restored only for the noun pairs in ``ATTACHED``, when it stands
-    directly before its noun, once, not negated and not part of a list. Any other
-    stated qualifier missing from the English name is only reported, as written.
+    directly before its noun, once, not negated and not part of a list, in a
+    predicate that excludes nothing. Otherwise the provider's wording is kept and
+    the stated qualifier is only reported, as written.
     """
     found = _occurrences(text, item.phrase)
     if len(found) != 1 or not _STATED_RE.search(text):
@@ -384,8 +393,8 @@ def restore_qualifiers(text, item):
                 if start <= match.end() < stop
             ]
     restored = []
-    if len(pairs) == 1 and not any(
-        pattern.search(text[max(low, pairs[0][0] - _NEAR):pairs[0][0]]) for pattern in (_NEGATED_BEFORE_RE, _LISTED_BEFORE_RE)
+    if len(pairs) == 1 and not _EXCLUSION_RE.search(text[low:high]) and not any(
+        pattern.search(text[max(low, pairs[0][0] - _NEAR):pairs[0][0]]) for pattern in (_EXCLUDED_BEFORE_RE, _LISTED_BEFORE_RE)
     ):
         position, qualifier, english = pairs[0]
         phrase = text[min(start, position):stop]
@@ -393,15 +402,27 @@ def restore_qualifiers(text, item):
         if len(english.findall(name)) == 1 and len(phrase) <= 200 and len(fuller) <= 200:
             name, start, restored = fuller, min(start, position), [qualifier.english]
             item = item.model_copy(update={"phrase": phrase, "normalized_english": name})
-    before, after = _STATED_BEFORE_RE.search(text[max(low, start - _NEAR):start]), _STATED_AFTER_RE.match(text[stop:high])
-    stated = [before.group().strip()] if before else []
-    stated += [match.group() for match in _STATED_RE.finditer(text[start:stop])]
-    stated += [after.group(1)] if after else []
-    return item, restored, [
-        words for words in dict.fromkeys(stated)
-        if words.casefold().startswith("non") or not any(
+    before = _STATED_BEFORE_RE.search(text[max(low, start - _NEAR):start])
+    after = _STATED_AFTER_RE.match(text, stop, high)
+    spans = [(start - len(before.group()), start - 1)] if before else []
+    spans += [match.span() for match in _STATED_RE.finditer(text, start, stop)]
+    spans += [after.span(1)] if after else []
+    unresolved = []
+    for first, last in spans:
+        words = text[first:last].strip()
+        exclusion = _EXCLUDED_AFTER_RE.match(text, last, high)
+        if exclusion:
+            words = text[first:exclusion.end()]  # Keep "bahek" with what it excludes.
+        elif leading := _EXCLUDED_BEFORE_RE.search(text[max(low, first - _NEAR):first]):
+            words = leading.group() + words
+        elif not words.casefold().startswith("non") and any(
             q.source.search(words) and q.covers.search(name) for q in QUALIFIERS
-        )
+        ):
+            continue
+        unresolved.append(words)
+    return item, restored, [
+        words for words in dict.fromkeys(unresolved)
+        if not any(words != other and words in other for other in unresolved)
     ]
 
 

@@ -12,10 +12,13 @@ from unittest.mock import Mock, patch
 from django.test import SimpleTestCase, TestCase
 
 from taxonomy.contextual_validation import classify_occupation, classify_skill
-from taxonomy.models import Category, SkillAlias, SkillTag, Subcategory
-from taxonomy.nlp_schemas import ExtractedOccupation, ExtractedSkill, MultilingualExtraction
+from taxonomy.models import (
+    Category, EscoDatasetRelease, EscoSkill, EscoSkillLabel, SkillAlias, SkillTag, Subcategory,
+)
+from taxonomy.nlp_schemas import CandidateSelectionBatch, ExtractedOccupation, ExtractedSkill, MultilingualExtraction
 from taxonomy.nlp_services import analyze_occupational_text
 from taxonomy.occupational_lexicon import names_activity, resolve_language
+from taxonomy.semantic_candidates import SkillCandidates
 from taxonomy.services import SkillMatchResult
 
 DATA = Path(__file__).parent / "data"
@@ -173,6 +176,97 @@ class SpecializationEvidenceTests(SimpleTestCase):
                 self.assertTrue(self.eligible(text, phrase, english))
 
 
+class AffirmativeEvidenceTests(SimpleTestCase):
+    """A recognized specialization needs evidence; no contradiction is not enough."""
+
+    def eligible(self, text, phrase, english):
+        return classify_skill(text, skill(phrase, english), context="worker")["assignment_eligible"]
+
+    def test_absent_qualifiers_are_not_accepted(self):
+        for text, phrase, english in (
+            ("I repair taps", "repair taps", "leaking tap repair"),
+            ("I weld frames", "weld frames", "steel frame welding"),
+            ("I drive", "drive", "truck driving"),
+            ("I cook", "cook", "fish cooking"),
+            ("I cook food", "cook food", "Thai food cooking"),
+            ("I paint", "paint", "interior painting"),
+            ("I clean", "clean", "window cleaning"),
+            ("Dhara marmat garchu", "Dhara marmat", "leaking tap repair"),
+            ("म ढोका बनाउँछु", "ढोका बनाउँछु", "wooden door making"),
+            ("Khana pakauchu", "Khana pakauchu", "Nepali food cooking"),
+            ("I teach children", "teach children", "Chinese language teaching"),
+            # The provider's phrase is not in the text
+            ("I repair taps", "fixing of taps", "leaking tap repair"),
+            # Stated of another task, a place, or something excluded
+            ("I weld frames, steel polishing also", "weld frames", "steel frame welding"),
+            ("I weld frames in a steel factory", "weld frames", "steel frame welding"),
+            ("Steel factory ma frame weld garchu", "frame weld", "steel frame welding"),
+            ("I repair taps in wooden houses", "repair taps", "wooden tap repair"),
+            ("I repair everything except leaking taps", "leaking taps", "leaking tap repair"),
+            ("Nepali khana bahek aru pakauchu", "aru pakauchu", "Nepali food cooking"),
+        ):
+            with self.subTest(text=text, english=english):
+                self.assertFalse(self.eligible(text, phrase, english))
+
+    def test_synonyms_and_translations_are_evidence(self):
+        for text, phrase, english in (
+            ("Chuheko dhara marmat garchu", "Chuheko dhara marmat", "leaking tap repair"),
+            ("म चुहिएको पाइप मर्मत गर्छु", "चुहिएको पाइप मर्मत", "leaking pipe repair"),
+            ("I fix leakage in pipes", "fix leakage in pipes", "leaking pipe repair"),
+            ("Kath ko dhoka banauchu", "Kath ko dhoka banauchu", "wooden door making"),
+            ("म दाउरा काट्छु", "दाउरा काट्छु", "wood cutting"),
+            ("Dhalan garchu", "Dhalan", "concrete casting"),
+            ("Bike marmat garchu", "Bike marmat", "motorcycle repair"),
+            ("म गाडी चलाउँछु", "गाडी चलाउँछु", "car driving"),
+            ("म माछा पकाउँछु", "माछा पकाउँछु", "fish cooking"),
+            ("म ट्रक चलाउँछु", "ट्रक चलाउँछु", "truck driving"),
+            ("Kotha rang lagauchu", "Kotha rang lagauchu", "interior wall painting"),
+            ("I weld frames made of steel", "weld frames", "steel frame welding"),
+            ("I work in steel welding", "steel welding", "steel welding"),
+            ("म घरायसी सरसफाइ गर्छु", "घरायसी सरसफाइ", "house cleaning"),
+            ("Nepali khana matra hoina, Indian khana pani pakauchu", "Nepali khana", "Nepali food cooking"),
+            ("I repair taps, leaking taps", "fixing of taps", "leaking tap repair"),
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(self.eligible(text, phrase, english))
+
+    def test_generic_skills_and_trades_need_no_qualifier(self):
+        for text, phrase, english in (
+            ("I repair taps", "repair taps", "tap repair"),
+            ("I weld frames", "weld frames", "frame welding"),
+            ("Dakarmi kaam garchu", "Dakarmi kaam", "masonry"),
+            ("Sikarmi kaam garchu", "Sikarmi kaam", "carpentry"),
+            ("Luga silauchu", "Luga silauchu", "sewing clothes"),
+            ("म खाना पकाउँछु", "खाना पकाउँछु", "food cooking"),
+            ("म बच्चा हेर्छु", "बच्चा हेर्छु", "child care"),
+            ("म भाँडा माझ्छु", "भाँडा माझ्छु", "dishwashing"),
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(self.eligible(text, phrase, english))
+
+
+class ExcludedQualifierTests(TestCase):
+    def test_excluded_qualifiers_are_kept_as_written_and_never_restored(self):
+        for text, phrase, english, stated in (
+            ("Ma Nepali khana bahek aru pakauchu", "Nepali khana", "food cooking", "Nepali khana bahek"),
+            ("Ma Nepali khana bahek aru pakauchu", "Nepali khana bahek aru pakauchu", "food cooking", "Nepali khana bahek"),
+            ("Ma leaking taps bahek marmat garchu", "leaking taps", "tap repair", "leaking taps bahek"),
+            ("leaking taps bahek", "leaking taps", "tap repair", "leaking taps bahek"),
+            ("म नेपाली खाना बाहेक पकाउँछु", "नेपाली खाना", "food cooking", "नेपाली खाना बाहेक"),
+            ("Kath ko dhoka banauna chhodera aru garchu", "Kath ko dhoka banauna", "door making", "Kath ko dhoka banauna chhodera"),
+            ("I repair everything except leaking taps", "leaking taps", "tap repair", "except leaking"),
+            ("I cook anything other than Indian food", "cook anything other than Indian food", "food cooking", "other than Indian"),
+            ("I fit all doors excluding steel doors", "steel doors", "door fitting", "excluding steel"),
+        ):
+            with self.subTest(text=text, phrase=phrase):
+                result = analyze(text, skills=[skill(phrase, english)])
+                item = result["contextual_skills"][0]
+                self.assertEqual((item["phrase"], item["normalized_english"]), (phrase, english))
+                self.assertEqual(item["restored_qualifiers"], [])
+                self.assertTrue(any(stated in words for words in item["unresolved_qualifiers"]), item["unresolved_qualifiers"])
+                self.assertEqual(result["extracted_skills"], [skill(phrase, english).model_dump()])
+
+
 class OccupationTitleTests(SimpleTestCase):
     def test_tasks_are_not_titles(self):
         for text, context, item, skills in (
@@ -315,6 +409,82 @@ class PipelineTests(TestCase):
                        skills=[skill("food cooking", "food cooking", "required")])
         self.assertEqual((both["occupation_suggestions"], both["unresolved_terms"]), ([], []))
         self.assertEqual(self.names(both), ["Food Cooking"])
+
+
+class CanonicalTargetTests(TestCase):
+    """Every way of reaching a taxonomy skill applies the same evidence rule."""
+
+    @classmethod
+    def setUpTestData(cls):
+        area = Subcategory.objects.create(category=Category.objects.create(name="Repairs"), name="Plumbing")
+        cls.leaking, cls.general = (SkillTag.objects.create(subcategory=area, name=n) for n in ("Leaking Tap Repair", "Lock Repair"))
+        for phrase in ("tap repair", "dhara marmat", "leaking tap fixing"):
+            SkillAlias.objects.create(skill=cls.leaking, phrase=phrase, language="EN")
+        SkillAlias.objects.create(skill=cls.general, phrase="tala marmat", language="NE_ROMANIZED")
+        release = EscoDatasetRelease.objects.create(version="test", source_name="test")
+        cls.steel = EscoSkill.objects.create(
+            release=release, concept_uri="http://example.test/skill/steel", preferred_label="weld steel frames",
+            skill_type="skill/competence", status="released")
+        EscoSkillLabel.objects.create(
+            skill=cls.steel, language="en", kind="alternative", label="frame welding", normalized_label="frame welding")
+
+    def confirmable(self, result):
+        return [i["name"] for i in result["local_skill_suggestions"]] + [
+            i["preferred_label"] for i in result["esco_skill_suggestions"] if i["confirmation_eligible"]]
+
+    def test_exact_names_and_aliases(self):
+        for text, phrase, english, expected in (
+            ("I repair taps", "repair taps", "leaking tap repair", []),
+            ("I repair taps", "repair taps", "tap repair", []),
+            # Found by the text scan, with no provider answer
+            ("I do tap repair", None, None, []),
+            ("Dhara marmat garchu", None, None, []),
+            ("Dhara marmat garchu", "Dhara marmat", "tap repair", []),
+            ("I repair leaking taps", "repair leaking taps", "leaking tap repair", ["Leaking Tap Repair"]),
+            ("I repair leaking taps", "repair leaking taps", "tap repair", ["Leaking Tap Repair"]),
+            ("I do leaking tap fixing", None, None, ["Leaking Tap Repair"]),
+            ("Tala marmat garchu", "Tala marmat", "lock repair", ["Lock Repair"]),
+            ("Tala marmat garchu", None, None, ["Lock Repair"]),
+        ):
+            with self.subTest(text=text, english=english):
+                result = analyze(text, skills=[skill(phrase, english)] if phrase else [])
+                self.assertEqual(self.confirmable(result), expected)
+                if not expected:
+                    self.assertTrue(result["unresolved_terms"])
+
+    def test_an_unsupported_phrase_does_not_block_a_supported_one(self):
+        result = analyze("I do tap repair. I mend leaking taps.", skills=[skill("mend leaking taps", "leaking tap repair")])
+        self.assertEqual(self.confirmable(result), ["Leaking Tap Repair"])
+
+    def test_fuzzy_targets(self):
+        match = SkillMatchResult(self.leaking, "fuzzy", 95.0, "x", candidate=self.leaking)
+        for text, expected in (("I mend taps", []), ("I mend leaking taps", ["Leaking Tap Repair"])):
+            with self.subTest(text=text), patch("taxonomy.nlp_services.normalize_skill_phrase", return_value=match):
+                self.assertEqual(self.confirmable(analyze(text, skills=[skill(text[2:], "tap mending")])), expected)
+
+    def test_exact_esco_labels(self):
+        for text, expected in (("I weld frames", []), ("I weld steel frames", ["weld steel frames"])):
+            with self.subTest(text=text):
+                self.assertEqual(self.confirmable(analyze(text, skills=[skill(text[2:], "frame welding")])), expected)
+
+    def run_semantic(self, text, english):
+        provider = Mock(spec=["extract", "disambiguate_batch"])
+        provider.extract.return_value = MultilingualExtraction(language="en", skills=[skill(text[2:], english)])
+        provider.disambiguate_batch.side_effect = lambda requests, context: CandidateSelectionBatch(selections=[
+            {"request_key": r["request_key"], "selected_identifier": r["candidates"][0]["identifier"],
+             "relation": "equivalent", "rationale": ""} for r in requests])
+        with patch("taxonomy.nlp_services.semantic_candidates.retrieve_skill_candidates") as retrieve:
+            retrieve.side_effect = lambda phrases: ("used", [SkillCandidates(local=[self.leaking]) for _ in phrases])
+            return analyze_occupational_text(text, provider=provider), retrieve.call_args.args[0]
+
+    def test_unsupported_names_are_not_queried_and_unsupported_targets_not_confirmable(self):
+        result, queries = self.run_semantic("I mend taps", "leaking tap mending")
+        self.assertEqual((queries, self.confirmable(result)), ([], []))
+        result, queries = self.run_semantic("I mend taps", "tap mending")
+        self.assertEqual((queries, self.confirmable(result)), ([("mend taps", "tap mending")], []))
+        self.assertEqual(result["local_skill_review_suggestions"][0]["relation"], "narrower")
+        result, queries = self.run_semantic("I mend leaking taps", "leaking tap mending")
+        self.assertEqual((queries, self.confirmable(result)), ([("mend leaking taps", "leaking tap mending")], ["Leaking Tap Repair"]))
 
 
 class FidelityDatasetTests(TestCase):

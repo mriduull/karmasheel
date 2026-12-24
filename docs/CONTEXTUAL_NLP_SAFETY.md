@@ -55,16 +55,21 @@ Three fidelity checks run on every provider answer, using the word lists in
 - **Qualifiers.** A dropped qualifier is restored only for a few noun pairs whose
   attachment is clear (cuisine + food, material + building part or furniture,
   leaking + tap/pipe/roof, sewing + machine). It must stand directly before its
-  noun, once, not negated and not in a list. `restored_qualifiers` names it. Any
+  noun, once, not in a list, in a predicate that excludes nothing ("bahek",
+  "except"). Otherwise the provider's wording is kept. `restored_qualifiers` names it. Any
   other stated qualifier next to the phrase is left out of the English name and
   reported as written in `unresolved_qualifiers`; it may be a location, recipient
   or condition. `extracted_skills` keeps the provider's answer, and the source
   meaning is kept even when the taxonomy maps it to a more general skill.
-- **Specialization.** A name more specific than the text says about that phrase
-  is `underspecified_concept` and not assignable. Evidence must come from the same
-  predicate and the same coordinated task, not be negated, and for a cuisine must
-  describe food or cooking rather than a language, person or place. A fuzzy local
-  match must pass the same check.
+- **Specialization.** Every recognized qualifier in a name needs affirmative
+  evidence in the text; a lack of contradiction is not enough. The evidence may be
+  a synonym or a translation. It must come from the same predicate and coordinated
+  task and not be excluded. A cuisine must describe food, not a language, person or
+  place; a material must not merely describe a workplace. An unsupported provider
+  name is `underspecified_concept`: not assignable and not used for retrieval. The
+  same rule covers every target: skills found in the text, exact names and aliases,
+  fuzzy matches, exact ESCO labels and retrieved candidates. An unsupported target
+  is at most a review suggestion, even through a curated alias.
 - **Titles.** An occupation that clearly names a task and no person ("house
   wiring") is reported as `unsupported_occupation` with reason
   `task_is_not_job_title`. It goes to manual review unless a skill covers it.
@@ -73,7 +78,8 @@ Three fidelity checks run on every provider answer, using the word lists in
   contradicts it. A single English word is not a clause, and digits show no
   language. `provider_language` keeps the original.
 
-These lists are small. Unlisted words are neither restored nor reported, and
+These lists are small. Unlisted qualifiers are neither restored,
+reported nor checked, an unlisted synonym sends a valid skill to manual review, and
 other Indic languages in Devanagari cannot be told apart from Nepali.
 
 Occupational suggestions are never verified identities and are never persisted
