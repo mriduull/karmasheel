@@ -168,3 +168,34 @@ rule: non-equivalent local choices appear only in `local_skill_review_suggestion
 All qualifications and experience are self-reported or job-requested and
 unverified. The layer does not create skills, aliases, mappings, occupations,
 or credentials. User confirmation and manual fallback remain mandatory.
+
+## Performance
+
+Finding where a predicate begins and ends once searched the whole text again at every
+conjunction. Requirement words are now located once per pass, and negation is searched
+only where it matters. The rules and results are unchanged, and no input text is cached.
+
+Median time of a whole analysis, measured offline on 2026-12-24 on one development
+machine, with a mocked provider and E5 off:
+
+| Input | Before | After |
+|---|---|---|
+| "a ra a ra ...", 1 claim | 16.6 s | 0.41 s |
+| "a ra a ra ...", 3 claims | 108.1 s (one run) | 0.96 s |
+| Comma list | 6.3 s | 0.28 s |
+| "and" list ending in "required" | 8.3 s | 0.34 s |
+| "must not do ..." list ending in "preferred" | 3.9 s | 0.39 s |
+| List after a `na ... na` pair | 22.8 s | 0.57 s |
+| One sentence, 1 claim | 19 ms | 18 ms |
+| Short text, 5 claims | 140 ms | 127 ms |
+| 1,200-character paragraph, 5 claims | 284 ms | 250 ms |
+
+The first six inputs have about 5,000 characters, the longest accepted text. Differences
+for the last three are within the variation between runs.
+
+Remaining limitations:
+
+- Time still grows with the number of claims. The maximum of 30 was not measured.
+- Text packed with requirement words or repeated "I/we" still uses the older scanning,
+  and was not measured.
+- `_affirmed` still copies text for each mention. It was not a bottleneck in the profile.

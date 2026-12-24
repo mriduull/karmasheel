@@ -79,6 +79,7 @@ CONJUNCTION_RE = re.compile(
     r",|\b(?:and|plus|ra|ani)\b|(?<![\w\u0900-\u097F])(?:र|अनि)" + _NOT_DEVANAGARI, re.IGNORECASE,
 )
 MARKER_RE = re.compile(f"{REQUIRED_RE.pattern}|{PREFERRED_RE.pattern}", re.IGNORECASE)
+_MARKER_START_RE = re.compile(f"(?=(?:{MARKER_RE.pattern}))", re.IGNORECASE)
 MARKER_AT_END_RE = re.compile(rf"(?:{MARKER_RE.pattern})\s*(?:ch+a\b|छ)?[\s,]*$", re.IGNORECASE)
 POSTPOSED_MARKER_RE = re.compile(
     r"\b(?:required|preferred|optional|" + _NEEDED_ROMAN + r"|parcha|chahiyo|ramro)\b|अनिवार्य|चाहिन्छ|चाहियो|पर्छ|राम्रो",
@@ -189,6 +190,9 @@ def _scope_cuts(clause):
         )
         for match in pattern.finditer(clause)
     ]
+    # Where a marker can start, found once. Searching all the text on both sides of
+    # every conjunction made long lists quadratic.
+    markers = [match.start() for match in _MARKER_START_RE.finditer(clause)]
     cuts, start = [], 0
     for left_end, right_start, kind in sorted(events):
         if left_end <= start:
@@ -196,7 +200,6 @@ def _scope_cuts(clause):
         left, right = clause[start:left_end], clause[right_start:]
         if not re.search(r"\w", left):
             continue
-        negated = NEGATION_RE.search(left)
         if kind == "verb":
             # Keep both members of a na...na pair in one scope.
             inside_pair = PAIRED_NEGATOR in left and right.lstrip().startswith(PAIRED_NEGATOR)
@@ -208,15 +211,19 @@ def _scope_cuts(clause):
         elif kind == "neither":
             split = True
         elif kind == "possession":
-            split = not negated
+            split = not NEGATION_RE.search(left)
         elif kind == "conjunction":
             # Two requirements: "A required, B preferred". A preposed negation
             # ("must not do A, B preferred") may still govern B.
-            split = bool(MARKER_RE.search(right)) and bool(
-                MARKER_AT_END_RE.search(left) or (MARKER_RE.search(left) and not negated)
-            )
+            # Cutting the text can also let a marker start at the cut itself, hence 0.
+            split = False
+            if (markers and markers[-1] >= right_start) or MARKER_RE.match(right):
+                on_left = [0, *(marker - start for marker in markers if start <= marker < left_end)]
+                split = any(MARKER_AT_END_RE.match(left, at) for at in on_left) or (
+                    any(MARKER_RE.match(left, at) for at in on_left) and not NEGATION_RE.search(left)
+                )
             # "na A hu na B, C garchu": the pair is complete and C is separate.
-            split = split or bool(
+            split = split or PAIRED_NEGATOR in left and bool(
                 _COMPLETE_NA_PAIR_RE.search(left) and FINITE_VERB_RE.search(right) and PAIRED_NEGATOR not in right
             )
         else:
