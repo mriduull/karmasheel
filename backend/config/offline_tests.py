@@ -21,6 +21,9 @@ from django.conf import settings
 from django.test.runner import DiscoverRunner, ParallelTestSuite, _init_worker
 from django.test.utils import override_settings
 
+# Read by the Hugging Face libraries when they are first imported.
+_HUGGING_FACE_OFFLINE = ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
+
 _PROVIDER_OFF = {"ENABLED": False, "API_KEY": "", "QUOTA_LEDGER_PATH": "", "CIRCUIT_BREAKER_PATH": ""}
 
 
@@ -89,23 +92,54 @@ def network_is_blocked():
     return socket.getaddrinfo is _guarded_getaddrinfo and socket.socket.connect is _guarded_connect
 
 
-def _go_offline():
-    # Read by the Hugging Face libraries when they are first imported.
-    os.environ["HF_HUB_OFFLINE"] = os.environ["TRANSFORMERS_OFFLINE"] = "1"
-    socket.getaddrinfo = _guarded_getaddrinfo
-    socket.socket.connect = _guarded_connect
-    socket.socket.connect_ex = _guarded_connect_ex
-    names = ("GEMINI_NLP", "GROQ_NLP", "GROQ_DIAGNOSTIC", "EMBEDDINGS")
-    override = override_settings(**offline_ai_settings({name: getattr(settings, name) for name in names}))
-    override.enable()
-    return override
+class Offline:
+    """Switch live AI off and refuse outside connections; restore everything on exit.
+
+    A plain class: nothing is undone if a context is entered and never exited,
+    which is what a worker process needs.
+    """
+
+    def __enter__(self):
+        self._environment = {name: os.environ.get(name) for name in _HUGGING_FACE_OFFLINE}
+        self._network = socket.getaddrinfo, socket.socket.connect, socket.socket.connect_ex
+        self._settings = None
+        try:
+            os.environ.update(dict.fromkeys(_HUGGING_FACE_OFFLINE, "1"))
+            socket.getaddrinfo = _guarded_getaddrinfo
+            socket.socket.connect = _guarded_connect
+            socket.socket.connect_ex = _guarded_connect_ex
+            names = ("GEMINI_NLP", "GROQ_NLP", "GROQ_DIAGNOSTIC", "EMBEDDINGS")
+            override = override_settings(**offline_ai_settings({name: getattr(settings, name) for name in names}))
+            override.enable()
+            self._settings = override
+        except BaseException:
+            self.__exit__()
+            raise
+        return self
+
+    def __exit__(self, *exc_info):
+        try:
+            if self._settings is not None:
+                self._settings.disable()
+        finally:
+            socket.getaddrinfo, socket.socket.connect, socket.socket.connect_ex = self._network
+            for name, value in self._environment.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
 
 
 def _init_offline_worker(*args):
-    _init_worker(*args)
-    # Workers that are not forked start without the parent's guard.
+    # Forked workers inherit the parent's protection. Others start without it, and
+    # Django's initializer loads the applications and runs the system checks.
     if not network_is_blocked():
-        _go_offline()
+        Offline().__enter__()  # until the worker process ends
+    try:
+        _init_worker(*args)
+    except LiveRequestBlocked as exc:
+        # Django reports only an Exception here; anything else restarts workers forever.
+        raise RuntimeError(f"Worker initialization was blocked: {exc}") from exc
 
 
 class OfflineParallelTestSuite(ParallelTestSuite):
@@ -115,13 +149,8 @@ class OfflineParallelTestSuite(ParallelTestSuite):
 class OfflineTestRunner(DiscoverRunner):
     parallel_test_suite = OfflineParallelTestSuite
 
-    def setup_test_environment(self, **kwargs):
-        super().setup_test_environment(**kwargs)
-        self._offline_settings = _go_offline()
-
-    def teardown_test_environment(self, **kwargs):
-        self._offline_settings.disable()
-        socket.getaddrinfo = _real_getaddrinfo
-        socket.socket.connect = _real_connect
-        socket.socket.connect_ex = _real_connect_ex
-        super().teardown_test_environment(**kwargs)
+    def run_tests(self, *args, **kwargs):
+        # Not setup/teardown_test_environment(): Django skips the teardown when
+        # building the suite or the databases fails.
+        with Offline():
+            return super().run_tests(*args, **kwargs)

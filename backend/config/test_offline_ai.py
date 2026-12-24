@@ -1,10 +1,14 @@
 """Ordinary tests must stay offline even when ``.env`` enables live providers."""
 
 import json
+import multiprocessing
 import os
 import socket
 import subprocess
 import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from django.conf import settings
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -45,11 +49,120 @@ print(json.dumps({name: getattr(s, name) for name in (
     "NLP_ENABLED", "NLP_PROVIDER", "GROQ_NLP", "GEMINI_NLP", "GROQ_DIAGNOSTIC", "EMBEDDINGS")}))
 """
 
+# An extra application that reports whether a process is protected while Django
+# starts it. It never connects unless the guard is active.
+PROBE_APP = """
+import json, multiprocessing, os, socket
+from django.apps import AppConfig
+from django.conf import settings
+from django.core.checks import register
+from config.offline_tests import network_is_blocked
 
-def run_live_environment(*command):
+def record(stage):
+    if multiprocessing.parent_process() is None:
+        return
+    state = {
+        "stage": stage, "pid": os.getpid(), "blocked": network_is_blocked(),
+        "hf": [os.environ.get("HF_HUB_OFFLINE"), os.environ.get("TRANSFORMERS_OFFLINE")],
+        "live": [settings.NLP_ENABLED, settings.NLP_PROVIDER == "groq", settings.EMBEDDINGS["ENABLED"],
+                 *(bool(config[key]) for config in (settings.GROQ_NLP, settings.GEMINI_NLP)
+                   for key in ("ENABLED", "API_KEY", "QUOTA_LEDGER_PATH", "CIRCUIT_BREAKER_PATH"))],
+    }
+    with open(os.environ["PROBE_LOG"], "a") as log:
+        log.write(json.dumps(state) + "\\n")
+    if stage == "ready" and os.environ.get("PROBE_CONNECTS") and state["blocked"]:
+        socket.getaddrinfo("api.groq.com", 443)
+
+class ProbeConfig(AppConfig):
+    name = "offline_probe"
+
+    def ready(self):
+        record("ready")
+        register(lambda **kwargs: record("check") or [], "offline_probe")
+"""
+
+PROBE_SETTINGS = """
+from config.local_sqlite_settings import *
+INSTALLED_APPS = [*INSTALLED_APPS, "offline_probe.ProbeConfig"]
+"""
+
+# Spawned and forkserver workers import this file again, so the wrapper around
+# Django's own initializer is present under every start method.
+PARALLEL_RUN = """
+import multiprocessing, sys
+from config import offline_tests
+
+django_init_worker = offline_tests._init_worker
+
+def observed_init_worker(*args):
+    from offline_probe import record
+    record("before")
+    django_init_worker(*args)
+    record("after")
+
+offline_tests._init_worker = observed_init_worker
+
+if __name__ == "__main__":
+    multiprocessing.set_start_method(sys.argv.pop(1))
+    from django.core.management import execute_from_command_line
+    execute_from_command_line(["manage.py", "test", *sys.argv[1:]])
+"""
+
+# Both use fake provider clients.
+MOCKED_PROVIDER_TESTS = (
+    "taxonomy.test_groq_provider.GroqProviderTests",
+    "taxonomy.test_nlp.OccupationalTextAPITests",
+)
+
+# Runs the real runner once normally and once per failing step. Django itself does
+# not restore its own test state after some of these, hence one process per step.
+RESTORATION_RUN = """
+import json, os, socket, sys
+from unittest.mock import patch
+import django
+from django.conf import settings
+django.setup()
+from config.offline_tests import OfflineTestRunner, network_is_blocked
+
+def state():
+    return [os.environ.get("HF_HUB_OFFLINE"), os.environ.get("TRANSFORMERS_OFFLINE"),
+            socket.getaddrinfo is getaddrinfo, socket.socket.connect is connect,
+            socket.socket.connect_ex is connect_ex, settings.NLP_ENABLED, settings.NLP_PROVIDER,
+            settings.GROQ_NLP["ENABLED"], settings.EMBEDDINGS["ENABLED"]]
+
+# After the settings have loaded, because a developer's .env may define these too.
+for name, value in json.loads(sys.argv[2]).items():
+    os.environ.pop(name, None)
+    if value is not None:
+        os.environ[name] = value
+
+getaddrinfo, connect, connect_ex = socket.getaddrinfo, socket.socket.connect, socket.socket.connect_ex
+before, step, during, raised = state(), sys.argv[1], [], None
+
+def fail(*args, **kwargs):
+    during.append(network_is_blocked() and os.environ["HF_HUB_OFFLINE"] == "1" and not settings.NLP_ENABLED)
+    raise KeyboardInterrupt if step == "run_suite" else RuntimeError(step)
+
+runner = OfflineTestRunner(verbosity=0, interactive=False)
+try:
+    if step == "none":
+        failures = runner.run_tests(["config.test_offline_ai.NetworkGuardTests"])
+        during.append(failures == 0)
+    else:
+        with patch.object(runner, step, fail):
+            runner.run_tests(["config.test_offline_ai.NetworkGuardTests"])
+except (KeyboardInterrupt, RuntimeError) as exc:
+    raised = type(exc).__name__
+print(json.dumps({"before": before, "after": state(), "during": during, "raised": raised}))
+"""
+
+
+def run_live_environment(*command, timeout=300, cwd=settings.BASE_DIR, **environment):
     return subprocess.run(
-        [sys.executable, *command], cwd=settings.BASE_DIR, env={**os.environ, **LIVE_ENVIRONMENT},
-        capture_output=True, text=True, timeout=300,
+        [sys.executable, *command], cwd=cwd,
+        env={name: value for name, value in {**os.environ, **LIVE_ENVIRONMENT, **environment}.items()
+             if value is not None},
+        capture_output=True, text=True, timeout=timeout,
     )
 
 
@@ -123,3 +236,83 @@ class BlockedAnalysisTests(RequiresNetworkGuard, TestCase):
         live = {**settings.GROQ_NLP, "ENABLED": True, "API_KEY": FAKE_KEY}
         with override_settings(NLP_PROVIDER="groq", GROQ_NLP=live), self.assertRaises(LiveRequestBlocked):
             analyze_occupational_text("synthetic text")
+
+
+class WorkerInitializationTests(SimpleTestCase):
+    """Protection must precede Django's initializer, not just the first test."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = Path(directory.name)
+        for name, source in (("offline_probe.py", PROBE_APP), ("probe_settings.py", PROBE_SETTINGS),
+                             ("parallel_run.py", PARALLEL_RUN)):
+            (self.directory / name).write_text(source, encoding="utf-8")
+
+    def run_parallel(self, start_method, **environment):
+        log = self.directory / f"{start_method}.jsonl"
+        log.touch()
+        # Workers that are not forked put SQLite copies in the working directory.
+        working_directory = self.directory / start_method
+        working_directory.mkdir()
+        result = run_live_environment(
+            str(self.directory / "parallel_run.py"), start_method, *MOCKED_PROVIDER_TESTS,
+            "--parallel=2", "--settings=probe_settings", "--noinput",
+            PYTHONPATH=os.pathsep.join([str(settings.BASE_DIR), str(self.directory)]),
+            PROBE_LOG=str(log), HF_HUB_OFFLINE=None, TRANSFORMERS_OFFLINE=None, timeout=120, cwd=working_directory, **environment,
+        )
+        return result, [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+    def test_workers_are_offline_before_during_and_after_django_starts_them(self):
+        methods = [name for name in ("fork", "spawn", "forkserver") if name in multiprocessing.get_all_start_methods()]
+        with ThreadPoolExecutor(len(methods)) as pool:
+            runs = dict(zip(methods, pool.map(self.run_parallel, methods)))
+        for method, (result, states) in runs.items():
+            with self.subTest(start_method=method):
+                # Fake provider clients keep working inside the workers.
+                self.assertEqual(result.returncode, 0, result.stderr)
+                # A forked worker inherits loaded applications and skips the checks.
+                expected = {"before", "after"} if method == "fork" else {"before", "ready", "check", "after"}
+                stages = {}
+                for state in states:
+                    stages.setdefault(state["pid"], set()).add(state["stage"])
+                self.assertEqual(len(stages), 2)
+                self.assertTrue(all(seen == expected for seen in stages.values()), stages)
+                for state in states:
+                    self.assertIs(state["blocked"], True, state)
+                    self.assertEqual(state["hf"], ["1", "1"], state)
+                    self.assertFalse(any(state["live"]), state)
+
+    def test_an_outside_connection_during_worker_startup_fails_the_run(self):
+        # A regression here would restart workers until the timeout.
+        result, _ = self.run_parallel("spawn", PROBE_CONNECTS="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Worker initialization was blocked", result.stderr)
+
+
+class RestorationTests(SimpleTestCase):
+    def test_everything_is_restored_after_success_and_failure(self):
+        runs = [
+            ("none", None, None), ("none", "0", ""),
+            ("build_suite", None, "0"), ("setup_databases", "0", None),
+            ("run_suite", None, None), ("teardown_databases", "1", None),
+        ]
+
+        def run(case):
+            step, hub, transformers = case
+            return run_live_environment(
+                "-c", RESTORATION_RUN, step,
+                json.dumps({"HF_HUB_OFFLINE": hub, "TRANSFORMERS_OFFLINE": transformers}),
+                DJANGO_SETTINGS_MODULE="config.local_sqlite_settings",
+            )
+
+        with ThreadPoolExecutor(3) as pool:
+            results = list(pool.map(run, runs))
+        for (step, hub, transformers), result in zip(runs, results):
+            with self.subTest(step=step, hub=hub, transformers=transformers):
+                self.assertEqual(result.returncode, 0, result.stderr)
+                state = json.loads(result.stdout.splitlines()[-1])
+                self.assertEqual(state["during"], [True])
+                self.assertEqual(state["raised"], {"none": None, "run_suite": "KeyboardInterrupt"}.get(step, "RuntimeError"))
+                self.assertEqual(state["before"], [hub, transformers, True, True, True, True, "groq", True, True])
+                self.assertEqual(state["after"], state["before"])
