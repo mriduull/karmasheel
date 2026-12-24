@@ -40,7 +40,7 @@ additive `negation_type`: `ability` or `identity` (worker), `excluded`,
 `not_mandatory`, `not_sought` or `unspecified` (job). None is assignable. Job
 experience that is not required is reported as `experience_not_mandatory`.
 
-Inability is recognized from "unable", "incapable", "inability", contractions with
+Inability is recognized from "unable", "incapable", "inability", "lack the ability/skills", contractions with
 any apostrophe or none, and the Nepali negative verb endings (`sakdina`,
 `jandaina`, `chhaina`, `सक्दिन`, `पकाउँदिन`).
 
@@ -62,10 +62,16 @@ These fidelity checks run on every provider answer, using the word lists in
   recipient, condition or exclusion; a person decides. `restored_qualifiers` is
   always empty and is kept only for API compatibility.
 - **Contradictions.** If the provider returns the same claim as positive and
-  denied, the denial wins in either order (`contradictory_provider_claims`). Two
-  claims for one skill are separate only when they are different words in different
+  denied, the denial wins in either order (`contradictory_provider_claims`).
+  Entries that rest on overlapping words are the same claim whatever they are
+  called, unless the text itself excludes the denied part ("all locks except steel
+  locks"). Entries on different words are the same claim only if they lead to the
+  same skill and are not separate. They are separate when they stand in different
   predicates and the denied one states a detail the other lacks ("I cook, but not
-  Nepali food").
+  Nepali food"). A final check repeats this once every pathway has resolved its
+  skill (text scan, names, ESCO and E5), using approved equivalent local-ESCO
+  mappings. Denied claims are looked up in the database only, never sent to a
+  provider.
 - **Specialization.** Every recognized qualifier in a name needs affirmative
   evidence in the text; a lack of contradiction is not enough. Evidence is the word
   itself, a synonym, a translation or a spelling. Broader and narrower words,

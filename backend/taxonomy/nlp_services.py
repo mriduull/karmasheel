@@ -3,6 +3,7 @@
 import json
 import re
 from contextlib import nullcontext
+from dataclasses import dataclass
 
 from django.conf import settings
 
@@ -14,9 +15,9 @@ from .contextual_validation import (
 )
 from .gemini_provider import GeminiProvider
 from .nlp_provider import NLPProviderError
-from .models import SkillTag
+from .models import EscoSkill, LocalSkillEscoMapping, SkillTag
 from .occupational_lexicon import resolve_language
-from .nlp_schemas import MultilingualExtraction
+from .nlp_schemas import ExtractedSkill, MultilingualExtraction
 from . import semantic_candidates
 from .semantic_candidates import SkillCandidates
 from .services import SkillMatchResult, normalize_skill_phrase, preprocess_skill_phrase
@@ -44,6 +45,7 @@ MAX_DISAMBIGUATION_CHARS = 9000
 # A known phrase in the text whose skill is more specific than the text. Unlike a
 # negated or uncertain one, it does not block the skill for other phrases.
 UNSUPPORTED = "unsupported_specialization"
+CONTRADICTION = "contradictory_provider_claims"
 DENIALS = {"negated_worker_ability", "excluded_job_requirement"}
 
 
@@ -184,8 +186,66 @@ def _apply_contradictions(text, skills, validations, results):
                 text, item, other, same_skill=result.skill is not None and other_result.skill == result.skill,
             )
         ), None)
-        checked.append({**denial, "reason": "contradictory_provider_claims"} if denial else validation)
+        checked.append({**denial, "reason": CONTRADICTION} if denial else validation)
     return checked
+
+
+@dataclass
+class _Offer:
+    """A suggestion the user could confirm, with the claim that it rests on."""
+
+    claim: ExtractedSkill
+    concept: SkillTag | EscoSkill
+    suggestion: dict
+    index: int | None = None  # position in the extraction; None for the text scan
+
+
+def _identities(concept):
+    """A concept and its approved equivalents in the other taxonomy."""
+    mappings = LocalSkillEscoMapping.objects.filter(
+        status=LocalSkillEscoMapping.Status.APPROVED, mapping_type=LocalSkillEscoMapping.MappingType.EQUIVALENT,
+    )
+    if isinstance(concept, SkillTag):
+        return {("local", concept.pk), *(("esco", pk) for pk in mappings.filter(
+            local_skill=concept).values_list("esco_skill_id", flat=True))}
+    return {("esco", concept.pk), *(("local", pk) for pk in mappings.filter(
+        esco_skill=concept).values_list("local_skill_id", flat=True))}
+
+
+def _denied_claims(skills, validations, results):
+    """Denied entries with every concept that their names identify exactly.
+
+    Resolved from the database only: a denied claim is never sent to a provider.
+    """
+    denied = []
+    for item, validation, result in zip(skills, validations, results):
+        if validation["assertion_type"] in DENIALS and validation["reason"] != CONTRADICTION:
+            candidates = search_esco_skills(item.normalized_english, limit=5)
+            concepts = _exact_esco_candidates(candidates, item.normalized_english)
+            if result.skill is not None:
+                concepts.append(result.skill)
+            denied.append((item, set().union(*map(_identities, concepts))))
+    return denied
+
+
+def _confirmable_offers(text, offers, denied):
+    """Final safeguard: split resolved offers into confirmable and contradicted.
+
+    Runs after every pathway, because only then is it known which skill a claim
+    leads to. A denial of the same skill counts only if it is the same claim.
+    """
+    kept, contradicted = [], []
+    for offer in offers:
+        identities = _identities(offer.concept) if denied else set()
+        label = offer.concept.name if isinstance(offer.concept, SkillTag) else offer.concept.preferred_label
+        conflict = any(
+            is_same_claim(text, offer.claim, item, same_skill=bool(
+                identities & denied_identities
+                or preprocess_skill_phrase(label) == preprocess_skill_phrase(item.normalized_english)
+            )) for item, denied_identities in denied
+        )
+        (contradicted if conflict else kept).append(offer)
+    return kept, contradicted
 
 
 def _skill_request(key, phrase, allowed, normalized_english=None):
@@ -263,6 +323,7 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
     skills = extraction.skills
 
     local_matches = {item["id"]: item for item in deterministic}
+    offers = []
     esco_skills = []
     unresolved = [*extraction.unresolved_terms, *(item["phrase"] for item in deterministic_suppressed)]
     negated = []
@@ -309,7 +370,15 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
         ) else result.skill.pk
         for item, validation, result in zip(skills, validations, results)
     ]
-    blocked_ids = {*suppressed_by_id, *rejected_ids} - {None}
+
+    def blocked_ids(claim):
+        """Skills that must not be offered for this claim. A denial blocks only the same claim."""
+        return {*suppressed_by_id, *(
+            pk for pk, item, validation in zip(rejected_ids, skills, validations)
+            if pk is not None and (validation["assertion_type"] not in DENIALS
+                                   or is_same_claim(text, claim, item, same_skill=True))
+        )}
+
     local_review = []
 
     for skill_index, item in enumerate(skills):
@@ -345,6 +414,7 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
             local_matches[result.skill.pk] = _serialize_local(
                 result.skill, result.method, item.phrase
             ) | {"requirement": requirement, "evidence": item.evidence}
+            offers.append(_Offer(item, result.skill, local_matches[result.skill.pk], skill_index))
             continue
 
         candidates, exact = esco_lookups[skill_index]
@@ -358,26 +428,27 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
                 _serialize_esco(selected, item.phrase, relation=relation)
                 | {"requirement": requirement, "evidence": item.evidence}
             )
-            local_only = _hybrid_allowlist(SkillCandidates(local=found.local), [], blocked_ids) if found else {}
+            offers.append(_Offer(item, selected, esco_skills[-1], skill_index))
+            local_only = _hybrid_allowlist(SkillCandidates(local=found.local), [], blocked_ids(item)) if found else {}
             if local_only:
                 ambiguity_requests.append(_skill_request(key, item.phrase, local_only, item.normalized_english))
                 ambiguity_context[key] = {
-                    "kind": "skill", "item": item, "allowed": local_only, "requirement": requirement,
+                    "kind": "skill", "item": item, "index": skill_index, "allowed": local_only, "requirement": requirement,
                     "lexical": {}, "esco_exact": True,
                 }
             continue
-        hybrid = _hybrid_allowlist(found, candidates, blocked_ids) if found else {}
+        hybrid = _hybrid_allowlist(found, candidates, blocked_ids(item)) if found else {}
         if hybrid:
             # Even a single candidate needs the provider's judgement.
             ambiguity_requests.append(_skill_request(key, item.phrase, hybrid, item.normalized_english))
             ambiguity_context[key] = {
-                "kind": "skill", "item": item, "allowed": hybrid, "requirement": requirement, "lexical": allowed,
+                "kind": "skill", "item": item, "index": skill_index, "allowed": hybrid, "requirement": requirement, "lexical": allowed,
             }
             continue
         if len(candidates) > 1:
             ambiguity_requests.append(_skill_request(key, item.phrase, allowed))
             ambiguity_context[key] = {
-                "kind": "skill", "item": item, "allowed": allowed, "requirement": requirement,
+                "kind": "skill", "item": item, "index": skill_index, "allowed": allowed, "requirement": requirement,
             }
             continue
         unresolved.append(item.phrase)
@@ -446,6 +517,7 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
                 if relation == "equivalent":
                     # An exact match for the same skill wins; only fill its gaps.
                     local_matches[selected.pk] = suggestion | local_matches.get(selected.pk, {})
+                    offers.append(_Offer(item, selected, suggestion, detail["index"]))
                     resolved_local.add(choice.request_key)
                 else:
                     local_review.append(suggestion | {"relation": relation, **esco_safety(relation)})
@@ -454,7 +526,9 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
                     "requirement": detail["requirement"], "evidence": item.evidence,
                 }
                 esco_skills.append(suggestion)
-                if not suggestion["confirmation_eligible"]:
+                if suggestion["confirmation_eligible"]:
+                    offers.append(_Offer(item, selected, suggestion, detail["index"]))
+                else:
                     unresolved.append(item.phrase)
             else:
                 occupations[detail["occupation_index"]]["concept"] = _serialize_esco(
@@ -465,6 +539,29 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
                 suggestion["input_phrase"] == detail["item"].phrase for suggestion in esco_skills
             ):
                 unresolved.append(detail["item"].phrase)
+
+    denied = _denied_claims(skills, validations, results)
+    if denied:
+        scanned = SkillTag.objects.in_bulk([match["id"] for match in deterministic if match["id"] in local_matches])
+        offers += [
+            _Offer(ExtractedSkill(phrase=match["input_phrase"], normalized_english=match["name"][:200],
+                                  requirement="unspecified", evidence="explicit"), scanned[match["id"]], match)
+            for match in deterministic if match["id"] in scanned
+        ]
+        kept, contradicted = _confirmable_offers(text, offers, denied)
+        for offer in contradicted:
+            if isinstance(offer.concept, SkillTag):
+                # Another claim, not contradicted, may still support the same skill.
+                other = next((o.suggestion for o in kept if o.concept == offer.concept), None)
+                if other is None:
+                    local_matches.pop(offer.concept.pk, None)
+                elif offer.concept.pk in local_matches:
+                    local_matches[offer.concept.pk] = other
+            else:
+                esco_skills = [suggestion for suggestion in esco_skills if suggestion is not offer.suggestion]
+            unresolved.append(offer.claim.phrase)
+            if offer.index is not None and all(o.index != offer.index for o in kept):
+                contextual_skills[offer.index].update(assignment_eligible=False, reason=CONTRADICTION)
 
     return {
         "language": language,

@@ -13,7 +13,7 @@ from django.test import SimpleTestCase, TestCase
 
 from taxonomy.contextual_validation import classify_occupation, classify_skill
 from taxonomy.models import (
-    Category, EscoDatasetRelease, EscoSkill, EscoSkillLabel, SkillAlias, SkillTag, Subcategory,
+    Category, EscoDatasetRelease, EscoSkill, EscoSkillLabel, LocalSkillEscoMapping, SkillAlias, SkillTag, Subcategory,
 )
 from taxonomy.nlp_schemas import CandidateSelectionBatch, ExtractedOccupation, ExtractedSkill, MultilingualExtraction
 from taxonomy.nlp_services import analyze_occupational_text
@@ -177,6 +177,9 @@ class SpecializationEvidenceTests(SimpleTestCase):
             ("I clean house windows", "clean house windows", "house cleaning"),
             ("I sell food on a bus", "sell food", "bus cleaning"),
             ("I repair phones in a car", "repair phones", "car repair"),
+            ("I paint windows next to a house", "paint windows", "house painting"),
+            ("I paint windows close to old houses", "paint windows", "house painting"),
+            ("I paint windows in front of the house", "paint windows", "house painting"),
             ("म गाडीमा खाना बेच्छु", "खाना बेच्छु", "car sales"),
             ("I do electrical wiring in a house", "electrical wiring", "house wiring"),
             # Reads like a place, so it is left for review
@@ -354,6 +357,7 @@ class DenialTests(SimpleTestCase):
         for text, phrase in (
             ("I am unable to repair leaking taps.", "repair leaking taps"),
             ("I am incapable of welding", "welding"), ("I have an inability to weld", "weld"),
+            ("I lack the ability to repair taps.", "repair taps"), ("I lack any skill to weld", "weld"), ("I lack welding skills", "welding"),
             ("I can’t repair taps", "repair taps"), ("I don’t weld", "weld"), ("I cant weld", "weld"), ("I dont weld", "weld"),
             ("I couldn't weld", "weld"), ("I won't weld", "weld"), ("I haven't done welding", "welding"),
             ("Dhara marmat garna sakdina", "Dhara marmat"), ("Welding garna jandina", "Welding"),
@@ -370,7 +374,7 @@ class DenialTests(SimpleTestCase):
         for text, phrase in (
             ("म हरेक दिन खाना पकाउँछु", "खाना पकाउँछु"), ("म दैनिक सफाइ गर्छु", "सफाइ"), ("म प्रतिदिन सफाइ गर्छु", "सफाइ"),
             ("I care for people unable to walk", "care for people"), ("Ma dinahu safai garchu", "safai"),
-            ("I am unable to weld but I repair taps", "repair taps"), ("Welding garna sakdina tara safai garchu", "safai"),
+            ("I am unable to weld but I repair taps", "repair taps"), ("I lack the ability to weld but I repair taps", "repair taps"), ("Welding garna sakdina tara safai garchu", "safai"),
             ("Welding garna sakdina ra safai garchu", "safai"), ("म वेल्डिङ गर्न सक्दिन र सफाइ गर्छु", "सफाइ"),
         ):
             with self.subTest(text=text):
@@ -596,6 +600,100 @@ class CanonicalTargetTests(TestCase):
                     self.assertFalse([i for i in result["contextual_skills"] if i["assignment_eligible"]])
                     self.assertEqual(result["extracted_skills"], [item.model_dump() for item in order])
                     self.assertIn("contradictory_provider_claims", [i["reason"] for i in result["contextual_skills"]])
+
+    def resolve(self, text, skills, concept, *, esco=False):
+        """Run with E5 returning ``concept`` and the provider calling it equivalent."""
+        provider = Mock(spec=["extract", "disambiguate_batch"])
+        provider.extract.return_value = MultilingualExtraction(language="en", skills=skills)
+        provider.disambiguate_batch.side_effect = lambda requests, context: CandidateSelectionBatch(selections=[
+            {"request_key": r["request_key"], "selected_identifier": r["candidates"][0]["identifier"],
+             "relation": "equivalent", "rationale": ""} for r in requests])
+        found = SkillCandidates(**{"esco" if esco else "local": [concept]})
+        with patch("taxonomy.nlp_services.semantic_candidates.retrieve_skill_candidates") as retrieve:
+            retrieve.side_effect = lambda phrases: ("used", [found for _ in phrases])
+            result = analyze_occupational_text(text, provider=provider)
+        sent = [r["phrase"] for call in provider.disambiguate_batch.call_args_list for r in call.args[0]]
+        return result, [*(phrase for phrase, _ in retrieve.call_args.args[0]), *sent]
+
+    def both_orders(self, positive, denied):
+        return [positive, denied], [denied, positive]
+
+    def test_overlapping_evidence_is_contradictory_whatever_the_names(self):
+        faucet = SkillTag.objects.create(subcategory=self.leaking.subcategory, name="Leaky Faucet Service")
+        for text, positive, denied in (
+            ("I repair leaking taps.", "repair leaking taps", "leaking taps"),
+            ("I repair leaking taps.", "leaking taps", "repair leaking taps"),
+            ("I repair leaking taps.", "repair leaking", "leaking taps"),
+            ("I repair  leaking taps.", "repair leaking taps", "Leaking Taps"),
+            # The provider did not copy the phrase literally
+            ("I repair leaking taps.", "repair leaking taps", "repair of leaking taps"),
+        ):
+            for order in self.both_orders(skill(positive, "leaky faucet mending"), skill(denied, "leaking tap repair", negated=True)):
+                with self.subTest(claims=[(claim.phrase, claim.negated) for claim in order]):
+                    for concept, esco in ((faucet, False), (self.steel, True)):
+                        result, sent = self.resolve(text, order, concept, esco=esco)
+                        self.assertEqual((self.confirmable(result), sent), ([], []))
+                        self.assertEqual(result["extracted_skills"], [item.model_dump() for item in order])
+
+    def test_final_check_uses_the_resolved_skill(self):
+        """Different words and names; only the resolved skill shows the conflict."""
+        text = "I mend leaking taps. Work on leaking faucets is something else."
+        positive = skill("mend leaking taps", "dripping tap care")
+        for order in self.both_orders(positive, skill("Work on leaking faucets", "leaking tap repair", negated=True)):
+            with self.subTest(claims=[(claim.phrase, claim.negated) for claim in order]):
+                result, sent = self.resolve(text, order, self.leaking)
+                self.assertEqual(self.confirmable(result), [])
+                self.assertNotIn("Work on leaking faucets", sent)
+        # Through an exact ESCO label of the denied entry
+        text = "I join steel frames. Work on steel sections is something else."
+        positive = skill("join steel frames", "metal joining")
+        for order in self.both_orders(positive, skill("Work on steel sections", "frame welding", negated=True)):
+            with self.subTest(claims=[(claim.phrase, claim.negated) for claim in order]):
+                result, sent = self.resolve(text, order, self.steel, esco=True)
+                self.assertEqual(self.confirmable(result), [])
+                self.assertIn("join steel frames", result["unresolved_terms"])
+                entry = next(i for i in result["contextual_skills"] if i["phrase"] == positive.phrase)
+                self.assertEqual((entry["assignment_eligible"], entry["reason"]), (False, "contradictory_provider_claims"))
+        # Through an approved local equivalent
+        LocalSkillEscoMapping.objects.create(local_skill=self.general, esco_skill=self.steel, status="approved", match_method="test")
+        for order in self.both_orders(positive, skill("Work on steel sections", "lock repair", negated=True)):
+            with self.subTest(claims=[(claim.phrase, claim.negated) for claim in order]):
+                self.assertEqual(self.confirmable(self.resolve(text, order, self.steel, esco=True)[0]), [])
+
+    def test_the_text_scan_cannot_restore_a_denied_claim(self):
+        for order in self.both_orders(skill("Tala marmat", "padlock care"), skill("Tala marmat garna gahro", "padlock service", negated=True)):
+            with self.subTest(claims=[(claim.phrase, claim.negated) for claim in order]):
+                result = analyze("Tala marmat garna gahro lagcha", language="ne-romanized", skills=order)
+                self.assertEqual(self.confirmable(result), [])
+        self.assertEqual(self.confirmable(analyze(
+            "Tala marmat garna gahro lagcha", skills=[skill("Tala marmat garna gahro", "padlock service", negated=True)])), [])
+
+    def test_separate_claims_survive_the_final_check(self):
+        for text, positive, denied in (
+            # An unrelated denial, in the same predicate or another one
+            ("I mend leaking taps and locks", skill("mend leaking taps", "tap mending"), skill("locks", "lock repair", negated=True)),
+            ("I mend leaking taps but I cannot weld steel frames", skill("mend leaking taps", "tap mending"),
+             skill("weld steel frames", "frame welding")),
+            # The same skill, with a stated difference
+            ("I mend leaking taps. I do not mend leaking marble taps.", skill("mend leaking taps", "tap mending"),
+             skill("mend leaking marble taps", "leaking tap repair")),
+        ):
+            for order in self.both_orders(positive, denied):
+                with self.subTest(claims=[(claim.phrase, claim.negated) for claim in order]):
+                    self.assertEqual(self.confirmable(self.resolve(text, order, self.leaking)[0]), ["Leaking Tap Repair"])
+        # An exception stated inside the positive phrase
+        for order in self.both_orders(skill("repair all locks except steel locks", "lock repair"),
+                                      skill("steel locks", "steel lock repair", negated=True)):
+            with self.subTest(claims=[(claim.phrase, claim.negated) for claim in order]):
+                self.assertEqual(self.confirmable(analyze("I repair all locks except steel locks", skills=order)), ["Lock Repair"])
+
+    def test_one_contradicted_claim_does_not_remove_a_skill_another_claim_supports(self):
+        text = "I repair locks. I do lock work."
+        order = [skill("repair locks", "lock repair"), skill("do lock work", "lock service"),
+                 skill("lock work", "lock servicing", negated=True)]
+        for skills in (order, order[::-1]):
+            result, _ = self.resolve(text, skills, self.general)
+            self.assertEqual([i["input_phrase"] for i in result["local_skill_suggestions"]], ["repair locks"])
 
     def test_separate_claims_are_kept_in_both_orders(self):
         for text, positive, denied, expected in (

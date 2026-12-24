@@ -30,7 +30,8 @@ _NEGATIVE_VERB_DEVANAGARI = (
 _CANNOT = (
     r"(?:ca|do|does|did|is|are|was|were|wo|would|could|should|have|has)n['’]?t|"
     # "care for people unable to walk" does not deny the speaker's ability.
-    r"(?<!people )(?<!persons )(?<!patients )(?<!those )(?<!children )(?<!anyone )unable|incapable|inability"
+    r"(?<!people )(?<!persons )(?<!patients )(?<!those )(?<!children )(?<!anyone )unable|incapable|inability|"
+    r"lack(?:s|ed|ing)?\s+(?:the\s+|any\s+)?(?:\w+\s+)?(?:ability|abilities|skills?|knowledge)"
 )
 # Written over each member of a paired na...na by ``normalize_negation``.
 PAIRED_NEGATOR = "¬"
@@ -288,7 +289,7 @@ _EXCLUDED_AFTER_RE = re.compile(
 # "घरमा झ्याल रङ्गाउँछु", "weld frames in a steel factory". Without an article, "in
 # house wiring" and "in car repair" name the work itself.
 _WORK_WORD = r"(?:work|repairs?|maintenance|installation|service|[a-z]+ing|kaam|marmat|jadan|safai|काम|मर्मत|जडान|सफाइ|सफाई|वायरिङ)"
-_PLACE_WORD = r"\b(?:in|at|near|inside|outside|beside|behind|under|around|from|(?<!work )(?<!works )(?<!working )(?<!repairs )on)\s+"
+_PLACE_WORD = r"\b(?:in|at|near|next\s+to|close\s+to|in\s+front\s+of|inside|outside|beside|behind|under|around|from|(?<!work )(?<!works )(?<!working )(?<!repairs )on)\s+"
 _AT_THE_RE = re.compile(_PLACE_WORD + r"(?:an?|the|my|our|your|his|her|their|this|that|\w+['’]s?)\s+(?:[^\s,.;।]+\s+){0,2}$", re.IGNORECASE)
 _AT_RE = re.compile(_PLACE_WORD + r"(?:(?![a-z]+ing\b)[^\s,.;।]+\s+)?$", re.IGNORECASE)
 _WORK_AFTER_RE = re.compile(rf"(?:\s+(?!(?:and|or|ra|र)\s)[^\s,.;।]+)?\s+{_WORK_WORD}(?![\w\u0900-\u097F])", re.IGNORECASE)
@@ -311,10 +312,10 @@ _PEOPLE_RE = re.compile(rf"\b{PEOPLE}\b", re.IGNORECASE)
 
 
 def _occurrences(text, phrase):
-    needle = (phrase or "").strip()
+    needle = r"\s+".join(map(re.escape, (phrase or "").split()))
     if not needle:
         return []
-    return [m.span() for m in re.finditer(rf"(?<!\w){re.escape(needle)}(?!\w)", text, re.IGNORECASE)]
+    return [m.span() for m in re.finditer(rf"(?<!\w){needle}(?!\w)", text, re.IGNORECASE)]
 
 
 def _own_words(text, phrase):
@@ -467,13 +468,41 @@ def _is_separate_claim(text, positive, denied):
     return bool(details - {word.casefold() for word in unresolved_qualifiers(text, positive)})
 
 
+def _claimed_spans(text, phrase, *, denied):
+    """Where ``phrase`` occurs, preferring predicates whose polarity fits the claim."""
+    spans = _occurrences(text, phrase)
+    if len(spans) < 2:
+        return spans
+    return [span for span in spans if is_negated(text, *predicate_scope(text, *span)) is denied] or spans
+
+
 def is_same_claim(text, positive, denied, *, same_skill=False):
-    """Whether two provider entries make the same claim, so that a denial wins."""
+    """Whether two provider entries make the same claim, so that a denial wins.
+
+    Entries that rest on the same words conflict whatever they are called: "repair
+    leaking taps" and "leaking taps". Entries on different words conflict only if
+    they name the same skill and nothing in the text sets them apart.
+    """
     def folded(value):
         return " ".join(value.casefold().split())
 
     if folded(positive.phrase) == folded(denied.phrase):
         return True
+    spans = _claimed_spans(text, positive.phrase, denied=False)
+    denied_spans = _claimed_spans(text, denied.phrase, denied=True)
+    if not spans or not denied_spans:
+        # Not literal, so there is no position to compare: use the words.
+        words, denied_words = set(folded(positive.phrase).split()), set(folded(denied.phrase).split())
+        if words <= denied_words or denied_words <= words:
+            return True
+    overlaps = [
+        (span, other) for span in spans for other in denied_spans if span[0] < other[1] and other[0] < span[1]
+    ]
+    if overlaps:
+        # "Cook everything except Nepali food" itself sets the denied part aside.
+        return not all(
+            span[0] <= other[0] and other[1] <= span[1] and _excluded(text, *other) for span, other in overlaps
+        )
     same_name = same_skill or folded(positive.normalized_english) == folded(denied.normalized_english)
     return same_name and not _is_separate_claim(text, positive, denied)
 
