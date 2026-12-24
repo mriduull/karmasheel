@@ -9,11 +9,12 @@ from django.conf import settings
 from .esco_services import search_esco_occupations, search_esco_skills
 from .contextual_validation import (
     LEARNING_RE, clause_bounds, classify_occupation, classify_skill, esco_safety,
-    is_negated, predicate_scope, validate_experience, validate_qualification,
+    is_negated, predicate_scope, restore_qualifiers, validate_experience, validate_qualification,
 )
 from .gemini_provider import GeminiProvider
 from .nlp_provider import NLPProviderError
 from .models import SkillTag
+from .occupational_lexicon import resolve_language
 from .nlp_schemas import MultilingualExtraction
 from . import semantic_candidates
 from .semantic_candidates import SkillCandidates
@@ -164,6 +165,17 @@ def _suggested_requirement(item, assertion_type):
     }.get(assertion_type, item.requirement)
 
 
+def _restored(text, item, others, *, language):
+    """Restore dropped qualifiers unless the taxonomy already equates both wordings."""
+    restored, qualifiers = restore_qualifiers(text, item, others, language=language)
+    if qualifiers:
+        stated = normalize_skill_phrase(restored.phrase, record_unmatched=False)
+        named = normalize_skill_phrase(item.normalized_english, record_unmatched=False)
+        if stated.skill is not None and stated.skill == named.skill and stated.method.startswith("exact"):
+            return restored.model_copy(update={"normalized_english": item.normalized_english}), []
+    return restored, qualifiers
+
+
 def _skill_request(key, phrase, allowed, normalized_english=None):
     request = {
         "request_key": key, "kind": "skill", "phrase": phrase,
@@ -235,6 +247,14 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
         extraction = _empty_extraction()
         provider_error = exc.code
 
+    language = extraction.language if provider_error else resolve_language(text, extraction.language)
+    # Work on the restored items; the provider's own answer stays in "extracted_skills".
+    restorations = [
+        _restored(text, item, [o for o in extraction.skills if o is not item], language=language)
+        for item in extraction.skills
+    ]
+    skills = [item for item, _ in restorations]
+
     local_matches = {item["id"]: item for item in deterministic}
     esco_skills = []
     unresolved = [*extraction.unresolved_terms, *(item["phrase"] for item in deterministic_suppressed)]
@@ -249,16 +269,16 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
     # and miss the other are eligible for semantic retrieval. An exact ESCO match
     # is kept but does not replace a local skill, so those are still looked up,
     # after the phrases that have no match at all.
-    validations = [classify_skill(text, item, context=context) for item in extraction.skills]
-    results = [normalize_skill_phrase(item.normalized_english, record_unmatched=False) for item in extraction.skills]
+    validations = [classify_skill(text, item, context=context) for item in skills]
+    results = [normalize_skill_phrase(item.normalized_english, record_unmatched=False) for item in skills]
     esco_lookups = {}
-    for skill_index, item in enumerate(extraction.skills):
+    for skill_index, item in enumerate(skills):
         if validations[skill_index]["assignment_eligible"] and results[skill_index].skill is None:
             candidates = list(search_esco_skills(item.normalized_english, limit=5))
             esco_lookups[skill_index] = candidates, _exact_esco_candidates(candidates, item.normalized_english)
     pending = sorted(esco_lookups, key=lambda index: len(esco_lookups[index][1]) == 1)
     semantic_status, found = semantic_candidates.retrieve_skill_candidates(
-        [(extraction.skills[index].phrase, extraction.skills[index].normalized_english) for index in pending]
+        [(skills[index].phrase, skills[index].normalized_english) for index in pending]
     )
     semantic = dict(zip(pending, found))
     blocked_ids = set(suppressed_by_id) | {
@@ -267,9 +287,9 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
     }
     local_review = []
 
-    for skill_index, item in enumerate(extraction.skills):
+    for skill_index, item in enumerate(skills):
         validation, result = validations[skill_index], results[skill_index]
-        contextual_skills.append({**item.model_dump(), **validation})
+        contextual_skills.append({**item.model_dump(), **validation, "restored_qualifiers": restorations[skill_index][1]})
         if not validation["assignment_eligible"]:
             if result.skill is not None:
                 local_matches.pop(result.skill.pk, None)
@@ -339,10 +359,15 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
     occupations = []
     occupation_evidence = []
     for occupation_index, item in enumerate(extraction.occupations):
-        validation = classify_occupation(text, item, context=context)
+        validation = classify_occupation(text, item, context=context, skills=extraction.skills)
         occupation_evidence.append({**item.model_dump(), **validation})
         if not validation["suggestion_eligible"]:
-            if validation["assertion_type"] == "unsupported_occupation":
+            # A task already returned as a skill needs no second review.
+            covered = validation["reason"] and any(
+                skill.phrase.casefold() in item.phrase.casefold() or item.phrase.casefold() in skill.phrase.casefold()
+                for skill in skills
+            )
+            if validation["assertion_type"] == "unsupported_occupation" and not covered:
                 unresolved.append(item.phrase)
             continue
         candidates = list(search_esco_occupations(item.normalized_english, limit=5))
@@ -416,7 +441,8 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
                 unresolved.append(detail["item"].phrase)
 
     return {
-        "language": extraction.language,
+        "language": language,
+        "provider_language": extraction.language,
         "provider_used": provider_error is None,
         "provider_error": provider_error,
         "provider": getattr(provider, "provider_name", "unknown"),

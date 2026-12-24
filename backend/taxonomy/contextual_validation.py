@@ -7,6 +7,8 @@ ambiguous for positive taxonomy assignment.
 
 import re
 
+from .occupational_lexicon import DEVANAGARI_RE, QUALIFIERS, names_activity, names_person
+
 
 CLAUSE_SEPARATOR_RE = re.compile(
     r"[.!?;।\n]|\b(?:but|however|tara)\b|तर",
@@ -261,6 +263,82 @@ def source_scope(text, phrase):
     return evidence, normalize_negation(source)[start:end]
 
 
+# --- Qualifier fidelity ----------------------------------------------------
+_ANY_QUALIFIER = "(?:" + "|".join(q.source.pattern for q in QUALIFIERS) + ")"
+_QUALIFIERS_BEFORE_RE = re.compile(rf"(?:{_ANY_QUALIFIER}(?:\s+(?:ko|ka|ki)\b)?\s+)+$", re.IGNORECASE)
+# English puts the object after the verb: "cook" + "Nepali food".
+_OBJECT_AFTER_RE = re.compile(
+    rf"\s+(?:(?:the|an?)\s+)?{_ANY_QUALIFIER}(?:\s+(?!(?:and|or|but|for|to|in|on|at|of|by|with|from|is|are)\b)[a-z-]+)?",
+    re.IGNORECASE,
+)
+_WINDOW = 80  # characters inspected on either side of a phrase
+
+
+def _occurrences(text, phrase):
+    needle = (phrase or "").strip()
+    if not needle:
+        return []
+    return [m.span() for m in re.finditer(rf"(?<!\w){re.escape(needle)}(?!\w)", text, re.IGNORECASE)]
+
+
+def _whole_phrase(text, item, others, *, english):
+    """Widen a phrase to the qualifiers directly attached to it in the text.
+
+    Stays inside the predicate and outside other extracted phrases. A phrase that
+    occurs more than once is left alone: its position is not known.
+    """
+    found = _occurrences(text, item.phrase)
+    if len(found) != 1:
+        return item.phrase
+    start, stop = found[0]
+    low, high = predicate_scope(text, start, stop)
+    for other in others:
+        for other_start, other_stop in _occurrences(text, other.phrase):
+            if other_stop <= start:
+                low = max(low, other_stop)
+            elif other_start >= stop:
+                high = min(high, other_start)
+    before = text[max(low, start - _WINDOW):start]
+    match = _QUALIFIERS_BEFORE_RE.search(before)
+    if match:
+        start -= len(before) - match.start()
+    if english:
+        match = _OBJECT_AFTER_RE.match(text[stop:min(high, stop + _WINDOW)])
+        if match:
+            stop += match.end()
+    return text[start:stop]
+
+
+def restore_qualifiers(text, item, others=(), *, language="unknown"):
+    """Return ``(item, restored)`` with stated qualifiers the provider dropped.
+
+    Only words present in the text are added, so the result is never more
+    specific than its source. Requirement, evidence and negation are untouched.
+    """
+    phrase = _whole_phrase(text, item, others, english=language == "en")
+    normalized = item.normalized_english
+    if item.phrase.casefold() not in text.casefold():
+        return item, []
+    found = sorted(
+        (match.start(), qualifier) for qualifier in QUALIFIERS
+        if (match := qualifier.source.search(phrase)) and not qualifier.covers.search(normalized)
+    ) if phrase else []
+    restored = [qualifier.english for _, qualifier in found]
+    if restored:
+        normalized = " ".join([*restored, normalized])
+    if len(phrase) > 200 or len(normalized) > 200:
+        return item, []
+    return item.model_copy(update={"phrase": phrase, "normalized_english": normalized}), restored
+
+
+def _states_specific(clause, normalized, terms):
+    """Whether ``clause`` states one of ``terms``, in either script."""
+    return any(term in clause for term in terms) or any(
+        qualifier.covers.search(normalized) and qualifier.source.search(clause)
+        for qualifier in QUALIFIERS if any(qualifier.covers.search(term) for term in terms)
+    )
+
+
 def _license_governs(scope, phrase):
     """Whether a licence in ``scope`` covers ``phrase``; ambiguity means yes."""
     licenses = list(LICENSE_RE.finditer(scope))
@@ -291,7 +369,7 @@ def classify_skill(text, item, *, context):
     clause_folded = clause.casefold()
     normalized_folded = normalized.casefold()
     for generic, specific_terms in SPECIFICITY_RULES.items():
-        if literal and generic in phrase_folded and not any(term in clause_folded for term in specific_terms) and any(term in normalized_folded for term in specific_terms):
+        if literal and generic in phrase_folded and not _states_specific(clause_folded, normalized_folded, specific_terms) and any(term in normalized_folded for term in specific_terms):
             return {"assertion_type": "underspecified_concept", "assignment_eligible": False,
                     "source_evidence": clause, "source_evidence_literal": literal,
                     "reason": "normalized_concept_more_specific_than_source"}
@@ -320,10 +398,22 @@ def classify_skill(text, item, *, context):
             "source_evidence_literal": literal, "reason": None}
 
 
-def classify_occupation(text, item, *, context):
+def _is_task(item, skills):
+    """Whether an "occupation" is a task the text describes, not a stated title."""
+    if names_activity(item.normalized_english) or names_activity(item.phrase):
+        return True
+    phrase = item.phrase.strip().casefold()
+    return not names_person(phrase) and any(
+        " " in skill.phrase.strip() and skill.phrase.strip().casefold() in phrase for skill in skills
+    )
+
+
+def classify_occupation(text, item, *, context, skills=()):
+    """``skills`` are the tasks extracted from the same text."""
     clause, literal = source_clause(text, item.phrase)
     evidence, scope = source_scope(text, item.phrase)
     normalized = item.normalized_english.casefold()
+    reason = None
     if NEGATION_RE.search(scope):
         assertion, eligible = "negated_occupation", False
     elif FORMER_RE.search(clause):
@@ -332,6 +422,9 @@ def classify_occupation(text, item, *, context):
         assertion, eligible = "career_aspiration", False
     elif "machine work" in normalized or UNCERTAINTY_RE.search(clause):
         assertion, eligible = "unsupported_occupation", False
+    elif _is_task(item, skills):
+        assertion, eligible = "unsupported_occupation", False
+        reason = "task_is_not_job_title"
     elif context == "job":
         assertion = "target_occupation" if item.explicit else "inferred_target_occupation"
         eligible = True
@@ -341,6 +434,7 @@ def classify_occupation(text, item, *, context):
         assertion, eligible = "inferred_occupation_suggestion", True
     detail = {"negation_type": "not_sought" if context == "job" else "identity"} if assertion == "negated_occupation" else {}
     return {"assertion_type": assertion, "suggestion_eligible": eligible, **detail,
+            "reason": reason,
             "verified_identity": False, "source_evidence": evidence,
             "source_evidence_literal": literal}
 

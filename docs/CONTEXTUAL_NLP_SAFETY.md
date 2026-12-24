@@ -49,6 +49,23 @@ A suggestion's `requirement` is the validated one, because the job form uses it 
 choose between required and preferred skills. The provider's own label stays in
 `extracted_skills` and `contextual_skills`.
 
+Three fidelity checks run on every provider answer, using the word lists in
+`occupational_lexicon.py`:
+
+- **Qualifiers.** A cuisine, material, tool, object or condition attached to a
+  skill phrase in the text, but missing from the phrase or its English name, is
+  restored. Only words in the text are added, within the same predicate, and not
+  when the taxonomy already equates both wordings. `restored_qualifiers` lists
+  them; `extracted_skills` keeps the provider's answer.
+- **Titles.** An occupation that names a task ("house wiring") is reported as
+  `unsupported_occupation` with reason `task_is_not_job_title`. It goes to manual
+  review unless a skill already covers it.
+- **Language.** A label that contradicts the script or grammar is corrected;
+  `provider_language` keeps the original.
+
+Words outside the lists are not restored, and other Indic languages in
+Devanagari cannot be told apart from Nepali.
+
 Occupational suggestions are never verified identities and are never persisted
 automatically. Negated, former, aspirational, and unsupported occupations are
 kept as evidence but excluded from positive occupation suggestions. Job context

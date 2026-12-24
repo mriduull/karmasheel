@@ -2,13 +2,13 @@
 
 **Status: development checkpoint, not production-ready.** On 2026-12-21 `extraction-v2` was tested
 live on 10 synthetic samples and `disambiguation-v2` on 6. These are too few to establish accuracy.
-All production feature flags remain disabled.
+All production feature flags remain disabled. `extraction-v3` (below) has only been checked offline.
 
 `backend/taxonomy/extraction_prompt.py` holds two instructions:
 
 | Instruction | Length | SHA-256 |
 |---|---|---|
-| Extraction (`extraction-v2`) | 3,592 characters | `91add08afaa7fe35876aed14fb4199e2b533ce46e952d70cb752d236e2c3226a` |
+| Extraction (`extraction-v3`) | 4,264 characters | `c2ff3ca2806396152fc2394cae26b210a0efccfe8209f4ddaab7b65de86b0474` |
 | Disambiguation (`disambiguation-v2`) | 1,636 characters | `48d4fc4446fa4929d637b1b39811c31281ee7acd3f54b36cbe3231a443dcb427` |
 
 The original text, used for disambiguation up to and including the live smoke test, has hash
@@ -33,6 +33,23 @@ strength. None of their tasks appear in the evaluation or smoke datasets.
 
 The evaluation configuration hash changes with the prompt, so earlier Groq states cannot be mixed
 with new results. The stored Gemini and Groq diagnostic states also hold the old prompt hash.
+
+## Extraction v3 (FIX.2C.2, not yet tested live)
+
+| Fault seen live | Cause in v2 | Change |
+|---|---|---|
+| "Nepali khana pakauna" returned as "khana pakauna" | `phrase` asked for the *shortest* copy | The whole task, with every word that narrows it |
+| A narrower task given a general English name | Only "object, material or place" were named | Every narrowing word in the phrase is translated |
+| "house wiring" returned as an occupation | No definition of a title | A title names a person, not work |
+| Romanized Nepali labelled `ne` | Labels were never defined | Each label is defined by script and grammar |
+
+The pipeline checks the same three points after any provider answers; see
+[CONTEXTUAL_NLP_SAFETY.md](CONTEXTUAL_NLP_SAFETY.md). The previous text (`extraction-v2`) has hash
+`91add08afaa7fe35876aed14fb4199e2b533ce46e952d70cb752d236e2c3226a`.
+
+`backend/taxonomy/data/nlp_fidelity_v1.json` has 8 synthetic samples (2 English, 1 Nepali,
+3 Romanized, 2 mixed) in the smoke dataset's format, at most 16 requests. It has not been run and
+needs approval. The built-in scores compare exact text, so review the answers by hand.
 
 ## Smoke dataset
 
