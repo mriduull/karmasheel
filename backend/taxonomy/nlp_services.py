@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from django.conf import settings
 
-from .esco_services import exact_esco_concepts, search_esco_occupations, search_esco_skills
+from .esco_services import exact_esco_concepts, latest_esco_release, search_esco_occupations, search_esco_skills
 from .contextual_validation import (
     LEARNING_RE, clause_bounds, classify_occupation, classify_skill, esco_safety,
     contains_excluded_claim, is_negated, is_same_claim, is_unsupported_specialization, predicate_scope,
@@ -45,6 +45,7 @@ MAX_DISAMBIGUATION_CHARS = 9000
 # A known phrase in the text whose skill is more specific than the text. Unlike a
 # negated or uncertain one, it does not block the skill for other phrases.
 UNSUPPORTED = "unsupported_specialization"
+MAX_LEXICAL_ESCO = 5  # lexical ESCO candidates per skill, exact names included
 CONTRADICTION = "contradictory_provider_claims"
 # Review-only: a denied claim may mean the same skill, or that could not be checked.
 POSSIBLE_CONTRADICTION = "possible_contradiction"
@@ -473,20 +474,16 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
         if _is_denied(validation) or (validation["assignment_eligible"] and result.skill is None)
     ])
     esco_lookups = {}
+    release = latest_esco_release()
     for skill_index, item in enumerate(skills):
         if validations[skill_index]["assignment_eligible"] and results[skill_index].skill is None:
-            candidates = list(search_esco_skills(item.normalized_english, limit=5))
-            exact = _exact_esco_candidates(candidates, item.normalized_english)
-            # The search stops at its limit and misses punctuation variants.
-            known = {concept.concept_uri for concept in exact}
-            missed = [
-                concept for concept in exact_esco.get(preprocess_skill_phrase(item.normalized_english), [])
-                if concept.concept_uri not in known
-            ]
-            candidates = [*missed, *candidates]
-            esco_lookups[skill_index] = candidates, [
-                concept for concept in (*exact, *missed)
-                if not is_unsupported_specialization(text, item.phrase, concept.preferred_label)
+            # The complete set decides whether the name is unique; the candidates are bounded.
+            exact = exact_esco.get(preprocess_skill_phrase(item.normalized_english), [])
+            lexical = search_esco_skills(item.normalized_english, release=release, limit=MAX_LEXICAL_ESCO)
+            merged = {concept.concept_uri: concept for concept in (*exact, *lexical)}
+            esco_lookups[skill_index] = list(merged.values())[:MAX_LEXICAL_ESCO], [
+                concept for concept in exact
+                if len(exact) == 1 and not is_unsupported_specialization(text, item.phrase, concept.preferred_label)
             ]
     pending = sorted(esco_lookups, key=lambda index: len(esco_lookups[index][1]) == 1)
     semantic_status, found = semantic_candidates.retrieve_skill_candidates(
@@ -643,6 +640,11 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
             relation = choice.relation
             if "lexical" in detail:
                 relation = _checked_relation(text, item, selected, relation, context=context)
+            if detail["kind"] == "skill" and relation == "equivalent":
+                # A choice among same-named concepts counts only if all of them were shown.
+                same_name = {c.concept_uri for c in exact_esco.get(preprocess_skill_phrase(item.normalized_english), [])}
+                if choice.selected_identifier in same_name and not same_name <= detail["allowed"].keys():
+                    relation = "related"
             if isinstance(selected, SkillTag):
                 extra = {"requirement": detail["requirement"], "evidence": item.evidence}
                 suggestion = _serialize_local(selected, "semantic_disambiguation", item.phrase) | extra

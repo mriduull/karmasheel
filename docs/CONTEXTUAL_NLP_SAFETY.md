@@ -72,7 +72,8 @@ Known conservative rejections, which leave a valid skill for manual review:
 - A claim whose own words exclude something, such as "all locks except steel locks",
   if the provider also returns the excluded part as denied.
 - A phrase that is the exact name of several ESCO skills. The provider is asked to
-  choose; if it does not, no skill is suggested.
+  choose among at most five candidates. If it does not choose, no skill is suggested;
+  if not all skills with that name fit in the list, its choice is review-only.
 - Related but different skills, if one is denied and shares an E5 candidate with
   the other. In a sample of 90 skills this affected about 1% of pairs from
   different subcategories and 23% of pairs within one. The sample describes the

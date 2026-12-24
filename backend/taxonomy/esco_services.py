@@ -67,6 +67,10 @@ def _preferred_labels(release):
     return loaded[1]
 
 
+def latest_esco_release():
+    return EscoDatasetRelease.objects.order_by("-version").first()
+
+
 def exact_esco_concepts(names):
     """Map each normalized name to every ESCO skill of the latest release that has it.
 
@@ -74,7 +78,7 @@ def exact_esco_concepts(names):
     a single match is the only one. Alternative labels are stored normalized and indexed.
     """
     wanted = {preprocess_skill_phrase(name) for name in names} - {""}
-    release = EscoDatasetRelease.objects.order_by("-version").first() if wanted else None
+    release = latest_esco_release() if wanted else None
     if release is None:
         return {}
     preferred = _preferred_labels(release)

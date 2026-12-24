@@ -883,6 +883,46 @@ class CanonicalTargetTests(TestCase):
         self.concept("tap-mending", "two")
         self.assertEqual(self.confirmable(analyze(text, skills=[claim])), [])
 
+    def choose_first(self, text, claim, found=None):
+        """Analyze with the provider calling the first candidate equivalent; E5 is off unless ``found``."""
+        provider = Mock(spec=["extract", "disambiguate_batch"])
+        provider.extract.return_value = MultilingualExtraction(language="en", skills=[claim])
+        provider.disambiguate_batch.side_effect = lambda requests, context: CandidateSelectionBatch(selections=[
+            {"request_key": r["request_key"], "selected_identifier": r["candidates"][0]["identifier"],
+             "relation": "equivalent", "rationale": ""} for r in requests])
+        with patch("taxonomy.nlp_services.semantic_candidates.retrieve_skill_candidates",
+                   side_effect=lambda phrases: ("used" if found else "disabled", [found for _ in phrases])):
+            result = analyze_occupational_text(text, provider=provider)
+        shown = [r["candidates"] for call in provider.disambiguate_batch.call_args_list for r in call.args[0]]
+        return result, shown
+
+    def test_a_concept_of_an_older_release_is_not_offered(self):
+        old = EscoDatasetRelease.objects.create(version="0-old", source_name="test")
+        self.concept("tap mending", "old-only", old)
+        self.concept("tap mending tools", "old-tools", old)
+        result, shown = self.choose_first("I mend taps", skill("mend taps", "tap mending"))
+        self.assertEqual((result["esco_skill_suggestions"], shown), ([], []))
+        self.assertIn("mend taps", result["unresolved_terms"])
+        self.concept("tap mending", "current")
+        self.assertEqual(self.confirmable(self.choose_first("I mend taps", skill("mend taps", "tap mending"))[0]), ["tap mending"])
+
+    def test_exact_and_lexical_candidates_share_one_bound(self):
+        """Past the bound, a choice among same-named concepts cannot be confirmed."""
+        variants = ("frame mending", "frame-mending", "frame/mending", "frame.mending", "(frame) mending", "frame: mending")
+        claim = skill("mend frames", "frame mending")
+        for number, label in enumerate(variants):
+            concept = self.concept(label, f"frame-{number}")
+            count = number + 1
+            with self.subTest(count=count):
+                result, shown = self.choose_first("I mend frames", claim)
+                self.assertEqual([len(candidates) for candidates in shown], [] if count == 1 else [min(count, 5)])
+                self.assertEqual(self.confirmable(result), ["frame mending"] if count <= 5 else [])
+        self.assertEqual([i["relation"] for i in result["esco_skill_suggestions"]], ["related"])
+        self.assertIn("mend frames", result["unresolved_terms"])
+        # The same if E5 adds other candidates to the list
+        result, shown = self.choose_first("I mend frames", claim, SkillCandidates([], [concept, self.pastry]))
+        self.assertEqual((self.confirmable(result), len(shown[0])), ([], 5))
+
     def test_preferred_labels_are_read_once_until_they_change(self):
         names = [f"faucet servicing {number}" for number in range(12)]
         found = {"decorate pastry": [self.pastry]}
