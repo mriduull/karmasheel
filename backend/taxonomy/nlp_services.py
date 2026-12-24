@@ -9,7 +9,8 @@ from django.conf import settings
 from .esco_services import search_esco_occupations, search_esco_skills
 from .contextual_validation import (
     LEARNING_RE, clause_bounds, classify_occupation, classify_skill, esco_safety,
-    is_negated, is_unsupported_specialization, predicate_scope, restore_qualifiers, validate_experience, validate_qualification,
+    is_negated, is_same_claim, is_unsupported_specialization, predicate_scope, unresolved_qualifiers, validate_experience,
+    validate_qualification,
 )
 from .gemini_provider import GeminiProvider
 from .nlp_provider import NLPProviderError
@@ -43,6 +44,7 @@ MAX_DISAMBIGUATION_CHARS = 9000
 # A known phrase in the text whose skill is more specific than the text. Unlike a
 # negated or uncertain one, it does not block the skill for other phrases.
 UNSUPPORTED = "unsupported_specialization"
+DENIALS = {"negated_worker_ability", "excluded_job_requirement"}
 
 
 class UnsafePersonalDataError(ValueError):
@@ -172,6 +174,20 @@ def _suggested_requirement(item, assertion_type):
     }.get(assertion_type, item.requirement)
 
 
+def _apply_contradictions(text, skills, validations, results):
+    """Let a denial win when the provider returns the same claim both ways, in any order."""
+    checked = []
+    for item, validation, result in zip(skills, validations, results):
+        denial = validation["assignment_eligible"] and next((
+            other_validation for other, other_validation, other_result in zip(skills, validations, results)
+            if other_validation["assertion_type"] in DENIALS and is_same_claim(
+                text, item, other, same_skill=result.skill is not None and other_result.skill == result.skill,
+            )
+        ), None)
+        checked.append({**denial, "reason": "contradictory_provider_claims"} if denial else validation)
+    return checked
+
+
 def _skill_request(key, phrase, allowed, normalized_english=None):
     request = {
         "request_key": key, "kind": "skill", "phrase": phrase,
@@ -244,21 +260,7 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
         provider_error = exc.code
 
     language = extraction.language if provider_error else resolve_language(text, extraction.language)
-    # Validate the provider's claim before touching its wording. Only a positive claim
-    # may be restored; its own answer always stays in "extracted_skills".
-    validations, restorations = [], []
-    for item in extraction.skills:
-        validation = classify_skill(text, item, context=context)
-        restoration = restore_qualifiers(text, item, allowed=validation["assignment_eligible"])
-        if restoration[1]:
-            revalidation = classify_skill(text, restoration[0], context=context)
-            if revalidation["assignment_eligible"]:
-                validation = revalidation
-            else:
-                restoration = restore_qualifiers(text, item, allowed=False)
-        validations.append(validation)
-        restorations.append(restoration)
-    skills = [item for item, _, _ in restorations]
+    skills = extraction.skills
 
     local_matches = {item["id"]: item for item in deterministic}
     esco_skills = []
@@ -274,7 +276,9 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
     # and miss the other are eligible for semantic retrieval. An exact ESCO match
     # is kept but does not replace a local skill, so those are still looked up,
     # after the phrases that have no match at all.
+    validations = [classify_skill(text, item, context=context) for item in skills]
     results = [normalize_skill_phrase(item.normalized_english, record_unmatched=False) for item in skills]
+    validations = _apply_contradictions(text, skills, validations, results)
     # A name, alias or fuzzy match may lead to a skill more specific than the source.
     # It is then only a candidate. A rejected item keeps its match, to block that skill.
     results = [
@@ -296,27 +300,26 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
         [(skills[index].phrase, skills[index].normalized_english) for index in pending]
     )
     semantic = dict(zip(pending, found))
-    # "I cook, but not Nepali food": a denied claim whose English name lost its detail
-    # must not hide a general skill that the provider also extracted as positive.
-    affirmed_ids = {
-        result.skill.pk for validation, result in zip(validations, results)
-        if result.skill is not None and validation["assignment_eligible"]
-    }
+    # A rejected claim also blocks its skill, unless a separate positive claim has it.
     rejected_ids = [
-        result.skill.pk if result.skill is not None and not validation["assignment_eligible"]
-        and not (restoration[2] and result.skill.pk in affirmed_ids) else None
-        for validation, restoration, result in zip(validations, restorations, results)
+        None if result.skill is None or validation["assignment_eligible"] or any(
+            other_validation["assignment_eligible"] and other_result.skill == result.skill
+            and not is_same_claim(text, other, item, same_skill=True)
+            for other, other_validation, other_result in zip(skills, validations, results)
+        ) else result.skill.pk
+        for item, validation, result in zip(skills, validations, results)
     ]
     blocked_ids = {*suppressed_by_id, *rejected_ids} - {None}
     local_review = []
 
     for skill_index, item in enumerate(skills):
         validation, result = validations[skill_index], results[skill_index]
-        contextual_skills.append({**item.model_dump(), **validation, "restored_qualifiers": restorations[skill_index][1],
-                                  "unresolved_qualifiers": restorations[skill_index][2]})
+        contextual_skills.append({**item.model_dump(), **validation, "unresolved_qualifiers": unresolved_qualifiers(text, item),
+                                  # Always empty: kept so that API clients do not break.
+                                  "restored_qualifiers": []})
         if not validation["assignment_eligible"]:
             local_matches.pop(rejected_ids[skill_index], None)
-            if validation["assertion_type"] in {"negated_worker_ability", "excluded_job_requirement"}:
+            if validation["assertion_type"] in DENIALS:
                 negated.append({**item.model_dump(), "negated": True, "safety_override": "contextual_clause_validation"})
             elif "qualification" in validation["assertion_type"]:
                 derived_qualifications.append({

@@ -40,8 +40,12 @@ additive `negation_type`: `ability` or `identity` (worker), `excluded`,
 `not_mandatory`, `not_sought` or `unspecified` (job). None is assignable. Job
 experience that is not required is reported as `experience_not_mandatory`.
 
-Known limitations: `पर्दैन`, `chahiena`, `chhaina`, `gardina`, `सक्दिन` and
-`जान्दिन` are not recognized; `na ... na` split across sentences is not paired;
+Inability is recognized from "unable", "incapable", "inability", contractions with
+any apostrophe or none, and the Nepali negative verb endings (`sakdina`,
+`jandaina`, `chhaina`, `सक्दिन`, `पकाउँदिन`).
+
+Known limitations: other wording of inability, such as "I struggle with" or
+`gahro`, is not recognized; `na ... na` split across sentences is not paired;
 and a positive skill after a pair with no verb, punctuation or conjunction to
 separate it stays suppressed.
 
@@ -49,27 +53,27 @@ A suggestion's `requirement` is the validated one, because the job form uses it 
 choose between required and preferred skills. The provider's own label stays in
 `extracted_skills` and `contextual_skills`.
 
-Three fidelity checks run on every provider answer, using the word lists in
+These fidelity checks run on every provider answer, using the word lists in
 `occupational_lexicon.py`:
 
-- **Qualifiers.** The claim is validated first; a negated, excluded, uncertain,
-  learning-only or otherwise rejected claim is never rewritten. For a positive
-  claim, a dropped qualifier is restored only for a few noun pairs whose
-  attachment is clear (cuisine + food, material + building part or furniture,
-  leaking + tap/pipe/roof, sewing + machine). It must stand directly before its
-  noun, once, not in a list, in a predicate that excludes nothing ("bahek",
-  "except"). Otherwise the provider's wording is kept. `restored_qualifiers` names it. Any
-  other stated qualifier next to the phrase is left out of the English name and
-  reported as written in `unresolved_qualifiers`; it may be a location, recipient
-  or condition. `extracted_skills` keeps the provider's answer, and the source
-  meaning is kept even when the taxonomy maps it to a more general skill.
+- **Qualifiers.** The provider's wording is never rewritten. A recognized
+  qualifier stated beside the phrase but missing from its English name is reported
+  as written in `unresolved_qualifiers`. It may be a specialization, location,
+  recipient, condition or exclusion; a person decides. `restored_qualifiers` is
+  always empty and is kept only for API compatibility.
+- **Contradictions.** If the provider returns the same claim as positive and
+  denied, the denial wins in either order (`contradictory_provider_claims`). Two
+  claims for one skill are separate only when they are different words in different
+  predicates and the denied one states a detail the other lacks ("I cook, but not
+  Nepali food").
 - **Specialization.** Every recognized qualifier in a name needs affirmative
   evidence in the text; a lack of contradiction is not enough. Evidence is the word
   itself, a synonym, a translation or a spelling. Broader and narrower words,
   related equipment, parts and activities, and ambiguous words are not: a vehicle
-  is not a car, and a glass panel is not a window. It must come from the same predicate and coordinated
-  task and not be excluded. A cuisine must describe food, not a language, person or
-  place; a material must not merely describe a workplace. An unsupported provider
+  is not a car, and a glass panel is not a window. It must come from the same
+  predicate and coordinated task and not be excluded. A location does not name what
+  the work is done to ("paint windows at a house"), nor does the owner of another
+  part ("house windows"). A cuisine must describe food, not a language or person. An unsupported provider
   name is `underspecified_concept`: not assignable and not used for retrieval. The
   same rule covers every target: skills found in the text, exact names and aliases,
   fuzzy matches, exact ESCO labels and retrieved candidates. An unsupported target

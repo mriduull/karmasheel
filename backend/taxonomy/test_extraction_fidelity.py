@@ -50,23 +50,23 @@ def described(text, item, **kwargs):
 
 
 class QualifierTests(TestCase):
-    def test_directly_attached_qualifiers_are_restored(self):
-        for text, phrase, english, whole, expected in (
-            ("Malai Nepali khana pakauna aauxa.", "khana pakauna", "food cooking", "Nepali khana pakauna", "Nepali food cooking"),
-            ("म घर सफा गर्छु र चिनियाँ खाना पकाउँछु।", "खाना पकाउँछु", "cooking food", "चिनियाँ खाना पकाउँछु", "cooking Chinese food"),
-            ("Kath ko furniture banauchu", "furniture banauchu", "furniture making", "Kath ko furniture banauchu", "wooden furniture making"),
-            ("म काठको ढोका बनाउँछु", "काठको ढोका बनाउँछु", "making doors", "काठको ढोका बनाउँछु", "making wooden doors"),
-            ("I polish the marble floors", "polish the marble floors", "floor polishing", "polish the marble floors", "marble floor polishing"),
-            ("I repair leaking taps.", "repair leaking taps", "tap repair", "repair leaking taps", "leaking tap repair"),
-            ("Silai machine marmat garchu", "Silai machine marmat", "machine repair", "Silai machine marmat", "sewing machine repair"),
+    def test_omitted_qualifiers_are_reported_and_never_inserted(self):
+        for text, phrase, english, stated in (
+            ("Malai Nepali khana pakauna aauxa.", "khana pakauna", "food cooking", "Nepali"),
+            ("म घर सफा गर्छु र चिनियाँ खाना पकाउँछु।", "खाना पकाउँछु", "cooking food", "चिनियाँ"),
+            ("Kath ko furniture banauchu", "furniture banauchu", "furniture making", "Kath ko"),
+            ("म काठको ढोका बनाउँछु", "काठको ढोका बनाउँछु", "making doors", "काठको"),
+            ("I polish the marble floors", "polish the marble floors", "floor polishing", "marble"),
+            ("I repair leaking taps.", "repair leaking taps", "tap repair", "leaking"),
+            ("Silai machine marmat garchu", "Silai machine marmat", "machine repair", "Silai"),
         ):
             with self.subTest(text=text):
                 item = described(text, skill(phrase, english))
-                self.assertEqual((item["phrase"], item["normalized_english"]), (whole, expected))
-                self.assertEqual(len(item["restored_qualifiers"]), 1)
-                self.assertIn(item["phrase"], text)
+                self.assertEqual((item["phrase"], item["normalized_english"]), (phrase, english))
+                self.assertEqual((item["restored_qualifiers"], item["unresolved_qualifiers"]), ([], [stated]))
+                self.assertTrue(item["assignment_eligible"])
 
-    def test_anything_less_certain_is_reported_and_not_rewritten(self):
+    def test_places_recipients_and_conditions_are_reported_as_written(self):
         for text, phrase, english, stated in (
             # Negated conditions
             ("I repair non-leaking taps", "repair non-leaking taps", "tap repair", ["non-leaking"]),
@@ -107,7 +107,7 @@ class QualifierTests(TestCase):
                 self.assertEqual((result["phrase"], result["normalized_english"]), (item.phrase, item.normalized_english))
                 self.assertEqual((result["restored_qualifiers"], result.get("unresolved_qualifiers", [])), ([], []))
 
-    def test_only_positive_claims_are_restored(self):
+    def test_claims_that_are_not_positive_keep_their_judgement_and_detail(self):
         for text, context, item, assertion in (
             ("I do not repair leaking taps", "worker", skill("repair leaking taps", "tap repair"), "negated_worker_ability"),
             ("Nepali khana pakauna aaudaina", "worker", skill("khana pakauna", "food cooking"), "negated_worker_ability"),
@@ -127,14 +127,15 @@ class QualifierTests(TestCase):
                 self.assertEqual((result["restored_qualifiers"], result["assertion_type"]), ([], assertion))
                 self.assertTrue(result["unresolved_qualifiers"])
 
-    def test_requirement_is_kept_when_a_positive_claim_is_restored(self):
+    def test_requirement_is_kept_when_a_detail_is_reported(self):
         for text, item, assertion in (
             ("Steel door fitting required, brick laying preferred", skill("door fitting", "door fitting", "required"), "required_job_skill"),
             ("Brick laying required, steel door fitting preferred", skill("door fitting", "door fitting", "preferred"), "preferred_job_skill"),
         ):
             with self.subTest(text=text):
                 result = described(text, item, context="job")
-                self.assertEqual((result["restored_qualifiers"], result["assertion_type"]), (["steel"], assertion))
+                self.assertEqual([words.casefold() for words in result["unresolved_qualifiers"]], ["steel"])
+                self.assertEqual((result["restored_qualifiers"], result["assertion_type"]), ([], assertion))
                 self.assertEqual((result["requirement"], result["negated"]), (item.requirement, item.negated))
 
 
@@ -167,6 +168,20 @@ class SpecializationEvidenceTests(SimpleTestCase):
             ("I do warehouse wiring", "wiring", "house wiring"),
             ("I do truck driving", "truck driving", "car driving"),
             ("I do Nepali cooking", "Nepali cooking", "Indian cooking"),
+            # Only where the work is, or part of another object
+            ("I paint windows at a house", "paint windows", "house painting"),
+            ("I paint windows in old houses", "paint windows", "house painting"),
+            ("म घरमा झ्याल रङ्गाउँछु", "झ्याल रङ्गाउँछु", "house painting"),
+            ("Ghar ma jhyal rang lagauchu", "jhyal rang lagauchu", "house painting"),
+            ("I paint windows of a house", "paint windows of a house", "house painting"),
+            ("I clean house windows", "clean house windows", "house cleaning"),
+            ("I sell food on a bus", "sell food", "bus cleaning"),
+            ("I repair phones in a car", "repair phones", "car repair"),
+            ("म गाडीमा खाना बेच्छु", "खाना बेच्छु", "car sales"),
+            ("I do electrical wiring in a house", "electrical wiring", "house wiring"),
+            # Reads like a place, so it is left for review
+            ("I fix leakage in pipes", "fix leakage in pipes", "leaking pipe repair"),
+            ("I do cooking at a Nepali food stall", "cooking", "Nepali cooking"),
             # Negated
             ("I do non-house wiring", "wiring", "house wiring"),
             ("I repair non-leaking taps", "repair non-leaking taps", "leaking tap repair"),
@@ -177,8 +192,13 @@ class SpecializationEvidenceTests(SimpleTestCase):
     def test_stated_specializations_are_kept(self):
         for text, phrase, english in (
             ("म घरको wiring गर्छु", "wiring", "house wiring"),
-            ("I know how to do electrical wiring in a house", "electrical wiring", "house wiring"),
             ("I do domestic wiring", "domestic wiring", "house wiring"),
+            ("I have experience in house wiring", "house wiring", "house wiring"),
+            ("I am skilled in car repair", "car repair", "car repair"),
+            ("I work on roofs", "work on roofs", "roof work"),
+            ("Ghar ko wiring ma kaam garchu", "Ghar ko wiring", "house wiring"),
+            ("I paint houses and windows", "paint houses", "house painting"),
+            ("I have experience in Nepali food", "Nepali food", "Nepali food cooking"),
             ("म नेपाली cooking गर्छु", "cooking", "Nepali cooking"),
             ("Nepali ra Indian khana pakauchu", "khana pakauchu", "Nepali and Indian food cooking"),
             ("I cook Nepali and Indian food", "cook Nepali and Indian food", "Nepali and Indian food cooking"),
@@ -228,12 +248,12 @@ class AffirmativeEvidenceTests(SimpleTestCase):
         for text, phrase, english in (
             ("Chuheko dhara marmat garchu", "Chuheko dhara marmat", "leaking tap repair"),
             ("म चुहिएको पाइप मर्मत गर्छु", "चुहिएको पाइप मर्मत", "leaking pipe repair"),
-            ("I fix leakage in pipes", "fix leakage in pipes", "leaking pipe repair"),
+            ("I fix pipe leakage", "fix pipe leakage", "leaking pipe repair"),
             ("Kath ko dhoka banauchu", "Kath ko dhoka banauchu", "wooden door making"),
             ("म माछा पकाउँछु", "माछा पकाउँछु", "fish cooking"),
             ("म ट्रक चलाउँछु", "ट्रक चलाउँछु", "truck driving"),
             ("I drive lorries", "drive lorries", "truck driving"),
-            ("म बाइक मर्मत गर्छु", "बाइक मर्मत", "motorcycle repair"),
+            ("म मोटरसाइकल मर्मत गर्छु", "मोटरसाइकल मर्मत", "motorcycle repair"),
             ("Bhitra ko wall paint garchu", "Bhitra ko wall paint", "interior wall painting"),
             ("Dozer chalauchu", "Dozer chalauchu", "bulldozer operation"),
             ("Dailo banauchu", "Dailo banauchu", "door making"),
@@ -256,7 +276,7 @@ class AffirmativeEvidenceTests(SimpleTestCase):
             ("use a dozer", "excavator operation"), ("operate a JCB", "excavator operation"),
             ("operate a backhoe", "excavator operation"), ("employ diggers", "excavator operation"),
             ("drive a tipper", "truck driving"), ("drive a microbus", "bus driving"),
-            ("repair scooters", "motorcycle repair"), ("repair bikes", "motorcycle repair"),
+            ("repair scooters", "motorcycle repair"), ("बाइक मर्मत", "motorcycle repair"), ("bike marmat", "motorcycle repair"), ("repair bikes", "motorcycle repair"),
             ("repair chairs", "furniture repair"), ("make cupboards", "furniture making"), ("make furniture", "cabinet making"),
             ("cook seafood", "fish cooking"), ("clean apartments", "house cleaning"), ("clean buildings", "house cleaning"),
             ("repair gates", "door repair"), ("repair shutters", "door repair"),
@@ -324,6 +344,37 @@ class ExcludedQualifierTests(TestCase):
                 self.assertEqual(item["restored_qualifiers"], [])
                 self.assertTrue(any(stated in words for words in item["unresolved_qualifiers"]), item["unresolved_qualifiers"])
                 self.assertEqual(result["extracted_skills"], [skill(phrase, english).model_dump()])
+
+
+class DenialTests(SimpleTestCase):
+    def assertion(self, text, phrase, context="worker"):
+        return classify_skill(text, skill(phrase, "some skill"), context=context)["assertion_type"]
+
+    def test_inability_is_denied_even_if_the_provider_says_positive(self):
+        for text, phrase in (
+            ("I am unable to repair leaking taps.", "repair leaking taps"),
+            ("I am incapable of welding", "welding"), ("I have an inability to weld", "weld"),
+            ("I can’t repair taps", "repair taps"), ("I don’t weld", "weld"), ("I cant weld", "weld"), ("I dont weld", "weld"),
+            ("I couldn't weld", "weld"), ("I won't weld", "weld"), ("I haven't done welding", "welding"),
+            ("Dhara marmat garna sakdina", "Dhara marmat"), ("Welding garna jandina", "Welding"),
+            ("Khana pakaundina", "Khana pakaundina"), ("Welding gardaina", "Welding"), ("Welding garna aaundaina", "Welding"),
+            ("Malai welding ko gyan chhaina", "welding"), ("Welding garna nasakne", "Welding"),
+            ("म धारा मर्मत गर्न सक्दिन", "धारा मर्मत"), ("म वेल्डिङ गर्न जान्दिनँ", "वेल्डिङ"),
+            ("म खाना पकाउँदिन", "खाना पकाउँदिन"), ("उनी वेल्डिङ गर्दैनन्", "वेल्डिङ"), ("वेल्डिङ गर्न असमर्थ छु", "वेल्डिङ"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.assertion(text, phrase), "negated_worker_ability")
+        self.assertEqual(self.assertion("Workers unable to weld need not apply", "weld", "job"), "excluded_job_requirement")
+
+    def test_similar_words_are_not_denials(self):
+        for text, phrase in (
+            ("म हरेक दिन खाना पकाउँछु", "खाना पकाउँछु"), ("म दैनिक सफाइ गर्छु", "सफाइ"), ("म प्रतिदिन सफाइ गर्छु", "सफाइ"),
+            ("I care for people unable to walk", "care for people"), ("Ma dinahu safai garchu", "safai"),
+            ("I am unable to weld but I repair taps", "repair taps"), ("Welding garna sakdina tara safai garchu", "safai"),
+            ("Welding garna sakdina ra safai garchu", "safai"), ("म वेल्डिङ गर्न सक्दिन र सफाइ गर्छु", "सफाइ"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.assertion(text, phrase), "positive_worker_ability")
 
 
 class OccupationTitleTests(SimpleTestCase):
@@ -423,13 +474,14 @@ class PipelineTests(TestCase):
     def names(self, result):
         return [item["name"] for item in result["local_skill_suggestions"]]
 
-    def test_restored_name_reaches_matching_and_the_raw_answer_is_kept(self):
+    def test_provider_wording_is_matched_as_given_and_the_omission_is_reported(self):
         raw = skill("khana pakauna", "food cooking")
         result = analyze("Malai Nepali khana pakauna aauxa.", language="ne", skills=[raw])
-        self.assertEqual(self.names(result), ["Nepali Food Cooking"])
-        self.assertEqual(result["local_skill_suggestions"][0]["input_phrase"], "Nepali khana pakauna")
+        self.assertEqual(self.names(result), ["Food Cooking"])
+        self.assertEqual(result["local_skill_suggestions"][0]["input_phrase"], "khana pakauna")
         self.assertEqual(result["extracted_skills"], [raw.model_dump()])
-        self.assertEqual(result["contextual_skills"][0]["restored_qualifiers"], ["Nepali"])
+        self.assertEqual(result["contextual_skills"][0]["restored_qualifiers"], [])
+        self.assertEqual(result["contextual_skills"][0]["unresolved_qualifiers"], ["Nepali"])
         self.assertEqual((result["language"], result["provider_language"]), ("ne-romanized", "ne"))
 
     def test_denying_a_specific_skill_does_not_hide_the_general_one(self):
@@ -443,8 +495,8 @@ class PipelineTests(TestCase):
         SkillAlias.objects.create(skill=self.doors, phrase="steel door fitting", language="EN")
         result = analyze("I do steel door fitting", skills=[skill("steel door fitting", "door fitting")])
         self.assertEqual(self.names(result), ["Door Fitting"])
-        self.assertEqual(result["contextual_skills"][0]["normalized_english"], "steel door fitting")
-        self.assertEqual(result["contextual_skills"][0]["restored_qualifiers"], ["steel"])
+        self.assertEqual(result["contextual_skills"][0]["normalized_english"], "door fitting")
+        self.assertEqual(result["contextual_skills"][0]["unresolved_qualifiers"], ["steel"])
 
     def test_a_fuzzy_match_cannot_add_a_specialization(self):
         self.cooking.delete()
@@ -520,6 +572,41 @@ class CanonicalTargetTests(TestCase):
     def test_an_unsupported_phrase_does_not_block_a_supported_one(self):
         result = analyze("I do tap repair. I mend leaking taps.", skills=[skill("mend leaking taps", "leaking tap repair")])
         self.assertEqual(self.confirmable(result), ["Leaking Tap Repair"])
+
+    def test_contradictory_entries_are_denied_in_both_orders(self):
+        """The denial wins on every path to a suggestion."""
+        for text, phrase, english, other_phrase, other_english in (
+            # Identical, with and without an omitted detail
+            ("I repair leaking taps", "repair leaking taps", "tap repair", "repair leaking taps", "tap repair"),
+            ("Tala marmat", "Tala marmat", "lock repair", "Tala marmat", "lock repair"),
+            # The same words with another name, case or spacing
+            ("Tala marmat", "Tala marmat", "lock repair", "tala  marmat", "fixing locks"),
+            # Overlapping words, or one predicate
+            ("I do steel lock repair", "lock repair", "lock repair", "steel lock repair", "lock repair"),
+            # A different predicate but no stated difference
+            ("I mend locks. My locks work is good.", "mend locks", "lock repair", "locks work", "lock repair"),
+            # No local skill: exact ESCO label
+            ("I weld steel frames", "weld steel frames", "frame welding", "weld steel frames", "frame welding"),
+        ):
+            pair = [skill(phrase, english), skill(other_phrase, other_english, negated=True)]
+            for order in (pair, pair[::-1]):
+                with self.subTest(text=text, first_negated=order[0].negated):
+                    result = analyze(text, skills=order)
+                    self.assertEqual(self.confirmable(result), [])
+                    self.assertFalse([i for i in result["contextual_skills"] if i["assignment_eligible"]])
+                    self.assertEqual(result["extracted_skills"], [item.model_dump() for item in order])
+                    self.assertIn("contradictory_provider_claims", [i["reason"] for i in result["contextual_skills"]])
+
+    def test_separate_claims_are_kept_in_both_orders(self):
+        for text, positive, denied, expected in (
+            ("I repair locks. I do not repair steel locks.", skill("repair locks", "lock repair"),
+             skill("repair steel locks", "lock repair", negated=True), ["Lock Repair"]),
+            ("I repair locks but I am unable to weld steel frames", skill("repair locks", "lock repair"),
+             skill("weld steel frames", "frame welding"), ["Lock Repair"]),
+        ):
+            for order in ([positive, denied], [denied, positive]):
+                with self.subTest(text=text, first=order[0].phrase):
+                    self.assertEqual(self.confirmable(analyze(text, skills=order)), expected)
 
     def test_fuzzy_targets(self):
         match = SkillMatchResult(self.leaking, "fuzzy", 95.0, "x", candidate=self.leaking)

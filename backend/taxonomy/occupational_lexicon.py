@@ -38,8 +38,9 @@ def _qualifier(english, latin, devanagari="", claims=""):
 
 # Left out for a second meaning: "iron" (ironing), "pani" (water, also), "bas" (bus,
 # bamboo), "sun" (gold, listen), "chhala" (leather, skin), "sisa" (glass, lead),
-# "nal" (tap, pipe), "kal" (tap, machine), "bike" (motorcycle, bicycle), "cab" (taxi,
-# driver's cabin), "uni" (woollen, they), "inside"/"bhitra" (interior, a place).
+# "nal" (tap, pipe), "kal" (tap, machine), "bike" (motorcycle, bicycle), "gadi" (any
+# vehicle), "cab" (taxi, driver's cabin), "uni" (woollen, they), "inside"/"bhitra"
+# (interior, a place). This applies to both scripts: बाइक and गाडी are left out too.
 _D = r"[\u0900-\u097F]*"
 NATIONALITIES = (
     _qualifier("Nepali", "nepali|nepalese", "नेपाली", "nepali|nepalese"),
@@ -90,7 +91,7 @@ QUALIFIERS = (
     _qualifier("bus", "bus|buses", "बस", "bus|buses"),
     _qualifier("taxi", "taxis?", "ट्याक्सी", "taxis?"),
     _qualifier("car", "cars?", "कार", "cars?"),
-    _qualifier("motorcycle", "motorcycles?|motorbikes?|motorcaikal", "मोटरसाइकल|मोटर साइकल|बाइक", "motorcycles?|motorbikes?"),
+    _qualifier("motorcycle", "motorcycles?|motorbikes?|motorcaikal", "मोटरसाइकल|मोटर साइकल", "motorcycles?|motorbikes?"),
     # Places, surfaces and building parts
     _qualifier("house", "houses?|households?|homes?|domestic|residential|ghar|gharelu|gharayasi", "घर|घरेलु|घरायसी",
                "houses?|households?|homes?|domestic|residential"),
@@ -115,26 +116,6 @@ QUALIFIERS = (
 )
 
 
-def _head(latin, devanagari, english):
-    return rf"(?:(?:{latin}){_END}|(?:{devanagari}){_CASE}{_END})", re.compile(rf"\b(?:{english})\b", re.IGNORECASE)
-
-
-_TAP = _head("taps?|faucets?|dhara", "धारा", "taps?|faucets?")
-_PIPE = _head("pipes?|paip", "पाइप", "pipes?")
-_ROOF = _head("roofs?|chhana", "छाना", "roofs?")
-# The only pairs whose attachment and meaning are clear when the first word stands
-# directly before the second. A nationality describes food here, not its cook or
-# eater. Each entry: qualifiers, the noun as written, the noun in the English name.
-ATTACHED = (
-    (NATIONALITIES, *_head("food|foods|cuisine|dishes|meals|khana", "खाना", "food|foods|cuisine|dish|dishes|meal|meals")),
-    *((MATERIALS, *head) for head in (
-        _head("doors?|dhoka", "ढोका", "doors?"), _head("windows?|jhyal", "झ्याल", "windows?"),
-        _head("floors?|bhuin?", "भुइँ|भुईँ", "floors?"), _head("walls?|bhitta", "भित्ता", "walls?"),
-        _head("furniture", "फर्निचर", "furniture"), _ROOF, _PIPE,
-    )),
-    *((LEAKING, *head) for head in (_TAP, _PIPE, _ROOF)),
-    (_SEWING, *_head("machines?|mesin", "मेसिन", "machines?")),
-)
 # After a nationality, these say who is served or what is spoken, not a cuisine.
 PEOPLE = (
     r"(?:child(?:ren)?|kids?|people|persons?|customers?|clients?|guests?|famil(?:y|ies)|students?|workers?|men|women|"

@@ -8,7 +8,7 @@ ambiguous for positive taxonomy assignment.
 import re
 
 from .occupational_lexicon import (
-    ATTACHED, COOKING_RE, CUISINE_GROUP_RE, LEAKING, MATERIALS, NATIONALITIES, PEOPLE, QUALIFIERS, names_activity,
+    COOKING_RE, CUISINE_GROUP_RE, LEAKING, MATERIALS, NATIONALITIES, PEOPLE, QUALIFIERS, names_activity,
     names_person,
 )
 
@@ -21,12 +21,23 @@ CLAUSE_SEPARATOR_RE = re.compile(
 _NOT_NEEDED_ROMAN = r"cha+h?in?daina|chahinna"
 _NOT_NEEDED_DEVANAGARI = r"चाहि[ँं]?दैन|चाहि[ँं]?न्न"
 _NEEDED_ROMAN = r"cha+h?in?chh?a"
+# "sakdina", "jandaina", "aaundina", "chhaina", "सक्दिन", "पकाउँदिन": the Nepali
+# negative present. The Devanagari stem mark keeps out words ending in दिन (day).
+_NEGATIVE_VERB_ROMAN = r"\w{2,}d(?:inn?a|ainn?a)|sakinn?a|chh?aina|xaina|(?:na)(?:sak|jan|gar)ne"
+_NEGATIVE_VERB_DEVANAGARI = (
+    r"[\u0900-\u097F]*(?:[\u094D\u0901\u0902](?:दिनँ?|दैनँ?|दैनन्?)|सकिनँ?|िनँ)(?![\u0900-\u097F])|नसक्ने|नगर्ने"
+)
+_CANNOT = (
+    r"(?:ca|do|does|did|is|are|was|were|wo|would|could|should|have|has)n['’]?t|"
+    # "care for people unable to walk" does not deny the speaker's ability.
+    r"(?<!people )(?<!persons )(?<!patients )(?<!those )(?<!children )(?<!anyone )unable|incapable|inability"
+)
 # Written over each member of a paired na...na by ``normalize_negation``.
 PAIRED_NEGATOR = "¬"
 NEGATION_RE = re.compile(
-    PAIRED_NEGATOR + r"|\b(?:neither|nor|do\s+not|don't|does\s+not|doesn't|cannot|can't|not|never|no|"
-    r"aaudaina|audaina|aauchhaina|chaina|hoina|hudaina|pardaina|" + _NOT_NEEDED_ROMAN + r")\b|"
-    r"आउँदैन|आउदैन|छैन|होइन|गर्दिन|नजान्ने|अनिवार्य\s+छैन|" + _NOT_NEEDED_DEVANAGARI,
+    PAIRED_NEGATOR + r"|\b(?:neither|nor|cannot|not|never|no|" + _CANNOT + r"|"
+    r"aauchhaina|hoina|" + _NEGATIVE_VERB_ROMAN + "|" + _NOT_NEEDED_ROMAN + r")\b|"
+    r"आउँदैन|आउदैन|छैन|होइन|गर्दिन|नजान्ने|असमर्थ|अनिवार्य\s+छैन|" + _NEGATIVE_VERB_DEVANAGARI + "|" + _NOT_NEEDED_DEVANAGARI,
     re.IGNORECASE,
 )
 UNCERTAINTY_RE = re.compile(r"\b(?:not\s+sure|maybe|perhaps|ali\s*ali|aliali)\b|अलिअलि|सायद", re.IGNORECASE)
@@ -55,8 +66,8 @@ YEAR_RE = re.compile(
 _NOT_DEVANAGARI = r"(?![\u0900-\u097F])"
 _CONTINUES_PREDICATE = r"(?!\s*(?:bhan|jasto|(?:ki|hola|hoina)\b|भन|जस्तो|(?:कि|होला|होइन)" + _NOT_DEVANAGARI + "))"
 NEPALI_NEGATIVE_VERB = (
-    r"(?:\b(?:aaudaina|audaina|aauchhaina|chaina|hoina|hudaina|pardaina|" + _NOT_NEEDED_ROMAN + r")\b|"
-    r"(?:आउँदैन|आउदैन|छैन|होइन|गर्दिनँ?|" + _NOT_NEEDED_DEVANAGARI + ")" + _NOT_DEVANAGARI + ")"
+    r"(?:\b(?:aauchhaina|hoina|" + _NEGATIVE_VERB_ROMAN + "|" + _NOT_NEEDED_ROMAN + r")\b|"
+    r"(?:आउँदैन|आउदैन|छैन|होइन|गर्दिनँ?|" + _NEGATIVE_VERB_DEVANAGARI + "|" + _NOT_NEEDED_DEVANAGARI + ")" + _NOT_DEVANAGARI + ")"
 )
 NEPALI_POSITIVE_VERB = (
     r"(?:\b(?:\w+(?:ch+|x)u|aau(?:n?ch+a|xa)|ch+a|xa|ho|hu)\b|"
@@ -85,7 +96,7 @@ LICENSE_COMPLEMENT_RE = re.compile(r"\b(?:for|to|of|in|with|including|such)\b|[:
 _REQUIREMENT_WORD = r"(?:required|mandatory|necessary|needed|compulsory)"
 # Negator words that do not negate: "not only X but also Y", "X matra hoina".
 _NOT_ONLY_RE = re.compile(
-    r"\b(not|don't|doesn't)\s+(?:only|just|merely)\b(?:[^.!?;।\n]*?\b(but)\b)?", re.IGNORECASE,
+    r"\b(not|don['’]t|doesn['’]t)\s+(?:only|just|merely)\b(?:[^.!?;।\n]*?\b(but)\b)?", re.IGNORECASE,
 )
 _NEPALI_NOT_ONLY_RE = re.compile(
     r"\bmatrai?\s+(hoina)\b|मात्रै?\s+(होइन)" + _NOT_DEVANAGARI, re.IGNORECASE,
@@ -107,11 +118,11 @@ _COMPLETE_NA_PAIR_RE = re.compile(
     re.IGNORECASE,
 )
 NOT_MANDATORY_RE = re.compile(
-    r"(?:\b(?:not?|neither)\b|n't\b|" + PAIRED_NEGATOR + r").*(?:\b(?:mandatory|necessary|compulsory)\b|" + REQUIRED_RE.pattern + ")"
-    r"|\banivarya\s+chh?aina\b|अनिवार्य\s+छैन|\b(?:pardaina|" + _NOT_NEEDED_ROMAN + r")\b|" + _NOT_NEEDED_DEVANAGARI,
+    r"(?:\b(?:not?|neither)\b|n['’]t\b|" + PAIRED_NEGATOR + r").*(?:\b(?:mandatory|necessary|compulsory)\b|" + REQUIRED_RE.pattern + ")"
+    r"|\banivarya\s+chh?aina\b|अनिवार्य\s+छैन|पर्दैन|\b(?:pardaina|" + _NOT_NEEDED_ROMAN + r")\b|" + _NOT_NEEDED_DEVANAGARI,
     re.IGNORECASE,
 )
-PROHIBITION_RE = re.compile(r"\bmust(?:\s+not\b|n't\b)|\bnot\s+(?:allowed|permitted)\b", re.IGNORECASE)
+PROHIBITION_RE = re.compile(r"\bmust(?:\s+not\b|n['’]t\b)|\bnot\s+(?:allowed|permitted)\b", re.IGNORECASE)
 
 
 def normalize_negation(text):
@@ -273,19 +284,26 @@ _EXCLUDED_AFTER_RE = re.compile(
     r"(?:बाहेक|छोडेर|सिवाय)[\u0900-\u097F]*)(?![\w\u0900-\u097F])"
     r"|(?:\s+(?!matra|मात्र)[^\s,.;।]+)?\s+(?:nabh?a(?:y?e)ko|hoina|नभएको|होइन)(?![\w\u0900-\u097F])", re.IGNORECASE,
 )
-_EXCLUSION_RE = re.compile(
-    r"\b(?:non|without|except(?:ing)?|excluding|excluded|excepted|besides|(?:other|rather)\s+than|apart\s+from|instead\s+of|"
-    r"baa?hek|chh?ode(?:ra|r)|siwaya?|sivaya?|nabh?a(?:y?e)ko)\b|बाहेक|छोडेर|सिवाय|नभएको", re.IGNORECASE,
+# Where the work happens is not what it is done to: "paint windows at a house",
+# "घरमा झ्याल रङ्गाउँछु", "weld frames in a steel factory". Without an article, "in
+# house wiring" and "in car repair" name the work itself.
+_WORK_WORD = r"(?:work|repairs?|maintenance|installation|service|[a-z]+ing|kaam|marmat|jadan|safai|काम|मर्मत|जडान|सफाइ|सफाई|वायरिङ)"
+_PLACE_WORD = r"\b(?:in|at|near|inside|outside|beside|behind|under|around|from|(?<!work )(?<!works )(?<!working )(?<!repairs )on)\s+"
+_AT_THE_RE = re.compile(_PLACE_WORD + r"(?:an?|the|my|our|your|his|her|their|this|that|\w+['’]s?)\s+(?:[^\s,.;।]+\s+){0,2}$", re.IGNORECASE)
+_AT_RE = re.compile(_PLACE_WORD + r"(?:(?![a-z]+ing\b)[^\s,.;।]+\s+)?$", re.IGNORECASE)
+_WORK_AFTER_RE = re.compile(rf"(?:\s+(?!(?:and|or|ra|र)\s)[^\s,.;।]+)?\s+{_WORK_WORD}(?![\w\u0900-\u097F])", re.IGNORECASE)
+_NOUN_AFTER_RE = re.compile(r"\s+(?!(?:and|or|ra|ani|र)(?!\S))[^\s,.;।]+", re.IGNORECASE)
+_LOCATIVE_RE = re.compile(r"(?:मा|बाट)$")
+_LOCATIVE_AFTER_RE = re.compile(
+    rf"\s+(?:ma|bata)\b|(?:\s+ko)?\s+(?!{_WORK_WORD}(?![\w\u0900-\u097F]))[^\s,.;।]+(?:\s+(?:ma|bata)\b|(?:मा|बाट)(?![\u0900-\u097F]))",
+    re.IGNORECASE,
 )
-# "in a steel factory", "steel factory ma": where the work is, not what it is on.
-_PLACE_BEFORE_RE = re.compile(r"\b(?:in|at|near|inside|outside|beside|behind|from)\s+(?:(?:an?|the|my|our)\s+)?$", re.IGNORECASE)
-_NOUN_AFTER_RE = re.compile(r"\s+(?!(?:and|or|ra|ani|र|work|repairs?|[a-z]+ing)(?![\w\u0900-\u097F]))[^\s,.;।]+", re.IGNORECASE)
-_PLACE_AFTER_RE = re.compile(r"(?:\s+ko|को)?\s+[^\s,.;।]+(?:\s+(?:ma|bata)\b|(?:मा|बाट)(?![\u0900-\u097F]))", re.IGNORECASE)
+_PART_OF_RE = re.compile(rf"({_ANY_QUALIFIER})\s+(?:of|in|on)\s+(?:(?:an?|the|my|our|their)\s+)?$", re.IGNORECASE)
+_PART_AFTER_RE = re.compile(rf"(?:\s+ko)?\s+({_ANY_QUALIFIER})", re.IGNORECASE)
 _STATED = rf"(?:\bnon[\s-]?)?{_ANY_QUALIFIER}(?:\s+(?:ko|ka|ki|ma)\b)?"
 _STATED_RE = re.compile(_STATED, re.IGNORECASE)
 _STATED_BEFORE_RE = re.compile(rf"{_STATED}\s+$", re.IGNORECASE)
 _STATED_AFTER_RE = re.compile(rf"\s+(?:(?:the|an?)\s+)?({_STATED})", re.IGNORECASE)
-_LISTED_BEFORE_RE = re.compile(r"\w\s*(?:[,/]|\b(?:and|or|ra|ani|ki)\b|(?<=\s)(?:र|वा|अनि)(?=\s))\s*$", re.IGNORECASE)
 _SUBORDINATOR_RE = re.compile(r"\b(?:while|when|before|after|then|where|because|although|since)\b", re.IGNORECASE)
 _NEAR = 60  # characters inspected beside a word; keeps long input linear
 _FOLLOWED_BY_PEOPLE_RE = re.compile(rf"\s+{PEOPLE}(?![\w\u0900-\u097F])", re.IGNORECASE)
@@ -333,11 +351,31 @@ def _affirmed(pattern, words):
     return [match for match in pattern.finditer(words) if not _excluded(words, *match.span())]
 
 
-def _names_a_place(words, match):
+def _names_a_place(words, match, *, needs_noun):
+    """Whether a mention only says where the work is.
+
+    ``needs_noun``: a material or cuisine names a place only through a noun ("in a
+    steel factory"); "frames in steel" describes the frames.
+    """
+    if _LOCATIVE_RE.search(match.group()) or _LOCATIVE_AFTER_RE.match(words, match.end()):
+        return True
+    if needs_noun and not _NOUN_AFTER_RE.match(words, match.end()):
+        return False
     before = words[max(0, match.start() - _NEAR):match.start()]
-    return bool(
-        _PLACE_AFTER_RE.match(words, match.end())
-        or (_PLACE_BEFORE_RE.search(before) and _NOUN_AFTER_RE.match(words, match.end()))
+    return bool(_AT_THE_RE.search(before) or (_AT_RE.search(before) and not _WORK_AFTER_RE.match(words, match.end())))
+
+
+def _describes_another_part(words, match, qualifier, name):
+    """"House windows" and "windows of a house" are windows: no evidence for a name
+    that mentions the house and not the windows."""
+    parts = (
+        _PART_AFTER_RE.match(words, match.end()),
+        _PART_OF_RE.search(words[max(0, match.start() - _NEAR):match.start()]),
+    )
+    return any(
+        part and not any(
+            other is qualifier or other.claims.search(name) for other in QUALIFIERS if other.source.search(part.group(1))
+        ) for part in parts
     )
 
 
@@ -345,13 +383,19 @@ def _is_supported(qualifier, name, words):
     """Whether ``words`` affirm that ``qualifier`` describes the work in ``name``."""
     if qualifier in NATIONALITIES and COOKING_RE.search(name):
         # The language spoken or the people served do not name a cuisine.
-        return any(qualifier.source.search(group.group()) for group in _affirmed(CUISINE_GROUP_RE, words))
+        return any(
+            qualifier.source.search(group.group()) and not _names_a_place(words, group, needs_noun=True)
+            for group in _affirmed(CUISINE_GROUP_RE, words)
+        )
     affirmed = _affirmed(qualifier.source, words)
     if qualifier in NATIONALITIES and not _PEOPLE_RE.search(name):
         affirmed = [match for match in affirmed if not _FOLLOWED_BY_PEOPLE_RE.match(words, match.end())]
     if qualifier in NATIONALITIES or qualifier in MATERIALS or qualifier in LEAKING:
-        return any(not _names_a_place(words, match) for match in affirmed)
-    return bool(affirmed)
+        return any(not _names_a_place(words, match, needs_noun=True) for match in affirmed)
+    return any(
+        not _names_a_place(words, match, needs_noun=False) and not _describes_another_part(words, match, qualifier, name)
+        for match in affirmed
+    )
 
 
 def is_unsupported_specialization(text, phrase, name):
@@ -368,41 +412,18 @@ def is_unsupported_specialization(text, phrase, name):
     return not all(_is_supported(qualifier, name, words) for qualifier in claimed)
 
 
-def restore_qualifiers(text, item, *, allowed=True):
-    """Return ``(item, restored, unresolved)`` for detail the provider dropped.
+def unresolved_qualifiers(text, item):
+    """Stated qualifiers beside the phrase that the English name leaves out, as written.
 
-    A qualifier is restored only for the noun pairs in ``ATTACHED``, when it stands
-    directly before its noun, once, not negated and not part of a list, in a
-    predicate that excludes nothing. Otherwise the provider's wording is kept and
-    the stated qualifier is only reported, as written. ``allowed`` must be false for
-    a claim that is not positive: a denied or uncertain task is not rewritten.
+    They are only reported. The provider's wording is never rewritten: whether such
+    a word is a specialization, place, recipient or condition is for a person to say.
     """
     found = _occurrences(text, item.phrase)
     if len(found) != 1 or not _STATED_RE.search(text):
-        return item, [], []
+        return []
     start, stop = found[0]
     low, high = predicate_scope(text, start, stop)
     name = item.normalized_english
-    pairs = []
-    for qualifiers, noun, english in ATTACHED:
-        for qualifier in qualifiers:
-            if qualifier.claims.search(name):
-                continue
-            pattern = re.compile(rf"{qualifier.source.pattern}(?:\s+ko)?\s+(?={noun})", re.IGNORECASE)
-            pairs += [
-                (match.start(), qualifier, english) for match in pattern.finditer(text, low, stop)
-                if start <= match.end() < stop
-            ]
-    restored = []
-    if allowed and len(pairs) == 1 and not _EXCLUSION_RE.search(text[low:high]) and not any(
-        pattern.search(text[max(low, pairs[0][0] - _NEAR):pairs[0][0]]) for pattern in (_EXCLUDED_BEFORE_RE, _LISTED_BEFORE_RE)
-    ):
-        position, qualifier, english = pairs[0]
-        phrase = text[min(start, position):stop]
-        fuller = english.sub(lambda match: f"{qualifier.english} {match.group()}", name, count=1)
-        if len(english.findall(name)) == 1 and len(phrase) <= 200 and len(fuller) <= 200:
-            name, start, restored = fuller, min(start, position), [qualifier.english]
-            item = item.model_copy(update={"phrase": phrase, "normalized_english": name})
     before = _STATED_BEFORE_RE.search(text[max(low, start - _NEAR):start])
     after = _STATED_AFTER_RE.match(text, stop, high)
     spans = [(start - len(before.group()), start - 1)] if before else []
@@ -421,10 +442,40 @@ def restore_qualifiers(text, item, *, allowed=True):
         ):
             continue
         unresolved.append(words)
-    return item, restored, [
+    return [
         words for words in dict.fromkeys(unresolved)
         if not any(words != other and words in other for other in unresolved)
     ]
+
+
+def _is_separate_claim(text, positive, denied):
+    """Whether a denied claim is about something other than the positive one.
+
+    "I cook, but not Nepali food" is separate: another part of the text, another
+    predicate, and a stated detail that the positive claim does not have. Any one of
+    these alone is not enough, because the provider may simply contradict itself.
+    """
+    first, second = _occurrences(text, positive.phrase), _occurrences(text, denied.phrase)
+    if len(first) != 1 or len(second) != 1:
+        return False
+    (start, stop), (other_start, other_stop) = first[0], second[0]
+    if start < other_stop and other_start < stop:
+        return False
+    if predicate_scope(text, start, stop) == predicate_scope(text, other_start, other_stop):
+        return False
+    details = {word.casefold() for word in unresolved_qualifiers(text, denied)}
+    return bool(details - {word.casefold() for word in unresolved_qualifiers(text, positive)})
+
+
+def is_same_claim(text, positive, denied, *, same_skill=False):
+    """Whether two provider entries make the same claim, so that a denial wins."""
+    def folded(value):
+        return " ".join(value.casefold().split())
+
+    if folded(positive.phrase) == folded(denied.phrase):
+        return True
+    same_name = same_skill or folded(positive.normalized_english) == folded(denied.normalized_english)
+    return same_name and not _is_separate_claim(text, positive, denied)
 
 
 def _license_governs(scope, phrase):
