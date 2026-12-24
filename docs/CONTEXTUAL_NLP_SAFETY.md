@@ -52,19 +52,29 @@ choose between required and preferred skills. The provider's own label stays in
 Three fidelity checks run on every provider answer, using the word lists in
 `occupational_lexicon.py`:
 
-- **Qualifiers.** A cuisine, material, tool, object or condition attached to a
-  skill phrase in the text, but missing from the phrase or its English name, is
-  restored. Only words in the text are added, within the same predicate, and not
-  when the taxonomy already equates both wordings. `restored_qualifiers` lists
-  them; `extracted_skills` keeps the provider's answer.
-- **Titles.** An occupation that names a task ("house wiring") is reported as
-  `unsupported_occupation` with reason `task_is_not_job_title`. It goes to manual
-  review unless a skill already covers it.
-- **Language.** A label that contradicts the script or grammar is corrected;
-  `provider_language` keeps the original.
+- **Qualifiers.** A dropped qualifier is restored only for a few noun pairs whose
+  attachment is clear (cuisine + food, material + building part or furniture,
+  leaking + tap/pipe/roof, sewing + machine). It must stand directly before its
+  noun, once, not negated and not in a list. `restored_qualifiers` names it. Any
+  other stated qualifier next to the phrase is left out of the English name and
+  reported as written in `unresolved_qualifiers`; it may be a location, recipient
+  or condition. `extracted_skills` keeps the provider's answer, and the source
+  meaning is kept even when the taxonomy maps it to a more general skill.
+- **Specialization.** A name more specific than the text says about that phrase
+  is `underspecified_concept` and not assignable. Evidence must come from the same
+  predicate and the same coordinated task, not be negated, and for a cuisine must
+  describe food or cooking rather than a language, person or place. A fuzzy local
+  match must pass the same check.
+- **Titles.** An occupation that clearly names a task and no person ("house
+  wiring") is reported as `unsupported_occupation` with reason
+  `task_is_not_job_title`. It goes to manual review unless a skill covers it.
+  Ambiguous wording keeps the provider's answer.
+- **Language.** A label is corrected only when the script or grammar clearly
+  contradicts it. A single English word is not a clause, and digits show no
+  language. `provider_language` keeps the original.
 
-Words outside the lists are not restored, and other Indic languages in
-Devanagari cannot be told apart from Nepali.
+These lists are small. Unlisted words are neither restored nor reported, and
+other Indic languages in Devanagari cannot be told apart from Nepali.
 
 Occupational suggestions are never verified identities and are never persisted
 automatically. Negated, former, aspirational, and unsupported occupations are

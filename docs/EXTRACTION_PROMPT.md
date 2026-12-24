@@ -36,7 +36,10 @@ with new results. The stored Gemini and Groq diagnostic states also hold the old
 
 ## Extraction v3 (FIX.2C.2, not yet tested live)
 
-| Fault seen live | Cause in v2 | Change |
+The middle column is a hypothesis from reading the v2 text. No live comparison has tested it, and
+answers also varied between identical requests, so other causes are possible.
+
+| Fault seen live | Possible cause in v2 (unconfirmed) | Change |
 |---|---|---|
 | "Nepali khana pakauna" returned as "khana pakauna" | `phrase` asked for the *shortest* copy | The whole task, with every word that narrows it |
 | A narrower task given a general English name | Only "object, material or place" were named | Every narrowing word in the phrase is translated |

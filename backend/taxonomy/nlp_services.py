@@ -9,7 +9,7 @@ from django.conf import settings
 from .esco_services import search_esco_occupations, search_esco_skills
 from .contextual_validation import (
     LEARNING_RE, clause_bounds, classify_occupation, classify_skill, esco_safety,
-    is_negated, predicate_scope, restore_qualifiers, validate_experience, validate_qualification,
+    is_negated, is_unsupported_specialization, predicate_scope, restore_qualifiers, validate_experience, validate_qualification,
 )
 from .gemini_provider import GeminiProvider
 from .nlp_provider import NLPProviderError
@@ -18,7 +18,7 @@ from .occupational_lexicon import resolve_language
 from .nlp_schemas import MultilingualExtraction
 from . import semantic_candidates
 from .semantic_candidates import SkillCandidates
-from .services import normalize_skill_phrase, preprocess_skill_phrase
+from .services import SkillMatchResult, normalize_skill_phrase, preprocess_skill_phrase
 
 EMAIL_RE = re.compile(r"\b[^\s@]+@[^\s@]+\.[^\s@]+\b")
 PHONE_RE = re.compile(r"(?<!\d)(?:\+?977[- ]?)?9\d{9}(?!\d)")
@@ -165,17 +165,6 @@ def _suggested_requirement(item, assertion_type):
     }.get(assertion_type, item.requirement)
 
 
-def _restored(text, item, others, *, language):
-    """Restore dropped qualifiers unless the taxonomy already equates both wordings."""
-    restored, qualifiers = restore_qualifiers(text, item, others, language=language)
-    if qualifiers:
-        stated = normalize_skill_phrase(restored.phrase, record_unmatched=False)
-        named = normalize_skill_phrase(item.normalized_english, record_unmatched=False)
-        if stated.skill is not None and stated.skill == named.skill and stated.method.startswith("exact"):
-            return restored.model_copy(update={"normalized_english": item.normalized_english}), []
-    return restored, qualifiers
-
-
 def _skill_request(key, phrase, allowed, normalized_english=None):
     request = {
         "request_key": key, "kind": "skill", "phrase": phrase,
@@ -249,11 +238,8 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
 
     language = extraction.language if provider_error else resolve_language(text, extraction.language)
     # Work on the restored items; the provider's own answer stays in "extracted_skills".
-    restorations = [
-        _restored(text, item, [o for o in extraction.skills if o is not item], language=language)
-        for item in extraction.skills
-    ]
-    skills = [item for item, _ in restorations]
+    restorations = [restore_qualifiers(text, item) for item in extraction.skills]
+    skills = [item for item, _, _ in restorations]
 
     local_matches = {item["id"]: item for item in deterministic}
     esco_skills = []
@@ -271,6 +257,12 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
     # after the phrases that have no match at all.
     validations = [classify_skill(text, item, context=context) for item in skills]
     results = [normalize_skill_phrase(item.normalized_english, record_unmatched=False) for item in skills]
+    # A fuzzy match is only similar text: it may name a skill the source does not state.
+    results = [
+        SkillMatchResult(None, "unmatched", result.confidence, result.normalized_phrase, candidate=result.candidate)
+        if result.method == "fuzzy" and is_unsupported_specialization(text, item.phrase, result.skill.name) else result
+        for item, result in zip(skills, results)
+    ]
     esco_lookups = {}
     for skill_index, item in enumerate(skills):
         if validations[skill_index]["assignment_eligible"] and results[skill_index].skill is None:
@@ -289,7 +281,8 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
 
     for skill_index, item in enumerate(skills):
         validation, result = validations[skill_index], results[skill_index]
-        contextual_skills.append({**item.model_dump(), **validation, "restored_qualifiers": restorations[skill_index][1]})
+        contextual_skills.append({**item.model_dump(), **validation, "restored_qualifiers": restorations[skill_index][1],
+                                  "unresolved_qualifiers": restorations[skill_index][2]})
         if not validation["assignment_eligible"]:
             if result.skill is not None:
                 local_matches.pop(result.skill.pk, None)

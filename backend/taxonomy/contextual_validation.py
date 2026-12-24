@@ -7,7 +7,9 @@ ambiguous for positive taxonomy assignment.
 
 import re
 
-from .occupational_lexicon import DEVANAGARI_RE, QUALIFIERS, names_activity, names_person
+from .occupational_lexicon import (
+    ATTACHED, COOKING_RE, CUISINE_GROUP_RE, NATIONALITIES, PEOPLE, QUALIFIERS, names_activity, names_person,
+)
 
 
 CLAUSE_SEPARATOR_RE = re.compile(
@@ -265,13 +267,18 @@ def source_scope(text, phrase):
 
 # --- Qualifier fidelity ----------------------------------------------------
 _ANY_QUALIFIER = "(?:" + "|".join(q.source.pattern for q in QUALIFIERS) + ")"
-_QUALIFIERS_BEFORE_RE = re.compile(rf"(?:{_ANY_QUALIFIER}(?:\s+(?:ko|ka|ki)\b)?\s+)+$", re.IGNORECASE)
-# English puts the object after the verb: "cook" + "Nepali food".
-_OBJECT_AFTER_RE = re.compile(
-    rf"\s+(?:(?:the|an?)\s+)?{_ANY_QUALIFIER}(?:\s+(?!(?:and|or|but|for|to|in|on|at|of|by|with|from|is|are)\b)[a-z-]+)?",
-    re.IGNORECASE,
-)
-_WINDOW = 80  # characters inspected on either side of a phrase
+_NEGATED_WORD = r"\b(?:non|not|no|never|without|except)[\s-]+(?:an?\s+|the\s+)?"
+_NEGATED_BEFORE_RE = re.compile(_NEGATED_WORD + "$", re.IGNORECASE)
+_NEGATED_AFTER_RE = re.compile(r"\s+(?:bahek|chhodera|nabhaeko|nabhayeko|बाहेक|नभएको|होइन|hoina)", re.IGNORECASE)
+_STATED = rf"(?:\bnon[\s-]?)?{_ANY_QUALIFIER}(?:\s+(?:ko|ka|ki|ma)\b)?"
+_STATED_RE = re.compile(_STATED, re.IGNORECASE)
+_STATED_BEFORE_RE = re.compile(rf"{_STATED}\s+$", re.IGNORECASE)
+_STATED_AFTER_RE = re.compile(rf"\s+(?:(?:the|an?)\s+)?({_STATED})", re.IGNORECASE)
+_LISTED_BEFORE_RE = re.compile(r"\w\s*(?:[,/]|\b(?:and|or|ra|ani|ki)\b|(?<=\s)(?:र|वा|अनि)(?=\s))\s*$", re.IGNORECASE)
+_SUBORDINATOR_RE = re.compile(r"\b(?:while|when|before|after|then|where|because|although|since)\b", re.IGNORECASE)
+_NEAR = 60  # characters inspected beside a word; keeps long input linear
+_FOLLOWED_BY_PEOPLE_RE = re.compile(rf"\s+{PEOPLE}(?![\w\u0900-\u097F])", re.IGNORECASE)
+_PEOPLE_RE = re.compile(rf"\b{PEOPLE}\b", re.IGNORECASE)
 
 
 def _occurrences(text, phrase):
@@ -281,62 +288,121 @@ def _occurrences(text, phrase):
     return [m.span() for m in re.finditer(rf"(?<!\w){re.escape(needle)}(?!\w)", text, re.IGNORECASE)]
 
 
-def _whole_phrase(text, item, others, *, english):
-    """Widen a phrase to the qualifiers directly attached to it in the text.
+def _own_words(text, phrase):
+    """The part of the predicate that can describe ``phrase``.
 
-    Stays inside the predicate and outside other extracted phrases. A phrase that
-    occurs more than once is left alone: its position is not known.
+    Coordinated tasks do not describe each other: in "clean the house and do
+    wiring", "house" says nothing about the wiring. "Nepali and Indian food" is
+    one description and stays whole.
+    """
+    source, position, stop = _locate(text, phrase)
+    if position < 0:
+        return source
+    low, high = predicate_scope(source, position, stop)
+    for match in (*CONJUNCTION_RE.finditer(source, low, high), *_SUBORDINATOR_RE.finditer(source, low, high)):
+        before = source[max(low, match.start() - _NEAR):match.start()].rstrip() + " "
+        after = " " + source[match.end():min(high, match.end() + _NEAR)].lstrip()
+        if _STATED_BEFORE_RE.search(before) and _STATED_AFTER_RE.match(after):
+            continue
+        if match.end() <= position:
+            low = max(low, match.end())
+        elif match.start() >= stop:
+            high = min(high, match.start())
+    return source[low:high]
+
+
+def _affirmed(pattern, words):
+    """Mentions in ``words`` that are not negated ("non-leaking", "Nepali bahek")."""
+    return [
+        match for match in pattern.finditer(words)
+        if not _NEGATED_BEFORE_RE.search(words[max(0, match.start() - _NEAR):match.start()]) and not _NEGATED_AFTER_RE.match(words[match.end():])
+    ]
+
+
+def _term(term):
+    return re.compile(rf"\b{re.escape(term)}(?:s|es|ed|ing|ry)?\b", re.IGNORECASE)
+
+
+def is_unsupported_specialization(text, phrase, name):
+    """Whether ``name`` is more specific than what the text says about ``phrase``."""
+    source, position, _ = _locate(text, phrase)
+    if position < 0:
+        return False  # Not literal: there is no position to judge by.
+    generics = [
+        [term for term in terms if _term(term).search(name)]
+        for generic, terms in SPECIFICITY_RULES.items() if generic in phrase.casefold()
+    ]
+    named_qualifiers = [qualifier for qualifier in QUALIFIERS if qualifier.covers.search(name)]
+    if not any(generics) and not named_qualifiers:
+        return False
+    words = _own_words(text, phrase)
+    for named in filter(None, generics):
+        sources = [_term(term) for term in named] + [
+            q.source for q in QUALIFIERS if any(q.covers.match(term) for term in named)
+        ]
+        if not any(_affirmed(pattern, words) for pattern in sources):
+            return True
+    for qualifier in named_qualifiers:
+        mentions = list(qualifier.source.finditer(words))
+        affirmed = _affirmed(qualifier.source, words)
+        if mentions and not affirmed:
+            return True
+        if qualifier not in NATIONALITIES:
+            continue
+        if COOKING_RE.search(name):
+            # The language spoken or the people served do not name a cuisine.
+            if not any(qualifier.source.search(group.group()) for group in _affirmed(CUISINE_GROUP_RE, words)):
+                return True
+        elif affirmed and not _PEOPLE_RE.search(name) and all(
+            _FOLLOWED_BY_PEOPLE_RE.match(words[match.end():]) for match in affirmed
+        ):
+            return True
+    return False
+
+
+def restore_qualifiers(text, item):
+    """Return ``(item, restored, unresolved)`` for detail the provider dropped.
+
+    A qualifier is restored only for the noun pairs in ``ATTACHED``, when it stands
+    directly before its noun, once, not negated and not part of a list. Any other
+    stated qualifier missing from the English name is only reported, as written.
     """
     found = _occurrences(text, item.phrase)
-    if len(found) != 1:
-        return item.phrase
+    if len(found) != 1 or not _STATED_RE.search(text):
+        return item, [], []
     start, stop = found[0]
     low, high = predicate_scope(text, start, stop)
-    for other in others:
-        for other_start, other_stop in _occurrences(text, other.phrase):
-            if other_stop <= start:
-                low = max(low, other_stop)
-            elif other_start >= stop:
-                high = min(high, other_start)
-    before = text[max(low, start - _WINDOW):start]
-    match = _QUALIFIERS_BEFORE_RE.search(before)
-    if match:
-        start -= len(before) - match.start()
-    if english:
-        match = _OBJECT_AFTER_RE.match(text[stop:min(high, stop + _WINDOW)])
-        if match:
-            stop += match.end()
-    return text[start:stop]
-
-
-def restore_qualifiers(text, item, others=(), *, language="unknown"):
-    """Return ``(item, restored)`` with stated qualifiers the provider dropped.
-
-    Only words present in the text are added, so the result is never more
-    specific than its source. Requirement, evidence and negation are untouched.
-    """
-    phrase = _whole_phrase(text, item, others, english=language == "en")
-    normalized = item.normalized_english
-    if item.phrase.casefold() not in text.casefold():
-        return item, []
-    found = sorted(
-        (match.start(), qualifier) for qualifier in QUALIFIERS
-        if (match := qualifier.source.search(phrase)) and not qualifier.covers.search(normalized)
-    ) if phrase else []
-    restored = [qualifier.english for _, qualifier in found]
-    if restored:
-        normalized = " ".join([*restored, normalized])
-    if len(phrase) > 200 or len(normalized) > 200:
-        return item, []
-    return item.model_copy(update={"phrase": phrase, "normalized_english": normalized}), restored
-
-
-def _states_specific(clause, normalized, terms):
-    """Whether ``clause`` states one of ``terms``, in either script."""
-    return any(term in clause for term in terms) or any(
-        qualifier.covers.search(normalized) and qualifier.source.search(clause)
-        for qualifier in QUALIFIERS if any(qualifier.covers.search(term) for term in terms)
-    )
+    name = item.normalized_english
+    pairs = []
+    for qualifiers, noun, english in ATTACHED:
+        for qualifier in qualifiers:
+            if qualifier.covers.search(name):
+                continue
+            pattern = re.compile(rf"{qualifier.source.pattern}(?:\s+ko)?\s+(?={noun})", re.IGNORECASE)
+            pairs += [
+                (match.start(), qualifier, english) for match in pattern.finditer(text, low, stop)
+                if start <= match.end() < stop
+            ]
+    restored = []
+    if len(pairs) == 1 and not any(
+        pattern.search(text[max(low, pairs[0][0] - _NEAR):pairs[0][0]]) for pattern in (_NEGATED_BEFORE_RE, _LISTED_BEFORE_RE)
+    ):
+        position, qualifier, english = pairs[0]
+        phrase = text[min(start, position):stop]
+        fuller = english.sub(lambda match: f"{qualifier.english} {match.group()}", name, count=1)
+        if len(english.findall(name)) == 1 and len(phrase) <= 200 and len(fuller) <= 200:
+            name, start, restored = fuller, min(start, position), [qualifier.english]
+            item = item.model_copy(update={"phrase": phrase, "normalized_english": name})
+    before, after = _STATED_BEFORE_RE.search(text[max(low, start - _NEAR):start]), _STATED_AFTER_RE.match(text[stop:high])
+    stated = [before.group().strip()] if before else []
+    stated += [match.group() for match in _STATED_RE.finditer(text[start:stop])]
+    stated += [after.group(1)] if after else []
+    return item, restored, [
+        words for words in dict.fromkeys(stated)
+        if words.casefold().startswith("non") or not any(
+            q.source.search(words) and q.covers.search(name) for q in QUALIFIERS
+        )
+    ]
 
 
 def _license_governs(scope, phrase):
@@ -365,19 +431,15 @@ def classify_skill(text, item, *, context):
         assertion = "required_qualification" if context == "job" and not NEGATION_RE.search(scope) and (item.requirement == "required" or REQUIRED_RE.search(scope)) else "qualification"
         return {"assertion_type": assertion, "assignment_eligible": False, "source_evidence": evidence,
                 "source_evidence_literal": literal, "reason": "authorization_is_not_skill"}
-    phrase_folded = item.phrase.casefold()
-    clause_folded = clause.casefold()
-    normalized_folded = normalized.casefold()
-    for generic, specific_terms in SPECIFICITY_RULES.items():
-        if literal and generic in phrase_folded and not _states_specific(clause_folded, normalized_folded, specific_terms) and any(term in normalized_folded for term in specific_terms):
-            return {"assertion_type": "underspecified_concept", "assignment_eligible": False,
-                    "source_evidence": clause, "source_evidence_literal": literal,
-                    "reason": "normalized_concept_more_specific_than_source"}
     if item.negated or NEGATION_RE.search(scope):
         assertion = "excluded_job_requirement" if context == "job" else "negated_worker_ability"
         return {"assertion_type": assertion, "assignment_eligible": False, "source_evidence": evidence,
                 "source_evidence_literal": literal, "reason": "negated_clause",
                 "negation_type": negation_type(scope, context=context)}
+    if is_unsupported_specialization(text, item.phrase, normalized):
+        return {"assertion_type": "underspecified_concept", "assignment_eligible": False,
+                "source_evidence": clause, "source_evidence_literal": literal,
+                "reason": "normalized_concept_more_specific_than_source"}
     if LEARNING_RE.search(clause):
         return {"assertion_type": "learning_interest", "assignment_eligible": False, "source_evidence": clause,
                 "source_evidence_literal": literal, "reason": "learning_is_not_possessed_skill"}
@@ -398,14 +460,21 @@ def classify_skill(text, item, *, context):
             "source_evidence_literal": literal, "reason": None}
 
 
-def _is_task(item, skills):
-    """Whether an "occupation" is a task the text describes, not a stated title."""
-    if names_activity(item.normalized_english) or names_activity(item.phrase):
-        return True
+_WORKER_AFTER_RE = re.compile(
+    r"\s+(?:garne\s+|गर्ने\s+)?(?:workers?|staff|helpers?|person|manche|manchhe|kamdar|मान्छे|मानिस|कामदार)(?![\w\u0900-\u097F])", re.IGNORECASE,
+)
+
+
+def _is_task(text, item, skills):
+    """Whether an "occupation" is clearly a task, not a stated title."""
+    if names_person(item.phrase) and not names_activity(item.phrase):
+        return names_activity(item.normalized_english) and not names_person(item.normalized_english)
+    if names_activity(item.phrase) or names_activity(item.normalized_english):
+        _, position, stop = _locate(text, item.phrase)
+        # "House painting worker needed": the phrase is only part of the title.
+        return not (names_person(item.normalized_english) and position >= 0 and _WORKER_AFTER_RE.match(text[stop:]))
     phrase = item.phrase.strip().casefold()
-    return not names_person(phrase) and any(
-        " " in skill.phrase.strip() and skill.phrase.strip().casefold() in phrase for skill in skills
-    )
+    return " " in phrase and any(skill.phrase.strip().casefold() == phrase for skill in skills)
 
 
 def classify_occupation(text, item, *, context, skills=()):
@@ -422,7 +491,7 @@ def classify_occupation(text, item, *, context, skills=()):
         assertion, eligible = "career_aspiration", False
     elif "machine work" in normalized or UNCERTAINTY_RE.search(clause):
         assertion, eligible = "unsupported_occupation", False
-    elif _is_task(item, skills):
+    elif _is_task(text, item, skills):
         assertion, eligible = "unsupported_occupation", False
         reason = "task_is_not_job_title"
     elif context == "job":
