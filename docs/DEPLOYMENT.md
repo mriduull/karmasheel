@@ -74,10 +74,9 @@ which DejaVu Sans has.
 checks the glyphs drawn on the page. Extracted text is not evidence: Chrome also
 records it for empty boxes. The check reads the kind of PDF that Chrome makes today and
 fails when it meets a structure that it knows it cannot read, such as patterns, reusable
-forms, compressed objects or names written with `#` escapes. It is not a general PDF
-reader; for example, it does not look into soft masks. The tests control fonts with
-Fontconfig, so they run on Linux only. The browser renderer on Windows and macOS has not
-been checked.
+forms, soft masks (transparency), compressed objects or names written with `#` escapes.
+It is not a general PDF reader. The tests control fonts with Fontconfig, so they run on
+Linux only. The browser renderer on Windows and macOS has not been checked.
 
 ### Photo limits
 

@@ -131,7 +131,8 @@ def drawn_glyphs(pdf):
     This is not a general PDF reader. It raises UninspectablePDF for structures that
     it knows it cannot read. That includes every name with "#", which starts an
     escape: /Patt#65rn means /Pattern, and the checks below compare names as written.
-    Chrome does not escape the names it uses here. Soft masks are not looked into.
+    Chrome does not escape the names it uses here. Every soft mask is refused too,
+    because it can contain text or make text invisible; /SMask /None is not one.
     """
 
     def require(condition, problem):
@@ -196,6 +197,9 @@ def drawn_glyphs(pdf):
     )
     escaped = re.search(rb"/[^\s<>\[\](){}/%]*#", structure)
     require(not escaped, f"a name is escaped: {escaped and escaped[0]!r}")
+    # Also refuses /SMaskInData, a soft mask inside a picture's own data.
+    soft_mask = re.search(rb"/SMask(?!\s*/None(?![^\s<>\[\](){}/%]))", structure)
+    require(not soft_mask, "the PDF uses a soft mask")
     require(b"/ObjStm" not in pdf, "objects are compressed")
     require(b"/Encrypt" not in pdf, "the PDF is encrypted")
     pages = re.findall(rb"(?m)^(\d+) 0 obj\r?\n<<\s*/Type\s*/Page\b", pdf)
@@ -894,6 +898,43 @@ class DrawnGlyphsTests(unittest.TestCase):
         for old, new in ((b"/F4 22", b"/F#34 22"), (b"/X9 Do", b"/X#39 Do"), (b"/P <<", b"/#50 <<")):
             with self.subTest(new), self.assertRaises(UninspectablePDF):
                 drawn_glyphs(self.pdf(self.CONTENT.replace(old, new)))
+
+    def with_graphics_state(self, entry):
+        """The page uses this graphics state, and a form with an empty box exists."""
+        box = zlib.compress(b"BT /F4 9 Tf <0000> Tj ET")
+        return self.pdf(
+            add=b"3 0 obj\n<</ca 1\n%s\n/BM /Normal>>\nendobj\n"
+            b"10 0 obj\n<</Type /XObject\n/Subtype /Form\n/Filter /FlateDecode\n"
+            b"/Length %d>> stream\n%s\nendstream\nendobj\n" % (entry, len(box), box)
+        )
+
+    def test_soft_masks_are_an_error(self):
+        for entry in (
+            b"/SMask <</Type /Mask\n/S /Luminosity\n/G 10 0 R>>",
+            b"/SMask<</S/Alpha/G 10 0 R>>",
+            b"/SMask 11 0 R",
+            # Only the name None turns a soft mask off.
+            b"/SMask /NoneSuch",
+            b"/SMask /None-1",
+            b"/SMask null",
+            # Escaped names are refused before they are compared.
+            b"/SM#61sk <</S /Luminosity\n/G 10 0 R>>",
+            b"/#53Mask 11 0 R",
+            b"/SMask /N#6fne",
+        ):
+            with self.subTest(entry), self.assertRaises(UninspectablePDF):
+                drawn_glyphs(self.with_graphics_state(entry))
+        for entry in (b"/SMask 10 0 R", b"/SMaskInData 1", b"/SM#61sk 10 0 R"):
+            with self.subTest(image=entry), self.assertRaises(UninspectablePDF):
+                drawn_glyphs(
+                    self.pdf(replace=[(b"/Subtype /Image", b"/Subtype /Image\n" + entry)])
+                )
+
+    def test_a_soft_mask_that_is_turned_off_is_accepted(self):
+        for entry in (b"/SMask /None", b"/SMask/None", b"/SMask\n/None"):
+            with self.subTest(entry):
+                drawn = drawn_glyphs(self.with_graphics_state(entry))
+                self.assertEqual(drawn["Sample-Regular"][0], {5, 6, 7, 8})
 
     def test_a_number_sign_outside_a_name_is_not_an_escape(self):
         title = b"10 0 obj\n<</Title (C# worker - CV)>>\nendobj\n"
