@@ -431,6 +431,10 @@ EMBEDDINGS = {
     "INDEX_DIR": os.getenv("EMBEDDINGS_INDEX_DIR", str(BASE_DIR / "var" / "embeddings_index")).strip(),
 }
 
+# Read only by "manage.py test": keeps tests away from live AI providers and the
+# internet whatever .env enables. See config/offline_tests.py.
+TEST_RUNNER = "config.offline_tests.OfflineTestRunner"
+
 # Explainable hybrid recommendation engine (Week 4)
 # All component weights live here rather than as magic numbers in
 # recommendations/services.py or views. FINAL_WEIGHT_* must sum to 1.0 -

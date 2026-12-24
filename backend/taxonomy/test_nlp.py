@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.management import call_command
@@ -1003,6 +1004,7 @@ class EvaluationCommandTests(TestCase):
         with self.assertRaises(CommandError):
             select_samples(samples, sample_ids=["en-01", "en-01"], representative=False, limit=None)
 
+    @override_settings(NLP_PROVIDER="gemini")
     def test_state_is_bound_to_dataset_hash(self):
         dataset = [{"id": "one", "input": "cook", "expected": {"skills": []}}]
         with tempfile.TemporaryDirectory() as directory:
@@ -1228,7 +1230,7 @@ class GeminiDiagnosticCommandTests(TestCase):
         self.assertEqual(report["extraction_f1"], 1.0)
         self.assertEqual(report["provider_requests"], 0)
 
-    @override_settings(GEMINI_NLP={**ENABLED_CONFIG, "ENABLED": False})
+    @override_settings(NLP_PROVIDER="gemini", GEMINI_NLP={**ENABLED_CONFIG, "ENABLED": False})
     def test_live_state_preserves_partial_failure_and_resume_skips_completed(self):
         dataset = [
             {"id": "one", "input": "one", "context": "worker", "expected": {"skills": []}},
@@ -1301,16 +1303,32 @@ class OccupationalTextAPITests(APITestCase):
         )
         self.client.force_authenticate(self.user)
 
-    @override_settings(GEMINI_NLP={**ENABLED_CONFIG, "ENABLED": False, "API_KEY": ""})
     def test_disabled_provider_returns_graceful_manual_result(self):
-        response = self.client.post(
-            "/api/taxonomy/analyze-occupational-text/",
-            {"text": "unknown occupational phrase", "context": "worker", "privacy_confirmed": True},
-            format="json",
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["provider_error"], "feature_disabled")
-        self.assertTrue(response.data["requires_confirmation"])
+        for provider in ("gemini", "groq"):
+            with (
+                self.subTest(provider=provider),
+                override_settings(
+                    NLP_PROVIDER=provider,
+                    GEMINI_NLP={**ENABLED_CONFIG, "ENABLED": False, "API_KEY": ""},
+                    GROQ_NLP={
+                        **settings.GROQ_NLP, "ENABLED": False, "API_KEY": "",
+                        "QUOTA_LEDGER_PATH": "", "CIRCUIT_BREAKER_PATH": "",
+                    },
+                ),
+                patch("taxonomy.gemini_provider.GeminiProvider._get_client") as gemini,
+                patch("taxonomy.groq_provider.GroqProvider._get_client") as groq,
+            ):
+                response = self.client.post(
+                    "/api/taxonomy/analyze-occupational-text/",
+                    {"text": "unknown occupational phrase", "context": "worker", "privacy_confirmed": True},
+                    format="json",
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data["provider"], provider)
+                self.assertEqual(response.data["provider_error"], "feature_disabled")
+                self.assertTrue(response.data["requires_confirmation"])
+                gemini.assert_not_called()
+                groq.assert_not_called()
 
     def test_personal_contact_data_is_rejected_before_provider(self):
         response = self.client.post(

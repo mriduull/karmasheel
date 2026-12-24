@@ -35,6 +35,7 @@ os.environ["RECOMMENDATION_NEAR_MISS_MIN_SCORE"] = "40"
 os.environ["RECOMMENDATION_NEAR_MISS_MAX_SCORE"] = "75"
 os.environ["CV_PDF_ENGINE"] = "basic"
 
+from .offline_tests import offline_ai_settings
 from .settings import *  # noqa: F401,F403
 
 DATABASES = {
@@ -58,23 +59,10 @@ RECOMMENDATION_SETTINGS = {
 # browser and WeasyPrint renderers are covered by runtime smoke checks where
 # those optional system dependencies are available.
 CV_PDF_ENGINE = "basic"
-GEMINI_NLP = {
-    **GEMINI_NLP,  # noqa: F405
-    "ENABLED": False,
-    "API_KEY": "",
-    "MODEL": "gemini-4-hydrogen",
-    "QUOTA_LEDGER_PATH": "",
-    "CIRCUIT_BREAKER_PATH": "",
-}
+
+# Groq, Gemini and E5 stay off whatever the developer's .env enables.
+globals().update(offline_ai_settings(globals()))
 
 PASSWORD_HASHERS = [
     "django.contrib.auth.hashers.MD5PasswordHasher",
 ]
-
-# The real model is never loaded in the unit suite - see
-# taxonomy/test_embeddings.py, which mocks the embedding backend.
-EMBEDDINGS = {
-    **EMBEDDINGS,  # noqa: F405
-    "ENABLED": False,
-    "INDEX_DIR": "/tmp/karmasheel-test-embeddings-index-unused",
-}
