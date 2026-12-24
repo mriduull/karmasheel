@@ -19,6 +19,7 @@ from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from fontTools import unicodedata
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageFile
 
@@ -107,47 +108,151 @@ def pdf_fonts(pdf):
     return fonts
 
 
+class UninspectablePDF(AssertionError):
+    """The PDF has a structure that drawn_glyphs() cannot read reliably."""
+
+
+# Everything that may occur in a page's drawing commands. Comments and nested
+# parentheses are left out on purpose: Chrome has not been seen to write them.
+DRAWING_TOKEN = re.compile(
+    rb"\s+|(?P<name>/[^\s<>\[\](){}/%]*)|<<|>>|<(?P<hex>[0-9A-Fa-f\s]*)>|[\[\]]"
+    rb"|(?P<string>\((?:[^\\()]|\\.)*\))"
+    rb"|[+-]?(?:\d+\.?\d*|\.\d+)(?![^\s<>\[\]/])|(?P<operator>[A-Za-z][A-Za-z0-9]*\*?|['\"])"
+)
+
+
 def drawn_glyphs(pdf):
     """Glyphs that Chrome's drawing commands use: {font name: (glyph IDs, font)}.
 
     This is what appears on the page, unlike extracted text, which Chrome also
     records for characters that it draws as empty boxes (glyph 0).
+
+    This is not a general PDF reader. It raises UninspectablePDF for anything that
+    it does not know, so that a glyph is never left out unnoticed.
     """
 
+    def require(condition, problem):
+        if not condition:
+            raise UninspectablePDF(problem)
+
+    def one(pattern, data, problem):
+        found = re.findall(pattern, data, re.DOTALL)
+        require(len(found) == 1, f"{problem}: found {len(found)}, expected 1")
+        return found[0]
+
     def entry(number):
-        return re.search(
-            rb"(?m)^" + number + rb" 0 obj\r?\n(.*?)(?=stream\r?\n|endobj)", pdf, re.DOTALL
+        """An object's dictionary, and where its stream starts."""
+        found = list(
+            re.finditer(
+                rb"(?m)^" + number + rb" 0 obj\r?\n(.*?)(stream\r?\n|endobj)", pdf, re.DOTALL
+            )
         )
+        require(len(found) == 1, f"object {number.decode()} occurs {len(found)} times")
+        return found[0][1], found[0].end() if found[0][2] != b"endobj" else None
 
     def reference(key, dictionary):
-        return re.search(rb"/" + key + rb" \[?(\d+) 0 R", dictionary)[1]
+        return one(rb"/" + key + rb"\s+(\d+) 0 R", dictionary, key.decode())
 
-    drawn = {}
-    pages = re.findall(rb"<</Type /Page\n.*?(?=endobj)", pdf, re.DOTALL)
+    def stream(number):
+        dictionary, start = entry(number)
+        require(start is not None, f"object {number.decode()} has no stream")
+        require(
+            re.findall(rb"/Filter\s*(\[|/\w+)", dictionary) == [b"/FlateDecode"]
+            and b"/DecodeParms" not in dictionary,
+            f"object {number.decode()} is not simply compressed",
+        )
+        decoder = zlib.decompressobj()
+        try:
+            data = decoder.decompress(pdf[start:])
+        except zlib.error as error:
+            raise UninspectablePDF(f"object {number.decode()}: {error}") from error
+        require(decoder.eof, f"object {number.decode()} is cut off")
+        return data
+
+    def load_font(number):
+        dictionary, _ = entry(number)
+        require(
+            re.search(rb"/Subtype\s*/Type0\b", dictionary)
+            and re.search(rb"/Encoding\s*/Identity-H\b", dictionary),
+            "a font does not use glyph IDs",
+        )
+        name = one(rb"/BaseFont\s*/\w+\+([\w-]+)", dictionary, "BaseFont").decode()
+        descendant, _ = entry(
+            one(rb"/DescendantFonts\s*\[(\d+) 0 R\]", dictionary, "DescendantFonts")
+        )
+        require(
+            re.search(rb"/CIDToGIDMap\s*/Identity\b", descendant),
+            f"{name} renumbers its glyphs",
+        )
+        descriptor, _ = entry(reference(b"FontDescriptor", descendant))
+        return name, TTFont(BytesIO(stream(reference(b"FontFile2", descriptor))))
+
+    require(b"/ObjStm" not in pdf, "objects are compressed")
+    require(b"/Encrypt" not in pdf, "the PDF is encrypted")
+    pages = re.findall(rb"(?m)^(\d+) 0 obj\r?\n<<\s*/Type\s*/Page\b", pdf)
+    count = one(rb"/Type\s*/Pages\s*/Count (\d+)", pdf, "page count")
+    require(pages and len(pages) == int(count), f"found {len(pages)} of {int(count)} pages")
+
+    drawn, fonts = {}, {}
     for page in pages:
-        names = dict(re.findall(rb"/(F\d+) (\d+) 0 R", page))
-        content = pdf_streams(pdf[entry(reference(b"Contents", page)).start() :])[0]
-        # Text recorded for copying is not drawn.
-        content = re.sub(rb"/ActualText\s*<[^>]*>", b"", content)
-        font = None
-        for selected, codes in re.findall(
-            rb"/(F\d+) [\d.]+ Tf|((?:<[0-9A-Fa-f]+>|\[[^\]]*\])\s*T[jJ])", content
-        ):
-            if selected:
-                font = entry(names[selected])[1]
+        dictionary, _ = entry(page)
+        require(b"/Pattern" not in dictionary, "the page uses patterns")
+        require(b"/Annots" not in dictionary, "the page has annotations")
+        resources = dict(re.findall(rb"/(\w+) (\d+) 0 R", dictionary))
+        content = stream(reference(b"Contents", dictionary))
+        position, operands, font = 0, [], None
+        while position < len(content):
+            token = DRAWING_TOKEN.match(content, position)
+            require(token, f"unknown drawing command: {content[position:][:20]!r}")
+            position = token.end()
+            operator = token["operator"]
+            if operator is None:
+                if token[0].strip():
+                    operands.append(token)
                 continue
-            name = re.search(rb"/BaseFont /\w+\+([\w-]+)", font)[1].decode()
-            if name not in drawn:
-                descendant = entry(reference(b"DescendantFonts", font))[1]
-                descriptor = entry(reference(b"FontDescriptor", descendant))[1]
-                file = entry(reference(b"FontFile2", descriptor))
-                data = pdf_streams(pdf[file.start() :])[0]
-                drawn[name] = (set(), TTFont(BytesIO(data)))
-            for code in re.findall(rb"<([0-9A-Fa-f]+)>", codes):
-                text = code.decode()
-                drawn[name][0].update(
-                    int(text[index : index + 4], 16) for index in range(0, len(text), 4)
+            if operator == b"Tf":
+                number = resources.get(operands[0][0][1:])
+                require(number, "the font is not listed on the page")
+                if number not in fonts:
+                    fonts[number] = load_font(number)
+                font = fonts[number]
+                known = drawn.setdefault(font[0], (set(), font[1]))
+                require(known[1] is font[1], f"{font[0]} is embedded twice")
+            elif operator in (b"Tj", b"TJ"):
+                require(font, "text is drawn before a font is chosen")
+                # Text in parentheses is only read as a note for copying, never here.
+                require(
+                    not any(operand["string"] for operand in operands),
+                    "text is drawn without glyph IDs",
                 )
+                shown = [operand for operand in operands if operand["hex"] is not None]
+                require(shown, "a text command has no text")
+                for operand in shown:
+                    codes = b"".join(operand["hex"].split())
+                    require(len(codes) % 4 == 0, "a glyph ID is incomplete")
+                    glyphs = {
+                        int(codes[index : index + 4], 16)
+                        for index in range(0, len(codes), 4)
+                    }
+                    require(
+                        all(glyph < font[1]["maxp"].numGlyphs for glyph in glyphs),
+                        f"{font[0]} does not contain a drawn glyph",
+                    )
+                    drawn[font[0]][0].update(glyphs)
+            elif operator == b"Do":
+                number = resources.get(operands[0][0][1:])
+                require(number, "a drawn object is not listed on the page")
+                require(
+                    re.search(rb"/Subtype\s*/Image\b", entry(number)[0]),
+                    "the page draws an object that may contain text",
+                )
+            elif operator == b"Tr":
+                require(operands[-1][0] == b"0", "text may be invisible")
+            else:
+                require(operator not in (b"'", b'"', b"BI"), f"unread command {operator!r}")
+            operands = []
+    drawn = {name: found for name, found in drawn.items() if found[0]}
+    require(drawn, "no text is drawn")
     return drawn
 
 
@@ -635,6 +740,154 @@ class BrowserIsolationTests(IsolationBase):
             self.assertIsNone(print_to_pdf(self.browser, "<p>hi</p>", timeout=60))
 
 
+class DrawnGlyphsTests(unittest.TestCase):
+    """The glyph check must fail, not pass, when it cannot read a PDF."""
+
+    CONTENT = (
+        b"q\n.1 0 0 -.1 0 8 cm\n/G3 gs\n/P <</MCID 0 >>BDC\nBT\n/F4 22 Tf\n1 0 0 -1 8 47 Tm\n"
+        b"/Span<</ActualText <FEFF0930> >> BDC\n<0005> Tj\nEMC\n[<00060007> -20 <0008>] TJ\n"
+        b"/Span<</ActualText (fi) >> BDC\n<0008> Tj\nEMC\nET\nEMC\n/X9 Do\nQ\n"
+    )
+    FONT = (services.FONT_DIR / "NotoSansDevanagari-Regular.ttf").read_bytes()
+
+    def pdf(self, content=CONTENT, replace=(), add=b""):
+        """A PDF with the structure that Chrome writes, after the replacements."""
+
+        def stream(data, extra=b""):
+            data = zlib.compress(data)
+            return b"<<%s/Filter /FlateDecode\n/Length %d>> stream\n%s\nendstream" % (
+                extra, len(data), data,
+            )
+
+        objects = {
+            2: b"<</Type /Page\n/Resources <</ExtGState <</G3 3 0 R>>\n/XObject <</X9 9 0 R>>\n"
+            b"/Font <</F4 4 0 R>>>>\n/Contents 5 0 R\n/Parent 1 0 R>>",
+            1: b"<</Type /Pages\n/Count 1\n/Kids [2 0 R]>>",
+            4: b"<</Type /Font\n/Subtype /Type0\n/BaseFont /AAAAAA+Sample-Regular\n"
+            b"/Encoding /Identity-H\n/DescendantFonts [6 0 R]>>",
+            5: stream(content),
+            6: b"<</Type /Font\n/FontDescriptor 7 0 R\n/Subtype /CIDFontType2\n"
+            b"/CIDToGIDMap /Identity>>",
+            7: b"<</Type /FontDescriptor\n/FontFile2 8 0 R>>",
+            8: stream(self.FONT, b"/Length1 1\n"),
+            9: b"<</Type /XObject\n/Subtype /Image\n/Length 0>> stream\n\nendstream",
+        }
+        pdf = b"%PDF-1.4\n" + b"".join(
+            b"%d 0 obj\n%s\nendobj\n" % item for item in objects.items()
+        )
+        for old, new in replace:
+            self.assertEqual(pdf.count(old), 1, old)
+            pdf = pdf.replace(old, new)
+        return pdf + add
+
+    def test_every_glyph_of_a_known_structure_is_found(self):
+        ((name, (glyphs, _)),) = drawn_glyphs(self.pdf()).items()
+        self.assertEqual((name, glyphs), ("Sample-Regular", {5, 6, 7, 8}))
+        # An empty box is found wherever it is drawn.
+        for box in (b"<0000> Tj", b"[<0005> 3 <00060000>] TJ"):
+            content = self.CONTENT.replace(b"<0005> Tj", box)
+            self.assertIn(0, drawn_glyphs(self.pdf(content))["Sample-Regular"][0])
+
+    def test_unknown_drawing_commands_are_an_error(self):
+        for replacement in (
+            b"(text) Tj",
+            b"[(text)] TJ",
+            b"<0005> '",
+            b'1 1 <0005> "',
+            b"<000501> Tj",
+            b"<FFFE> Tj",
+            b"3 Tr <0005> Tj",
+            b"/F8 9 Tf <0005> Tj",
+            b"BI /W 1 ID x EI",
+            b"/X8 Do",
+            b"% <0005> Tj",
+        ):
+            with self.subTest(replacement), self.assertRaises(UninspectablePDF):
+                drawn_glyphs(self.pdf(self.CONTENT.replace(b"<0005> Tj", replacement)))
+        for content in (b"", b"q\nQ\n", b"BT <0005> Tj ET"):
+            with self.subTest(content), self.assertRaises(UninspectablePDF):
+                drawn_glyphs(self.pdf(content))
+
+    def test_unknown_structures_are_an_error(self):
+        second = zlib.compress(b"BT /F4 9 Tf <0000> Tj ET")
+        for name, old, new in (
+            ("text in a reusable form", b"/Subtype /Image", b"/Subtype /Form"),
+            ("several content streams", b"/Contents 5 0 R", b"/Contents [5 0 R 9 0 R]"),
+            ("a missing page", b"/Count 1", b"/Count 2"),
+            ("no page", b"/Type /Page\n", b"/Type /Other\n"),
+            ("patterns", b"/XObject <<", b"/Pattern <</P1 9 0 R>>\n/XObject <<"),
+            ("annotations", b"/Parent 1 0 R", b"/Annots [9 0 R]\n/Parent 1 0 R"),
+            ("a font drawn by commands", b"/Subtype /Type0", b"/Subtype /Type3"),
+            ("another encoding", b"/Identity-H", b"/WinAnsiEncoding"),
+            ("renumbered glyphs", b"/CIDToGIDMap /Identity", b"/CIDToGIDMap 9 0 R"),
+            ("another font format", b"/FontFile2", b"/FontFile3"),
+            ("another compression", b"/Length1 1\n/Filter /FlateDecode", b"/Filter /LZWDecode"),
+            ("an uncompressed font", b"/Length1 1\n/Filter /FlateDecode", b"/Length1 1"),
+        ):
+            with self.subTest(name), self.assertRaises(UninspectablePDF):
+                drawn_glyphs(self.pdf(replace=[(old, new)]))
+        for name, add in (
+            ("a replaced object", b"5 0 obj\n<</Filter /FlateDecode>> stream\n" + second),
+            ("compressed objects", b"10 0 obj\n<</Type /ObjStm>>\nendobj\n"),
+            ("encryption", b"trailer\n<</Encrypt 10 0 R>>"),
+        ):
+            with self.subTest(name), self.assertRaises(UninspectablePDF):
+                drawn_glyphs(self.pdf(add=add))
+        with self.assertRaises(UninspectablePDF):
+            drawn_glyphs(self.pdf()[:600])
+
+
+class BundledFontRangeTests(unittest.TestCase):
+    """The ranges in the template against the characters that the font has."""
+
+    def setUp(self):
+        template = Path(services.__file__).parent / "templates/profiles/worker_cv.html"
+        self.ranges = [
+            {
+                character
+                for first, last in re.findall(
+                    r"U\+([0-9A-F]+)(?:-([0-9A-F]+))?", declaration
+                )
+                for character in range(int(first, 16), int(last or first, 16) + 1)
+            }
+            for declaration in re.findall(r"unicode-range:([^;]+);", template.read_text())
+        ]
+        self.fonts = [
+            set(TTFont(services.FONT_DIR / f"NotoSansDevanagari-{weight}.ttf").getBestCmap())
+            for weight in ("Regular", "Bold")
+        ]
+
+    def test_both_weights_have_the_same_ranges(self):
+        self.assertEqual(len(self.ranges), 2)
+        self.assertEqual(*self.ranges)
+        self.assertEqual(*self.fonts)
+
+    def test_no_devanagari_character_of_the_font_is_left_out(self):
+        devanagari = {
+            character
+            for character in self.fonts[0]
+            if "Deva" in unicodedata.script_extension(chr(character))
+        }
+        self.assertIn(0x20F0, devanagari)
+        # The modifier apostrophe is also used in Latin text, and DejaVu Sans has it.
+        self.assertEqual(devanagari - self.ranges[0], {0x02BC})
+        # Both joining controls, and the circle that carries a sign without a letter.
+        self.assertLessEqual({0x200C, 0x200D, 0x25CC}, self.ranges[0])
+
+    def test_text_of_other_scripts_is_left_to_other_fonts(self):
+        others = {
+            character
+            for character in self.ranges[0]
+            if "Deva" not in unicodedata.script_extension(chr(character))
+        }
+        # Accents in the Devanagari block and Vedic signs that Unicode shares between
+        # scripts are fine; Latin letters, digits and the space are not.
+        self.assertLessEqual(
+            others - {0x0953, 0x0954} - set(range(0x1CD0, 0x1CFA)) - set(range(0xA8E0, 0xA900)),
+            {0x200C, 0x200D, 0x25CC},
+        )
+
+
 DEJAVU_FOLDER = next(
     (
         folder
@@ -719,8 +972,10 @@ class BrowserFontTests(CVTestsBase):
     @needs_poppler
     def test_browser_still_renders_a_nepali_cv(self):
         self.store_valid_photo()
-        # Joined letters, signs on every side of a letter, digits and English.
-        pdf = self.render(NEPALI_NAME, "वडा नं. ५, क्षेत्रपाटी, काठमाडौं २०८३, Ward 17")
+        # Joined letters, signs on every side of a letter, digits, English, and the
+        # one mark (U+20F0) that is encoded outside the blocks for Devanagari.
+        address = "वडा नं. ५, क्षेत्रपाटी, काठमाडौं २०८३, ग\u20f0, Ward 17"
+        pdf = self.render(NEPALI_NAME, address)
         drawn = drawn_glyphs(pdf)
         self.assert_no_empty_boxes(drawn)
         self.assertEqual(
@@ -734,7 +989,7 @@ class BrowserFontTests(CVTestsBase):
         )
         # The name is a bold heading and the address is regular text.
         self.assert_draws(drawn, "NotoSansDevanagari-Bold", "रमश")
-        self.assert_draws(drawn, "NotoSansDevanagari-Regular", "वडनपटकठम५२०८३")
+        self.assert_draws(drawn, "NotoSansDevanagari-Regular", "वडनपटकठम५२०८३\u20f0")
         self.assert_draws(drawn, "DejaVuSans", "Ward17PanelWiring9811111111")
         self.assert_draws(drawn, "DejaVuSans-Bold", "SKILLS")
 

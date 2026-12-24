@@ -45,19 +45,37 @@ the portable ReportLab renderer. It cannot show Nepali: the download of a CV
 that contains any returns 503 with an explanation, never a PDF with black boxes.
 `CV_PDF_ENGINE=browser` is for development and is refused when `DEBUG` is off.
 
+### Which PDF engine shows Nepali
+
+| Engine | Used for | A CV that contains Nepali |
+|---|---|---|
+| ReportLab (`basic`) | The Render deployment: `render.yaml` sets it | **No PDF: the download returns 503** |
+| WeasyPrint (`weasyprint`) | Self-managed hosting, as in the example settings below | Shown with the bundled font |
+| Chrome or Edge (`browser`) | Development only; refused when `DEBUG` is off | Shown with the bundled font |
+
+So Nepali CVs cannot be downloaded on Render today. English CVs can. Changing that needs WeasyPrint's
+native libraries there, which is untested; see "WeasyPrint on Render" below.
+
 ### Nepali font in browser-made PDFs
 
-The CV template lists the bundled font first and limits it to Devanagari with
-`unicode-range`, so English keeps DejaVu Sans. Keep that order. When the bundled
-font came after DejaVu Sans and Arial, Chrome drew some Nepali text, always
-including the bold name in our checks, as empty boxes. Chrome 149 and 159 both did
-this, but only on computers without a Nepali font of their own. WeasyPrint, which
-production uses, was not affected. Why Chrome skips the font is not known.
+The template that WeasyPrint and the browser share lists the bundled font first and
+limits it to Devanagari with `unicode-range`, so English keeps DejaVu Sans. Keep that
+order. When the bundled font came after DejaVu Sans and Arial, Chrome drew some Nepali
+text, always including the bold name in our checks, as empty boxes. Chrome 149 and 159
+both did this, but only on computers without a Nepali font of their own. WeasyPrint was
+not affected, and ReportLab does not use the template. Why Chrome skips the font is not
+known.
+
+The ranges hold every character of the bundled font that Unicode assigns to Devanagari,
+with one exception: the modifier apostrophe U+02BC, which is also used in Latin text and
+which DejaVu Sans has.
 
 `BrowserFontTests` lets the browser use only DejaVu Sans, whatever is installed, and
 checks the glyphs drawn on the page. Extracted text is not evidence: Chrome also
-records it for empty boxes. The tests control fonts with Fontconfig, so they run on
-Linux only. The browser renderer on Windows and macOS has not been checked.
+records it for empty boxes. The check reads the kind of PDF that Chrome makes today and
+fails, instead of guessing, when it meets anything else. The tests control fonts with
+Fontconfig, so they run on Linux only. The browser renderer on Windows and macOS has not
+been checked.
 
 ### Photo limits
 

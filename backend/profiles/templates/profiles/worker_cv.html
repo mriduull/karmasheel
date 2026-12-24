@@ -8,21 +8,21 @@
     {% if pdf_fonts %}
     /* This font must come first in the body's font list: as a later choice,
        Chrome can draw empty boxes instead of using it. It also has Latin letters,
-       so the ranges keep it to Devanagari, its joining controls and dotted circle. */
+       so the ranges keep it to Devanagari, its marks, joining controls and dotted circle. */
     @font-face {
         font-family: "CV Devanagari";
         font-weight: 400;
         src: url("{{ pdf_fonts.regular }}") format("truetype");
-        unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+25CC, U+A830-A839,
-            U+A8E0-A8FF, U+11B00-11B09;
+        unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20F0, U+25CC,
+            U+A830-A839, U+A8E0-A8FF, U+11B00-11B09;
     }
 
     @font-face {
         font-family: "CV Devanagari";
         font-weight: 700;
         src: url("{{ pdf_fonts.bold }}") format("truetype");
-        unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+25CC, U+A830-A839,
-            U+A8E0-A8FF, U+11B00-11B09;
+        unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20F0, U+25CC,
+            U+A830-A839, U+A8E0-A8FF, U+11B00-11B09;
     }
     {% endif %}
 
