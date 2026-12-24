@@ -1,7 +1,7 @@
 # Extraction and disambiguation prompts (Phases 2K.5F.1 to 2K.5F.3)
 
 **Status: development checkpoint, not production-ready.** On 2026-12-21 `extraction-v2` was tested
-live on 10 synthetic samples and `disambiguation-v2` on 6. These are too few to establish accuracy.
+live on 10 synthetic samples and `disambiguation-v2` on 6. These are too few to establish accuracy. `disambiguation-v3` has not been tested live.
 All production feature flags remain disabled. `extraction-v3` (below) has only been checked offline.
 
 `backend/taxonomy/extraction_prompt.py` holds two instructions:
@@ -9,7 +9,7 @@ All production feature flags remain disabled. `extraction-v3` (below) has only b
 | Instruction | Length | SHA-256 |
 |---|---|---|
 | Extraction (`extraction-v3`) | 4,264 characters | `c2ff3ca2806396152fc2394cae26b210a0efccfe8209f4ddaab7b65de86b0474` |
-| Disambiguation (`disambiguation-v2`) | 1,636 characters | `48d4fc4446fa4929d637b1b39811c31281ee7acd3f54b36cbe3231a443dcb427` |
+| Disambiguation (`disambiguation-v3`, not tested live) | 2,026 characters | `92e3c0c83172d19e73fa73ddff49fd8048cea78746e81bce929cbdc63aa2b777` |
 
 The original text, used for disambiguation up to and including the live smoke test, has hash
 `7b4db067853af1f130aa378cf31f0fc6a4f4acfe6f381026e321ad8c035a953f`. A test fails if either current
@@ -108,7 +108,7 @@ Seen in the live tests. The prompt was deliberately not tuned against these samp
 ## Disambiguation v2
 
 In the smoke test the original text accepted one of nine skill phrases. It missed "pack goods" and
-"lift heavy weights", and marked "child caretaker" equivalent to "au pair". It never defined the
+"lift heavy weights", and "child caretaker" was marked equivalent to "au pair" (by the code, see version 3). It never defined the
 relations. Version 2 defines each one as the candidate compared with the phrase (`narrower` means
 the candidate is more specific), which matches the code and the user interface. It accepts synonyms
 and translations, and rules out equivalence when a candidate adds something unstated.
@@ -159,6 +159,46 @@ EMBEDDINGS_ENABLED=True HF_HUB_OFFLINE=1 ../.venv/bin/python manage.py evaluate_
   relies on the relation the provider returns, so it cannot catch a wrong "equivalent". User
   confirmation must stay mandatory.
 - Nothing was assigned automatically. Both "broader" results were not assignable.
+
+## Disambiguation v3 (not tested live)
+
+Four wrong equivalents were seen in the live tests. Their causes differ:
+
+| Phrase | Offered as equivalent | Cause |
+|---|---|---|
+| Silk sari ironing | Ironing | The check after the answer looked only for details that a candidate adds, not for those it leaves out |
+| Palm reading | fortune-telling techniques | Same, and the model saw no definition. ESCO's text names palm reading as one example |
+| Repair leaking taps | replace faucets | Same, and the model saw no definition |
+| Child caretaker | au pair | Not the model: ESCO lists "child caretaker" as an alternative label of "au pair", and the code took any single exact label as equivalent |
+
+**Guaranteed by code**, whatever the model answers (`taxonomy/equivalence.py`). An "equivalent"
+skill becomes review-only if, unless it has the same name as the phrase:
+
+- it leaves out a detail that `occupational_lexicon.py` recognizes, such as a material, cuisine or
+  "leaking" (`broader` or `related`);
+- its definition gives the phrase as one example (`broader`);
+- ESCO classifies it as knowledge, not as a skill (`related`);
+- both name an action, and the actions differ, such as repair and replace (`related`).
+
+An occupation is equivalent only under its preferred label. These checks never raise a relation.
+
+**Expected from the prompt, not measured:** version 3 tells the model to judge by the definition, to
+answer `broader` when a detail is missing, and to separate repairing, replacing, installing and
+removing. ESCO candidates now carry the first 140 characters of their definition or description,
+within 1,400 characters per call. Local skills have none. The number of requests is unchanged. Only
+a live run can show whether the model chooses better, or whether it now rejects right answers.
+
+Limits:
+
+- A detail or action outside the word lists is left to the model, such as "cotton" in "cotton shirt
+  ironing". An unknown extra word is not taken as a detail, because "fit water pipes" is pipe fitting.
+- Some right answers become review-only, such as a skill that ESCO classifies as knowledge, or an
+  occupation known by an alternative label ("seamstress" for tailor).
+- An exact ESCO skill label, including an alternative one, and a fuzzy local match are accepted
+  before the model is asked and are not covered. "Silk ironing" still matches Ironing by fuzzy
+  comparison.
+- The interface shows an occupation's name without its relation, so "au pair" is still displayed.
+  Occupations cannot be added from there.
 
 ## Live cost and latency
 

@@ -406,6 +406,11 @@ def _is_supported(qualifier, name, words):
     )
 
 
+def is_stated_qualifier(qualifier, name):
+    """Whether an English task name itself states ``qualifier`` as a detail of the work."""
+    return bool(qualifier.claims.search(name)) and _is_supported(qualifier, name, name)
+
+
 def is_unsupported_specialization(text, phrase, name):
     """Whether ``name`` states a recognized qualifier that the text does not affirm.
 

@@ -630,7 +630,9 @@ class CanonicalTargetTests(TestCase):
             {"request_key": r["request_key"], "selected_identifier": r["candidates"][0]["identifier"],
              "relation": "equivalent", "rationale": ""} for r in requests])
         found = SkillCandidates(**{"esco" if esco else "local": [concept]})
-        with patch("taxonomy.nlp_services.semantic_candidates.retrieve_skill_candidates") as retrieve:
+        # The choice is taken as right: test_equivalence.py covers which ones are.
+        with patch("taxonomy.nlp_services.semantic_candidates.retrieve_skill_candidates") as retrieve, patch(
+                "taxonomy.nlp_services.limit_equivalence", return_value="equivalent"):
             retrieve.side_effect = lambda phrases: ("used", [(lookups or {}).get(phrase, found) for phrase, _ in phrases])
             result = analyze_occupational_text(text, provider=provider)
         self.assertLessEqual(provider.extract.call_count + provider.disambiguate_batch.call_count, 2)

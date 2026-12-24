@@ -60,7 +60,8 @@ is its only switch.
    requests, and answers outside the offered identifiers are ignored.
 4. Only `equivalent` local choices enter `local_skill_suggestions`. Other relations go to
    `local_skill_review_suggestions` and stay unresolved. An `equivalent` that is more specific than
-   the source text under the existing specificity rules is downgraded to `narrower`.
+   the source text under the existing specificity rules is downgraded to `narrower`; one that leaves
+   out a stated detail or names another task is downgraded too (see `EXTRACTION_PROMPT.md`).
 
 Occupations still use lexical candidates only. The response field `semantic_retrieval` is
 `disabled`, `not_needed`, `used` or `unavailable`.

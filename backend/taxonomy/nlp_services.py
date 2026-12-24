@@ -2,6 +2,7 @@
 
 import json
 import re
+import textwrap
 from contextlib import nullcontext
 from dataclasses import dataclass
 
@@ -13,6 +14,7 @@ from .contextual_validation import (
     contains_excluded_claim, is_negated, is_same_claim, is_unsupported_specialization, predicate_scope,
     unresolved_qualifiers, validate_experience, validate_qualification,
 )
+from .equivalence import limit_equivalence, limit_occupation_equivalence
 from .gemini_provider import GeminiProvider
 from .nlp_provider import NLPProviderError
 from .models import EscoSkill, LocalSkillEscoMapping, SkillAlias, SkillTag
@@ -40,6 +42,8 @@ AMBIGUITY_RE = re.compile(
 # both providers' prompt and per-minute token limits.
 MAX_DISAMBIGUATION_REQUESTS = 20
 MAX_DISAMBIGUATION_CHARS = 9000
+# Definitions share the tokens that Groq allows per minute with the extraction.
+MAX_DEFINITION_CHARS, MAX_ALL_DEFINITION_CHARS = 140, 1400
 
 
 # A known phrase in the text whose skill is more specific than the text. Unlike a
@@ -419,12 +423,39 @@ def _fit_disambiguation(requests, details):
 
 
 def _checked_relation(text, item, selected, relation, *, context):
-    """Downgrade a claimed equivalence that is more specific than the source text."""
+    """Lower a claimed equivalence that adds to, leaves out or differs from the source."""
     if relation != "equivalent":
         return relation
-    label = selected.name if isinstance(selected, SkillTag) else selected.preferred_label
+    if isinstance(selected, SkillTag):
+        label, definition, is_knowledge = selected.name, "", False
+        names = selected.aliases.values_list("phrase", flat=True)
+    else:
+        label, definition = selected.preferred_label, f"{selected.definition}\n{selected.description}"
+        is_knowledge = selected.skill_type == EscoSkill.SkillType.KNOWLEDGE
+        names = selected.labels.values_list("label", flat=True)
     checked = classify_skill(text, item.model_copy(update={"normalized_english": label[:200]}), context=context)
-    return relation if checked["assignment_eligible"] else "narrower"
+    if not checked["assignment_eligible"]:
+        return "narrower"
+    return limit_equivalence(item.normalized_english, label, names, definition, is_knowledge=is_knowledge)
+
+
+def _add_definitions(requests, details):
+    """Show the provider what the first candidates of each request mean, within a budget."""
+    budget = min(MAX_ALL_DEFINITION_CHARS, MAX_DISAMBIGUATION_CHARS - len(json.dumps(requests, ensure_ascii=False)))
+    ranked = sorted(
+        ((position, request["request_key"], candidate) for request in requests
+         for position, candidate in enumerate(request["candidates"])), key=lambda entry: entry[0],
+    )
+    for _, key, candidate in ranked:
+        concept = details[key]["allowed"][candidate["identifier"]]
+        if isinstance(concept, SkillTag):
+            continue  # Local skills have no definition.
+        text = " ".join((concept.definition or concept.description).split())
+        definition = textwrap.shorten(text, MAX_DEFINITION_CHARS, placeholder=" ...")
+        cost = len(json.dumps({"definition": definition}, ensure_ascii=False))
+        if definition and cost <= budget:
+            candidate["definition"] = definition
+            budget -= cost
 
 
 def _analyze_occupational_text(text, *, context="worker", provider=None):
@@ -610,7 +641,9 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
         occupations.append({
             **item.model_dump(),
             **validation,
-            "concept": _serialize_esco(selected, item.phrase) if selected else None,
+            "concept": _serialize_esco(
+                selected, item.phrase, relation=limit_occupation_equivalence(item.normalized_english, selected.preferred_label),
+            ) if selected else None,
             "candidates": [_serialize_esco(c, item.phrase, relation="candidate") for c in candidates],
         })
         if key:
@@ -622,6 +655,7 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
     if ambiguity_requests:
         if semantic_status == semantic_candidates.USED:
             ambiguity_requests = _fit_disambiguation(ambiguity_requests, ambiguity_context)
+        _add_definitions(ambiguity_requests, ambiguity_context)
         try:
             batch = provider.disambiguate_batch(ambiguity_requests, context=context) if ambiguity_requests else None
         except NLPProviderError:
@@ -638,7 +672,7 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
                 continue
             item = detail["item"]
             relation = choice.relation
-            if "lexical" in detail:
+            if detail["kind"] == "skill":
                 relation = _checked_relation(text, item, selected, relation, context=context)
             if detail["kind"] == "skill" and relation == "equivalent":
                 # A choice among same-named concepts counts only if all of them were shown.
@@ -665,8 +699,10 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
                 else:
                     unresolved.append(item.phrase)
             else:
+                if relation == "equivalent":
+                    relation = limit_occupation_equivalence(item.normalized_english, selected.preferred_label)
                 occupations[detail["occupation_index"]]["concept"] = _serialize_esco(
-                    selected, item.phrase, relation=choice.relation
+                    selected, item.phrase, relation=relation
                 )
         for key, detail in ambiguity_context.items():
             if detail["kind"] == "skill" and key not in resolved_local and not any(
