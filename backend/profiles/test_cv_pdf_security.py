@@ -114,8 +114,9 @@ class UninspectablePDF(AssertionError):
 
 # Everything that may occur in a page's drawing commands. Comments and nested
 # parentheses are left out on purpose: Chrome has not been seen to write them.
+# So is "#" in names, see drawn_glyphs().
 DRAWING_TOKEN = re.compile(
-    rb"\s+|(?P<name>/[^\s<>\[\](){}/%]*)|<<|>>|<(?P<hex>[0-9A-Fa-f\s]*)>|[\[\]]"
+    rb"\s+|(?P<name>/[^\s<>\[\](){}/%#]*)|<<|>>|<(?P<hex>[0-9A-Fa-f\s]*)>|[\[\]]"
     rb"|(?P<string>\((?:[^\\()]|\\.)*\))"
     rb"|[+-]?(?:\d+\.?\d*|\.\d+)(?![^\s<>\[\]/])|(?P<operator>[A-Za-z][A-Za-z0-9]*\*?|['\"])"
 )
@@ -127,8 +128,10 @@ def drawn_glyphs(pdf):
     This is what appears on the page, unlike extracted text, which Chrome also
     records for characters that it draws as empty boxes (glyph 0).
 
-    This is not a general PDF reader. It raises UninspectablePDF for anything that
-    it does not know, so that a glyph is never left out unnoticed.
+    This is not a general PDF reader. It raises UninspectablePDF for structures that
+    it knows it cannot read. That includes every name with "#", which starts an
+    escape: /Patt#65rn means /Pattern, and the checks below compare names as written.
+    Chrome does not escape the names it uses here. Soft masks are not looked into.
     """
 
     def require(condition, problem):
@@ -187,6 +190,12 @@ def drawn_glyphs(pdf):
         descriptor, _ = entry(reference(b"FontDescriptor", descendant))
         return name, TTFont(BytesIO(stream(reference(b"FontFile2", descriptor))))
 
+    # Compressed data may contain anything, so names are only searched outside it.
+    structure = re.sub(
+        rb">>\s*stream\r?\n.*?\nendstream\s+endobj\b", b">> endobj", pdf, flags=re.DOTALL
+    )
+    escaped = re.search(rb"/[^\s<>\[\](){}/%]*#", structure)
+    require(not escaped, f"a name is escaped: {escaped and escaped[0]!r}")
     require(b"/ObjStm" not in pdf, "objects are compressed")
     require(b"/Encrypt" not in pdf, "the PDF is encrypted")
     pages = re.findall(rb"(?m)^(\d+) 0 obj\r?\n<<\s*/Type\s*/Page\b", pdf)
@@ -835,6 +844,64 @@ class DrawnGlyphsTests(unittest.TestCase):
                 drawn_glyphs(self.pdf(add=add))
         with self.assertRaises(UninspectablePDF):
             drawn_glyphs(self.pdf()[:600])
+
+    def with_hidden_box(self, key):
+        """An empty box in a repeated pattern that the page lists under this key."""
+        box = zlib.compress(b"BT /F4 9 Tf <0000> Tj ET")
+        return self.pdf(
+            self.CONTENT + b"/Pattern cs /P1 scn 0 0 100 100 re f\n",
+            [(b"/XObject <<", key + b" <</P1 10 0 R>>\n/XObject <<")],
+            b"10 0 obj\n<</PatternType 1\n/Filter /FlateDecode\n/Length %d>> stream\n"
+            b"%s\nendstream\nendobj\n" % (len(box), box),
+        )
+
+    def test_a_pattern_is_an_error_however_its_name_is_written(self):
+        for key in (
+            b"/Pattern",
+            b"/Patt#65rn",
+            b"/#50attern",
+            b"/Patter#6E",
+            b"/Patter#6e",
+            b"/P#61#74t#65rn",
+            b"/#50#61#74#74#65#72#6E",
+        ):
+            with self.subTest(key), self.assertRaises(UninspectablePDF):
+                drawn_glyphs(self.with_hidden_box(key))
+
+    def test_malformed_name_escapes_are_an_error(self):
+        for key in (b"/Pattern#", b"/Patt#6", b"/Patt#6grn", b"/Patt#zzrn", b"/Patt##65rn", b"/#"):
+            with self.subTest(key), self.assertRaises(UninspectablePDF):
+                drawn_glyphs(self.pdf(replace=[(b"/XObject <<", key + b" 1\n/XObject <<")]))
+
+    def test_other_escaped_names_are_an_error(self):
+        for name, old, new in (
+            ("annotations", b"/Parent 1 0 R", b"/Ann#6fts [9 0 R]\n/Parent 1 0 R"),
+            ("a form", b"/Subtype /Image", b"/Subtype /F#6Frm\n/Old <</Subtype /Image>>"),
+            ("a decoding option", b"/Length1 1\n", b"/Decode#50arms <<>>\n"),
+            ("a font on the page", b"/F4 4 0 R", b"/F#34 9 0 R\n/F4 4 0 R"),
+            ("a drawn object", b"/X9 9 0 R", b"/X#39 9 0 R\n/X9 9 0 R"),
+            ("the content", b"/Contents 5 0 R", b"/Content#73 9 0 R\n/Contents 5 0 R"),
+        ):
+            with self.subTest(name), self.assertRaises(UninspectablePDF):
+                drawn_glyphs(self.pdf(replace=[(old, new)]))
+        for name, add in (
+            ("another page", b"10 0 obj\n<</Type /P#61ge\n/Contents 5 0 R>>\nendobj\n"),
+            ("compressed objects", b"10 0 obj\n<</Type /Obj#53tm>>\nendobj\n"),
+            ("encryption", b"trailer\n<</Encr#79pt 10 0 R>>"),
+        ):
+            with self.subTest(name), self.assertRaises(UninspectablePDF):
+                drawn_glyphs(self.pdf(add=add))
+        for old, new in ((b"/F4 22", b"/F#34 22"), (b"/X9 Do", b"/X#39 Do"), (b"/P <<", b"/#50 <<")):
+            with self.subTest(new), self.assertRaises(UninspectablePDF):
+                drawn_glyphs(self.pdf(self.CONTENT.replace(old, new)))
+
+    def test_a_number_sign_outside_a_name_is_not_an_escape(self):
+        title = b"10 0 obj\n<</Title (C# worker - CV)>>\nendobj\n"
+        # Compressed data can contain anything, also what looks like an escaped name.
+        data = b"11 0 obj\n<</Length 9>> stream\n/Patt#65n\nendstream\nendobj\n"
+        self.assertEqual(
+            drawn_glyphs(self.pdf(add=title + data))["Sample-Regular"][0], {5, 6, 7, 8}
+        )
 
 
 class BundledFontRangeTests(unittest.TestCase):
