@@ -449,6 +449,17 @@ def unresolved_qualifiers(text, item):
     ]
 
 
+def _stand_apart(text, positive, denied):
+    """Whether two phrases are different words in different predicates."""
+    first, second = _occurrences(text, positive.phrase), _occurrences(text, denied.phrase)
+    if len(first) != 1 or len(second) != 1:
+        return False
+    (start, stop), (other_start, other_stop) = first[0], second[0]
+    if start < other_stop and other_start < stop:
+        return False
+    return predicate_scope(text, start, stop) != predicate_scope(text, other_start, other_stop)
+
+
 def _is_separate_claim(text, positive, denied):
     """Whether a denied claim is about something other than the positive one.
 
@@ -456,13 +467,7 @@ def _is_separate_claim(text, positive, denied):
     predicate, and a stated detail that the positive claim does not have. Any one of
     these alone is not enough, because the provider may simply contradict itself.
     """
-    first, second = _occurrences(text, positive.phrase), _occurrences(text, denied.phrase)
-    if len(first) != 1 or len(second) != 1:
-        return False
-    (start, stop), (other_start, other_stop) = first[0], second[0]
-    if start < other_stop and other_start < stop:
-        return False
-    if predicate_scope(text, start, stop) == predicate_scope(text, other_start, other_stop):
+    if not _stand_apart(text, positive, denied):
         return False
     details = {word.casefold() for word in unresolved_qualifiers(text, denied)}
     return bool(details - {word.casefold() for word in unresolved_qualifiers(text, positive)})
@@ -505,6 +510,23 @@ def is_same_claim(text, positive, denied, *, same_skill=False):
         )
     same_name = same_skill or folded(positive.normalized_english) == folded(denied.normalized_english)
     return same_name and not _is_separate_claim(text, positive, denied)
+
+
+def is_set_apart(text, positive, denied):
+    """Whether the text alone shows that a denial concerns something else.
+
+    Stricter than :func:`is_same_claim`, for claims that no taxonomy tells apart.
+    Only a material or cuisine that the denied claim adds counts. Another object
+    does not: "faucets" and "taps" are different words for one thing.
+    """
+    if not is_same_claim(text, positive, denied, same_skill=True) and not _is_separate_claim(text, positive, denied):
+        return True  # The positive phrase itself excludes the denied part.
+
+    def details(item):
+        words = " ".join([item.phrase, *unresolved_qualifiers(text, item)])
+        return {id(q) for q in (*NATIONALITIES, *MATERIALS) if q.source.search(words)}
+
+    return _stand_apart(text, positive, denied) and bool(details(denied) - details(positive))
 
 
 def _license_governs(scope, phrase):

@@ -44,10 +44,33 @@ Inability is recognized from "unable", "incapable", "inability", "lack the abili
 any apostrophe or none, and the Nepali negative verb endings (`sakdina`,
 `jandaina`, `chhaina`, `सक्दिन`, `पकाउँदिन`).
 
-Known limitations: other wording of inability, such as "I struggle with" or
-`gahro`, is not recognized; `na ... na` split across sentences is not paired;
-and a positive skill after a pair with no verb, punctuation or conjunction to
-separate it stays suppressed.
+Known limitations that can still let a wrong suggestion through:
+
+- Other wording of inability, such as "I struggle with" or `gahro`, is not recognized.
+- `na ... na` split across sentences is not paired.
+- A possible contradiction is missed if E5 returns no shared candidate, if the
+  denied claim's exact name is a different skill of the same taxonomy, or if the
+  provider leaves the denied claim out of its answer.
+- `unresolved_qualifiers`, `review_reason` and `contradiction_check` are not shown
+  in the interface yet, so a user does not see that a detail was left out or why a
+  suggestion is review-only.
+
+Known conservative rejections, which leave a valid skill for manual review:
+
+- A positive skill after a `na ... na` pair with no verb, punctuation or
+  conjunction to separate it.
+- "I repair taps at home. I do not repair taps at work.", if both entries use the
+  same words.
+- "cook", if the denied entry is the whole of "cook, but not Nepali food"; and
+  "repair taps and pipes", if "pipes" is denied.
+- "electrical wiring in a house" for house wiring and "leakage in pipes" for
+  leaking pipe repair, which read like places; `बाइक` for motorcycle repair; and a
+  specific taxonomy skill for a general phrase, such as tap repair without "leaking".
+- Related but different skills, if one is denied and shares an E5 candidate with
+  the other. In a sample of 90 skills this affected about 1% of pairs from
+  different subcategories and 23% of pairs within one. The sample describes the
+  current taxonomy; it does not validate the rule for real users.
+- Without E5, every offer that a denied claim leaves open, related or not.
 
 A suggestion's `requirement` is the validated one, because the job form uses it to
 choose between required and preferred skills. The provider's own label stays in
@@ -70,8 +93,19 @@ These fidelity checks run on every provider answer, using the word lists in
   predicates and the denied one states a detail the other lacks ("I cook, but not
   Nepali food"). A final check repeats this once every pathway has resolved its
   skill (text scan, names, ESCO and E5), using approved equivalent local-ESCO
-  mappings. Denied claims are looked up in the database only, never sent to a
-  provider.
+  mappings. Denied claims are never sent to a provider.
+- **Possible contradictions.** Differently worded claims may mean the same skill
+  ("I mend taps. I do not service faucets."). If a denied claim has no exact name
+  in the taxonomy of the offered skill, and the text does not set it apart (by an
+  explicit exclusion, or by a material or cuisine that only the denial states), both
+  claims are looked up in the local E5 index: at most eight denied and eight
+  positive claims per analysis, with no provider request. The offer becomes
+  review-only (`possible_contradiction`) if the offered skill is a candidate for
+  the denied claim, or if both share an ESCO candidate. This is a sign of a
+  conflict, not proof: the claim is not marked as denied. If E5 is off or
+  unavailable, an index is missing or stale, or the limit is reached, the offer is
+  also review-only (`contradiction_not_checked`). `contradiction_check` reports
+  `not_needed`, `complete` or `incomplete`.
 - **Specialization.** Every recognized qualifier in a name needs affirmative
   evidence in the text; a lack of contradiction is not enough. Evidence is the word
   itself, a synonym, a translation or a spelling. Broader and narrower words,

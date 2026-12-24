@@ -548,6 +548,10 @@ class CanonicalTargetTests(TestCase):
             skill_type="skill/competence", status="released")
         EscoSkillLabel.objects.create(
             skill=cls.steel, language="en", kind="alternative", label="frame welding", normalized_label="frame welding")
+        cls.pastry, cls.faucets = (EscoSkill.objects.create(
+            release=release, concept_uri=f"http://example.test/skill/{key}", preferred_label=label,
+            skill_type="skill/competence", status="released",
+        ) for key, label in (("pastry", "decorate pastry"), ("faucets", "replace faucets")))
 
     def confirmable(self, result):
         return [i["name"] for i in result["local_skill_suggestions"]] + [
@@ -601,8 +605,11 @@ class CanonicalTargetTests(TestCase):
                     self.assertEqual(result["extracted_skills"], [item.model_dump() for item in order])
                     self.assertIn("contradictory_provider_claims", [i["reason"] for i in result["contextual_skills"]])
 
-    def resolve(self, text, skills, concept, *, esco=False):
-        """Run with E5 returning ``concept`` and the provider calling it equivalent."""
+    def resolve(self, text, skills, concept, *, esco=False, lookups=None):
+        """Run with E5 returning ``concept`` and the provider calling it equivalent.
+
+        ``lookups`` maps a phrase to its own candidates, or to None if not retrieved.
+        """
         provider = Mock(spec=["extract", "disambiguate_batch"])
         provider.extract.return_value = MultilingualExtraction(language="en", skills=skills)
         provider.disambiguate_batch.side_effect = lambda requests, context: CandidateSelectionBatch(selections=[
@@ -610,10 +617,12 @@ class CanonicalTargetTests(TestCase):
              "relation": "equivalent", "rationale": ""} for r in requests])
         found = SkillCandidates(**{"esco" if esco else "local": [concept]})
         with patch("taxonomy.nlp_services.semantic_candidates.retrieve_skill_candidates") as retrieve:
-            retrieve.side_effect = lambda phrases: ("used", [found for _ in phrases])
+            retrieve.side_effect = lambda phrases: ("used", [(lookups or {}).get(phrase, found) for phrase, _ in phrases])
             result = analyze_occupational_text(text, provider=provider)
+        self.assertLessEqual(provider.extract.call_count + provider.disambiguate_batch.call_count, 2)
+        self.retrieved = [[phrase for phrase, _ in call.args[0]] for call in retrieve.call_args_list]
         sent = [r["phrase"] for call in provider.disambiguate_batch.call_args_list for r in call.args[0]]
-        return result, [*(phrase for phrase, _ in retrieve.call_args.args[0]), *sent]
+        return result, sent
 
     def both_orders(self, positive, denied):
         return [positive, denied], [denied, positive]
@@ -692,7 +701,10 @@ class CanonicalTargetTests(TestCase):
         order = [skill("repair locks", "lock repair"), skill("do lock work", "lock service"),
                  skill("lock work", "lock servicing", negated=True)]
         for skills in (order, order[::-1]):
-            result, _ = self.resolve(text, skills, self.general)
+            unrelated = SkillCandidates(local=[self.leaking], esco=[self.steel])
+            other = SkillCandidates(local=[self.general], esco=[self.pastry])
+            result, _ = self.resolve(text, skills, self.general, lookups={
+                "lock work": unrelated, "repair locks": other, "do lock work": other})
             self.assertEqual([i["input_phrase"] for i in result["local_skill_suggestions"]], ["repair locks"])
 
     def test_separate_claims_are_kept_in_both_orders(self):
@@ -705,6 +717,126 @@ class CanonicalTargetTests(TestCase):
             for order in ([positive, denied], [denied, positive]):
                 with self.subTest(text=text, first=order[0].phrase):
                     self.assertEqual(self.confirmable(analyze(text, skills=order)), expected)
+
+    MEND = "I mend taps. I do not service faucets."
+
+    def mend(self, *, negated=True):
+        self.tap, _ = SkillTag.objects.get_or_create(subcategory=self.general.subcategory, name="Tap Overhaul")
+        return self.both_orders(skill("mend taps", "tap mending"), skill("service faucets", "faucet servicing", negated=negated))
+
+    def assert_review_only(self, result, name, reason, check="complete"):
+        self.assertEqual(self.confirmable(result), [])
+        review = [i for i in (*result["local_skill_review_suggestions"], *result["esco_skill_suggestions"])
+                  if i.get("name", i.get("preferred_label")) == name]
+        self.assertEqual([(i["review_reason"], i["confirmation_eligible"], i["mapping_status"]) for i in review],
+                         [(reason, False, "non_equivalent_review_only")])
+        self.assertEqual(result["contradiction_check"], check)
+        self.assertIn(review[0]["input_phrase"], result["unresolved_terms"])
+
+    def test_a_plausible_semantic_contradiction_is_review_only(self):
+        for negated in (True, False):  # Marked by the provider, or found in the text only
+            for order in self.mend(negated=negated):
+                for own, other, concept, esco in (
+                    # The offered skill is a candidate for the denied claim
+                    (([self.tap], [self.steel]), ([self.general, self.tap], [self.pastry]), self.tap, False),
+                    (([], [self.faucets]), ([self.general], [self.pastry, self.faucets]), self.faucets, True),
+                    # Only an ESCO candidate is shared, as with the real index
+                    (([self.tap], [self.steel, self.faucets]), ([self.general], [self.faucets]), self.tap, False),
+                ):
+                    with self.subTest(first=order[0].phrase, negated=negated, concept=str(concept), other=other):
+                        result, sent = self.resolve(self.MEND, order, concept, esco=esco, lookups={
+                            "mend taps": SkillCandidates(*own), "service faucets": SkillCandidates(*other)})
+                        self.assert_review_only(
+                            result, concept.preferred_label if esco else concept.name, "possible_contradiction")
+                        self.assertEqual(sent, ["mend taps"])
+                        entry = next(i for i in result["contextual_skills"] if i["phrase"] == "mend taps")
+                        # Not proven, so the claim is not turned into a denial.
+                        self.assertEqual((entry["assertion_type"], entry["assignment_eligible"]), ("positive_worker_ability", False))
+                        self.assertEqual([i["phrase"] for i in result["negated_skills"]], ["service faucets"])
+                        self.assertEqual(result["extracted_skills"], [item.model_dump() for item in order])
+
+    def test_exact_names_and_the_text_scan_are_checked_too(self):
+        lookups = {"service bolts": SkillCandidates([self.general], [self.steel])}
+        text, denied = "I do lock repair. I do not service bolts.", skill("service bolts", "bolt servicing", negated=True)
+        for skills in ([skill("lock repair", "lock repair"), denied], [denied, skill("lock repair", "lock repair")], [denied]):
+            with self.subTest(count=len(skills), first=skills[0].phrase):
+                self.assert_review_only(
+                    self.resolve(text, skills, self.general, lookups=lookups)[0], "Lock Repair", "possible_contradiction")
+
+    def test_an_unrelated_denial_leaves_the_suggestion_confirmable(self):
+        for order in self.mend():
+            for concept, esco in ((self.tap, False), (self.faucets, True)):
+                with self.subTest(first=order[0].phrase, esco=esco):
+                    result, sent = self.resolve(self.MEND, order, concept, esco=esco, lookups={
+                        "mend taps": SkillCandidates([] if esco else [self.tap], [self.faucets]),
+                        "service faucets": SkillCandidates([self.general], [self.pastry])})
+                    self.assertEqual(self.confirmable(result), ["replace faucets" if esco else "Tap Overhaul"])
+                    self.assertEqual((result["contradiction_check"], sent), ("complete", ["mend taps"]))
+
+    def test_settled_or_separate_denials_need_no_lookup(self):
+        self.mend()
+        for text, denied in (
+            # The denied name is another skill of the same taxonomy
+            ("I mend taps. I do not repair locks.", skill("repair locks", "lock repair")),
+            # The text states the difference
+            ("I mend taps. I do not mend marble taps.", skill("mend marble taps", "marble tap mending")),
+        ):
+            for order in self.both_orders(skill("mend taps", "tap mending"), denied):
+                with self.subTest(text=text, first=order[0].phrase):
+                    result, _ = self.resolve(text, order, self.tap, lookups={denied.phrase: None})
+                    self.assertEqual(self.confirmable(result), ["Tap Overhaul"])
+                    self.assertEqual((result["contradiction_check"], self.retrieved), ("not_needed", [["mend taps"]]))
+
+    def test_a_fuzzy_match_does_not_settle_a_denial(self):
+        match = SkillMatchResult(self.general, "fuzzy", 90.0, "faucet servicing")
+        with patch("taxonomy.nlp_services.normalize_skill_phrase", side_effect=lambda name, **_: (
+                match if name == "faucet servicing" else SkillMatchResult(None, "unmatched", 0.0, name))):
+            for order in self.mend():
+                result, _ = self.resolve(self.MEND, order, self.tap, lookups={
+                    "service faucets": SkillCandidates([self.tap], [self.pastry])})
+                self.assert_review_only(result, "Tap Overhaul", "possible_contradiction")
+
+    def test_an_unchecked_denial_is_review_only(self):
+        for order in self.mend():
+            for case, own, other in (
+                ("not retrieved", ([self.tap], [self.steel]), None),
+                ("no local index", ([self.tap], [self.steel]), ([], [self.pastry])),
+                ("no ESCO index", ([self.tap], []), ([self.general], [])),
+            ):
+                with self.subTest(case=case, first=order[0].phrase):
+                    result, _ = self.resolve(self.MEND, order, self.tap, lookups={
+                        "mend taps": SkillCandidates(*own), "service faucets": other and SkillCandidates(*other)})
+                    self.assert_review_only(result, "Tap Overhaul", "contradiction_not_checked", "incomplete")
+
+    def test_real_retrieval_failures_are_reported(self):
+        """Through the real retrieval service: feature off, stale index and missing model."""
+        from taxonomy.embeddings.errors import EmbeddingModelUnavailableError, IndexStaleError
+
+        text = "I do lock repair. I do not service faucets."
+        skills = [skill("lock repair", "lock repair"), skill("service faucets", "faucet servicing", negated=True)]
+        for error in (None, IndexStaleError("stale"), EmbeddingModelUnavailableError("missing")):
+            for order in (skills, skills[::-1]):
+                with self.subTest(error=error), patch(
+                    "taxonomy.semantic_candidates.is_enabled", return_value=error is not None,
+                ), patch("taxonomy.semantic_candidates._retrieve", side_effect=error):
+                    self.assert_review_only(analyze(text, skills=order), "Lock Repair", "contradiction_not_checked", "incomplete")
+        self.assertEqual(analyze(text, skills=skills[:1])["contradiction_check"], "not_needed")
+
+    def test_an_exhausted_budget_is_reported(self):
+        """Only the first eight denied claims can be looked up; the ninth stays open."""
+        names = "alpha bravo charlie delta echo foxtrot golf hotel india".split()
+        unrelated = SkillCandidates([self.leaking], [self.pastry])
+        own = SkillCandidates([self.general], [self.steel])
+        for count, expected, check in ((8, ["Lock Repair"], "complete"), (9, [], "incomplete")):
+            text = "I do lock repair. " + " ".join(f"I do not service {name}." for name in names[:count])
+            skills = [skill(f"service {name}", f"{name} servicing", negated=True) for name in names[:count]]
+            with self.subTest(count=count), patch("taxonomy.semantic_candidates.is_enabled", return_value=True), patch(
+                "taxonomy.semantic_candidates._retrieve",
+                side_effect=lambda phrases: [own if phrase == "lock repair" else unrelated for phrase, _ in phrases],
+            ) as retrieve:
+                result = analyze(text, skills=[skill("lock repair", "lock repair"), *skills])
+                self.assertEqual((self.confirmable(result), result["contradiction_check"]), (expected, check))
+                self.assertLessEqual(max(len(call.args[0]) for call in retrieve.call_args_list), 8)
 
     def test_fuzzy_targets(self):
         match = SkillMatchResult(self.leaking, "fuzzy", 95.0, "x", candidate=self.leaking)
