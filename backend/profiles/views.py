@@ -23,6 +23,13 @@ class WorkerProfileView(APIView):
 
     permission_classes = [IsAuthenticated, IsWorker]
 
+    @property
+    def throttle_scope(self):
+        # All writes that can submit skills share a budget. Keep reads available.
+        if self.request.method in {"POST", "PUT", "PATCH"}:
+            return "skill_review"
+        return None
+
     def get_object(self):
         return WorkerProfile.objects.filter(user=self.request.user).first()
 

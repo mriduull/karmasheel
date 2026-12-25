@@ -1,3 +1,5 @@
+import type { SkillMatchMethod, SkillMatchSuggestion } from './skill'
+
 /** taxonomy/serializers.py:CategorySerializer — GET /api/taxonomy/categories/ */
 export interface Category {
   id: number
@@ -49,13 +51,8 @@ export interface JobTaxonomyMatchedTerm {
   category: number
   category_name: string
   confidence: number
-  method: 'exact_name' | 'exact_alias' | 'fuzzy' | 'unmatched'
-  suggestions: Array<{
-    id: number
-    name: string
-    subcategory: string
-    confidence: number
-  }>
+  method: SkillMatchMethod
+  suggestions: SkillMatchSuggestion[]
   is_confident_match: boolean
 }
 

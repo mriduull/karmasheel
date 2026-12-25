@@ -138,6 +138,62 @@
                   "language": "EN"
                 }
               ]
+            },
+            {
+              "name": "Commercial Wiring",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "office wiring",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "pasal wiring",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Doorbell Installation",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "doorbell fitting",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "dhokako ghanti jadan",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Solar Panel Installation",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "solar panel fitting",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "solar panel jadan",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "CCTV Camera Installation",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "security camera installation",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "cctv jadan",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
             }
           ]
         },
@@ -250,6 +306,62 @@
                 {
                   "phrase": "valve fitting",
                   "language": "EN"
+                }
+              ]
+            },
+            {
+              "name": "Drain Unclogging",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "blocked drain clearing",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "dhal kholne",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Water Purifier Installation",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "water filter fitting",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "pani filter jadan",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Solar Water Heater Installation",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "solar geyser fitting",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "solar geyser jadan",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Water Pump Repair",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "water motor repair",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "pani ko motor marmat",
+                  "language": "NE_ROMANIZED"
                 }
               ]
             }
@@ -1086,6 +1198,20 @@
                   "language": "EN"
                 }
               ]
+            },
+            {
+              "name": "Water Tank Cleaning",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "water tank scrubbing",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "pani tanki safai",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
             }
           ]
         },
@@ -1520,6 +1646,48 @@
                 {
                   "phrase": "gravy making",
                   "language": "EN"
+                }
+              ]
+            },
+            {
+              "name": "Momo Preparation",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "momo making",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "momo banaune",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Chow Mein Cooking",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "chowmein preparation",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "chowmein pakaune",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Sel Roti Preparation",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "sel roti making",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "sel roti pakaune",
+                  "language": "NE_ROMANIZED"
                 }
               ]
             }
@@ -4154,6 +4322,534 @@
                 {
                   "phrase": "waist alteration",
                   "language": "EN"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Agriculture & Livestock",
+      "existing": false,
+      "subcategories": [
+        {
+          "name": "Field Crops & Irrigation",
+          "existing": false,
+          "skills": [
+            {
+              "name": "Rice Transplanting",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "paddy planting",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "dhan ropne",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Paddy Harvesting",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "rice harvesting",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "dhan katne",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Maize Sowing",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "corn planting",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "makai charne",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Grain Threshing",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "crop threshing",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "anna chutne",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Drip Irrigation Installation",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "drip line fitting",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "thopa sinchai jadan",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Fruit & Vegetable Production",
+          "existing": false,
+          "skills": [
+            {
+              "name": "Vegetable Seedling Production",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "raising vegetable seedlings",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "tarkari ko biruwa umarne",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Vegetable Harvesting",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "vegetable picking",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "tarkari tipne",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Fruit Tree Pruning",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "orchard pruning",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "phalphul ko bot chhatne",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Fruit Grading And Packing",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "fruit sorting and packing",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "phal chhanne ra pack garne",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Mushroom Cultivation",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "mushroom growing",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "chyau kheti",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Dairy & Animal Care",
+          "existing": false,
+          "skills": [
+            {
+              "name": "Dairy Cattle Milking",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "cow milking",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "gai duhune",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Goat Feeding",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "feeding goats",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "bakhra lai dana dine",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Poultry Shed Cleaning",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "chicken coop cleaning",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "kukhura ko khor safai",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Livestock Fodder Cutting",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "animal fodder chopping",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "gai lai ghans katne",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Vehicle Maintenance & Repair",
+      "existing": false,
+      "subcategories": [
+        {
+          "name": "Motorcycle Servicing",
+          "existing": false,
+          "skills": [
+            {
+              "name": "Motorcycle Chain Adjustment",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "motorbike chain tensioning",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "bike ko chain milaune",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Motorcycle Oil Change",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "motorbike oil replacement",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "bike ko mobil ferne",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Motorcycle Clutch Repair",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "motorbike clutch servicing",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "bike ko clutch marmat",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Scooter Belt Replacement",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "scooter drive belt change",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "scooter ko belt ferne",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Tyres & Wheels",
+          "existing": false,
+          "skills": [
+            {
+              "name": "Tyre Puncture Repair",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "flat tire repair",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "tyre ko puncture banaune",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Wheel Alignment",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "wheel tracking",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "gadi ko alignment milaune",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Wheel Balancing",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "tyre balancing",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "chakka balance garne",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Tyre Replacement",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "tire changing",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "tyre ferne",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Appliance & Electronics Services",
+      "existing": false,
+      "subcategories": [
+        {
+          "name": "Home Appliance Repair",
+          "existing": false,
+          "skills": [
+            {
+              "name": "Washing Machine Repair",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "washer servicing",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "washing machine marmat",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Rice Cooker Repair",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "electric rice cooker servicing",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "rice cooker banaune",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Induction Cooktop Repair",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "induction stove servicing",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "induction chulo marmat",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Electric Iron Repair",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "clothes iron servicing",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "istri marmat",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Mobile Phone Repair",
+          "existing": false,
+          "skills": [
+            {
+              "name": "Phone Screen Replacement",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "mobile display change",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "mobile ko screen ferne",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Phone Battery Replacement",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "mobile battery change",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "mobile ko battery ferne",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Phone Charging Port Repair",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "mobile charging socket repair",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "mobile ko charging pin banaune",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Computer & Network Setup",
+          "existing": false,
+          "skills": [
+            {
+              "name": "Wi-Fi Router Setup",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "wireless router configuration",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "wifi router jadan",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Network Cable Installation",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "ethernet wiring",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "lan cable bichhyaune",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Printer Setup",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "printer installation",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "printer jadan",
+                  "language": "NE_ROMANIZED"
+                }
+              ]
+            },
+            {
+              "name": "Computer Memory Upgrade",
+              "existing": false,
+              "aliases": [
+                {
+                  "phrase": "ram installation",
+                  "language": "EN"
+                },
+                {
+                  "phrase": "computer ma ram thapne",
+                  "language": "NE_ROMANIZED"
                 }
               ]
             }

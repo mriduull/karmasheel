@@ -3,6 +3,8 @@
 import os
 
 os.environ["DJANGO_DEBUG"] = "True"
+# Isolate fixtures that reuse user IDs and IPs. Dedicated tests enable throttles.
+os.environ["DJANGO_API_THROTTLING"] = "False"
 os.environ.setdefault(
     "DJANGO_SECRET_KEY",
     "workforce-matching-ci-postgres-key-never-use-in-production-123456789",

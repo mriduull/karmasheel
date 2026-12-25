@@ -127,8 +127,26 @@ python backend/manage.py migrate --noinput
 python backend/manage.py seed_taxonomy
 ```
 
-`seed_taxonomy` is idempotent and loads the required 12-category structured
-taxonomy. Never run `seed_demo` or pass its `--force` flag against production.
+`seed_taxonomy` is idempotent and loads 15 categories, 61 subcategories,
+376 skills and 536 aliases. The label migration reports any conflicting
+IDs before enforcing case-insensitive uniqueness. Resolve the flagged
+labels and rerun the migration if needed. Existing profile and job links
+keep their IDs. If local skill embeddings are enabled, rebuild the local
+index with `python backend/manage.py build_embedding_index --corpus local_skill`.
+Never run `seed_demo` or pass its `--force` flag against production.
+
+The public taxonomy lists support gzip and ETag revalidation. Every request
+still passes through authentication and throttling. Default per-minute
+limits are 90 skill searches, 30 match previews, 6 occupational text analyses
+and 20 worker profile writes. A limited request returns HTTP 429 and a
+`Retry-After` header. The production-wide limits also apply. See
+`.env.example` for the individual rate variables.
+
+Limits use the authenticated user ID or the anonymous client's IP. Set
+`API_NUM_PROXIES` only when the trusted proxy chain sets `X-Forwarded-For`
+correctly. The default of zero uses the socket peer, so anonymous users
+behind a proxy can share a budget. The default cache is local to each
+process and resets on restart.
 
 Start:
 

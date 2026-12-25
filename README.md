@@ -33,10 +33,11 @@ follow [`docs/DEFENSE_SCREENSHOTS.md`](docs/DEFENSE_SCREENSHOTS.md).
 - **Profiles** - worker and employer profile CRUD; PAN/VAT format validation;
   validated Worker profile-photo upload; auto-generated Worker CV (HTML
   preview and PDF download) built entirely from stored profile fields.
-- **Taxonomy** - structured categories, subcategories, and standardized
-  skills; English and Romanized-Nepali aliases; a skill-normalization
-  service (text preprocessing -> exact name match -> exact alias match ->
-  RapidFuzz fuzzy fallback -> unmatched-term storage for admin review).
+- **Skill discovery** lets workers compare ranked English and Romanized
+  Nepali matches before saving. Both `wiring ghar` and `wiring at house`
+  find **House Wiring**. Choose a result by ID or select **Not the job I
+  was looking for** to queue the original wording for admin review. Save
+  the Skills section to apply the choice.
 - **Jobs** - job-post CRUD with required/preferred skills stored separately,
   active/closed status, employer-ownership permissions, worker job browsing,
   category/subcategory/availability/Haversine-distance filtering in both
@@ -173,6 +174,20 @@ python manage.py seed_taxonomy
 # both directions, and one unmatched skill term for admin review.
 python manage.py seed_demo
 ```
+
+Run `migrate` and `seed_taxonomy` on an existing checkout to load the expanded
+catalog of 376 skills and 536 aliases. The migration normalizes label spacing
+and prevents case-only duplicates within a category or trade. Alias phrases
+remain globally unique. If existing labels conflict, the migration reports
+their IDs for review and leaves the original records intact.
+
+**Matching behavior** — Exact names and aliases take priority. For a phrase
+of two or more meaningful words, word order and connectors such as `at`,
+`the`, `ko` and `ma` can vary. Reordered or fuzzy matches need a five-point
+lead to qualify for automatic assignment. Previewing a phrase never writes
+to a profile or the admin queue. Scores measure text similarity. A tie or
+a partial match can be chosen manually. Saving an unresolved phrase sends
+it for review.
 
 `seed_demo` is **idempotent** - safe to run as many times as you like. It
 prints a summary of what was created vs. already up to date, plus every demo

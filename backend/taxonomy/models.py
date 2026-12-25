@@ -1,20 +1,30 @@
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Lower, Trim
+
+
+class TaxonomyLabelField(models.CharField):
+    """Keep display case while normalizing spacing on ordinary and bulk writes."""
+
+    def to_python(self, value):
+        value = super().to_python(value)
+        return " ".join(value.split()) if value is not None else None
 
 
 class Category(models.Model):
     """Broad work category, such as Construction and Repair."""
 
-    name = models.CharField(
-        max_length=100,
-        unique=True,
-    )
+    name = TaxonomyLabelField(max_length=100)
 
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["name"]
         verbose_name_plural = "categories"
+        constraints = [
+            models.UniqueConstraint(Lower(Trim("name")), name="unique_category_label"),
+            models.CheckConstraint(condition=~models.Q(name=""), name="category_name_present"),
+        ]
 
     def __str__(self) -> str:
         return self.name
@@ -29,7 +39,7 @@ class Subcategory(models.Model):
         related_name="subcategories",
     )
 
-    name = models.CharField(max_length=100)
+    name = TaxonomyLabelField(max_length=100)
 
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -37,9 +47,9 @@ class Subcategory(models.Model):
         ordering = ["category__name", "name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["category", "name"],
-                name="unique_subcategory_per_category",
-            )
+                "category", Lower(Trim("name")), name="unique_subcategory_label",
+            ),
+            models.CheckConstraint(condition=~models.Q(name=""), name="subcategory_name_present"),
         ]
 
     def __str__(self) -> str:
@@ -55,7 +65,7 @@ class SkillTag(models.Model):
         related_name="skills",
     )
 
-    name = models.CharField(max_length=100)
+    name = TaxonomyLabelField(max_length=100)
 
     is_active = models.BooleanField(default=True)
 
@@ -65,9 +75,9 @@ class SkillTag(models.Model):
         ordering = ["subcategory__name", "name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["subcategory", "name"],
-                name="unique_skill_per_subcategory",
-            )
+                "subcategory", Lower(Trim("name")), name="unique_skill_label",
+            ),
+            models.CheckConstraint(condition=~models.Q(name=""), name="skill_name_present"),
         ]
 
     def __str__(self) -> str:
@@ -88,10 +98,7 @@ class SkillAlias(models.Model):
         related_name="aliases",
     )
 
-    phrase = models.CharField(
-        max_length=150,
-        unique=True,
-    )
+    phrase = TaxonomyLabelField(max_length=150)
 
     language = models.CharField(
         max_length=20,
@@ -104,6 +111,10 @@ class SkillAlias(models.Model):
     class Meta:
         ordering = ["phrase"]
         verbose_name_plural = "skill aliases"
+        constraints = [
+            models.UniqueConstraint(Lower(Trim("phrase")), name="unique_skill_alias_label"),
+            models.CheckConstraint(condition=~models.Q(phrase=""), name="skill_alias_present"),
+        ]
 
     def __str__(self) -> str:
         return f"{self.phrase} → {self.skill.name}"

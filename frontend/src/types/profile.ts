@@ -1,12 +1,8 @@
-import type { SkillTagSummary } from './skill'
-
-export interface SkillMatchSuggestion extends SkillTagSummary {
-  confidence: number
-}
+import type { SkillMatchMethod, SkillMatchSuggestion, SkillTagSummary } from './skill'
 
 export interface SkillMatch {
   input_term: string
-  method: 'exact_name' | 'exact_alias' | 'fuzzy' | 'unmatched'
+  method: SkillMatchMethod
   confidence: number
   matched_skill: SkillTagSummary | null
   matched_skill_was_selected: boolean

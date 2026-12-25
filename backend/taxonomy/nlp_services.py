@@ -17,7 +17,7 @@ from .models import SkillTag
 from .nlp_schemas import MultilingualExtraction
 from . import semantic_candidates
 from .semantic_candidates import SkillCandidates
-from .services import normalize_skill_phrase, preprocess_skill_phrase
+from .services import SkillMatcher, normalize_skill_phrase, preprocess_skill_phrase
 
 EMAIL_RE = re.compile(r"\b[^\s@]+@[^\s@]+\.[^\s@]+\b")
 PHONE_RE = re.compile(r"(?<!\d)(?:\+?977[- ]?)?9\d{9}(?!\d)")
@@ -89,22 +89,20 @@ def _claim_status(text, start, end):
     return "positive"
 
 
-def _deterministic_phrases(text):
+def _deterministic_phrases(text, matcher):
     source_text = text
     normalized = preprocess_skill_phrase(text)
     matches = []
     if not normalized:
         return matches, []
     suppressed = []
-    skills = SkillTag.objects.filter(is_active=True).select_related("subcategory__category").prefetch_related("aliases")
-    for skill in skills:
-        phrases = [skill.name, *(alias.phrase for alias in skill.aliases.all())]
-        for phrase in phrases:
-            candidate = preprocess_skill_phrase(phrase)
+    source_folded = source_text.casefold()
+    for skill, labels in matcher.entries:
+        for label in labels:
+            phrase, candidate = label.text, label.normalized
             occurrence = re.search(rf"(?<!\w){re.escape(candidate)}(?!\w)", normalized)
             if not occurrence:
                 continue
-            source_folded = source_text.casefold()
             source_occurrence = re.search(re.escape(str(phrase).casefold()), source_folded)
             if source_occurrence is None:
                 source_occurrence = re.search(re.escape(candidate.casefold()), source_folded)
@@ -122,6 +120,12 @@ def _deterministic_phrases(text):
             suppressed.append({"id": skill.pk, "name": skill.name, "phrase": phrase, "status": status})
         if any(item["id"] == skill.pk for item in matches):
             suppressed = [item for item in suppressed if item["id"] != skill.pk]
+    # Only reorder a whole, standalone skill. Never combine words from
+    # different clauses or bypass the assertion checks for prose.
+    if not matches and not suppressed and len(text) <= 150:
+        result = matcher.match(normalized)
+        if result.method == "token_match" and _claim_status(text, 0, len(text)) == "positive":
+            matches.append(_serialize_local(result.skill, result.method, text))
     unique_suppressed = {item["id"]: item for item in suppressed}
     return matches, list(unique_suppressed.values())
 
@@ -227,7 +231,8 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
     if not text:
         raise ValueError("Text cannot be empty.")
     validate_privacy_input(text)
-    deterministic, deterministic_suppressed = _deterministic_phrases(text)
+    matcher = SkillMatcher()
+    deterministic, deterministic_suppressed = _deterministic_phrases(text, matcher)
     provider_error = None
     try:
         extraction = provider.extract(text, context=context)
@@ -250,7 +255,10 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
     # is kept but does not replace a local skill, so those are still looked up,
     # after the phrases that have no match at all.
     validations = [classify_skill(text, item, context=context) for item in extraction.skills]
-    results = [normalize_skill_phrase(item.normalized_english, record_unmatched=False) for item in extraction.skills]
+    results = [
+        normalize_skill_phrase(item.normalized_english, record_unmatched=False, matcher=matcher)
+        for item in extraction.skills
+    ]
     esco_lookups = {}
     for skill_index, item in enumerate(extraction.skills):
         if validations[skill_index]["assignment_eligible"] and results[skill_index].skill is None:

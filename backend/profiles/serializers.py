@@ -1,11 +1,14 @@
 from pathlib import Path
 
+from django.db import transaction
+from django.db.models import Prefetch, prefetch_related_objects
 from rest_framework import serializers
 from PIL import Image, UnidentifiedImageError
 
 from taxonomy.models import SkillTag
+from taxonomy.serializers import SkillPhraseField
 from taxonomy.services import (
-    get_similar_skill_suggestions,
+    SkillMatcher,
     normalize_skill_phrase,
     preprocess_skill_phrase,
     record_skill_for_review,
@@ -69,18 +72,19 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
     profile_photo_url = serializers.SerializerMethodField()
 
     skill_input = serializers.ListField(
-        child=serializers.CharField(max_length=150),
+        child=SkillPhraseField(),
         max_length=20,
         write_only=True,
         required=False,
     )
     skill_ids = serializers.ListField(
-        child=serializers.IntegerField(min_value=1),
+        child=serializers.IntegerField(min_value=1, max_value=2**63 - 1),
+        max_length=1000,
         write_only=True,
         required=False,
     )
     skill_review_input = serializers.ListField(
-        child=serializers.CharField(max_length=150),
+        child=SkillPhraseField(),
         max_length=20,
         write_only=True,
         required=False,
@@ -120,6 +124,13 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
+
+    def to_representation(self, instance):
+        # Also runs after skills.set(), which clears any previous prefetch.
+        prefetch_related_objects([instance], Prefetch(
+            "skills", queryset=SkillTag.objects.select_related("subcategory__category")
+        ))
+        return super().to_representation(instance)
 
     def get_profile_photo_url(self, instance):
         if not instance.profile_photo:
@@ -216,11 +227,11 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
 
         return SkillTagSummarySerializer(skill).data
 
-    def _skill_match_summary(self, phrase, result, *, selected_skill_ids):
+    def _skill_match_summary(self, phrase, result, *, selected_skill_ids, matcher):
         suggestions = []
-        candidate = result.skill or result.candidate
+        candidate = result.skill
         subcategory_id = candidate.subcategory_id if candidate is not None else None
-        for skill, confidence in get_similar_skill_suggestions(
+        for skill, confidence in matcher.suggestions(
             phrase,
             limit=5,
             subcategory_id=subcategory_id,
@@ -250,6 +261,7 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
     ):
         request = self.context.get("request")
         user = request.user if request else None
+        matcher = SkillMatcher()
         review_phrases = skill_review_input or []
         reviewed_normalized = {
             preprocess_skill_phrase(phrase) for phrase in review_phrases
@@ -279,24 +291,25 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
             matched_skills = list(explicit_skills)
             skill_matches = []
 
+            seen = set(explicit_names)
             for phrase in skill_input:
-                if (
-                    skill_ids is not None
-                    and preprocess_skill_phrase(phrase) in explicit_names
-                ):
+                normalized = preprocess_skill_phrase(phrase)
+                if normalized in seen:
                     continue
-
-                is_reviewed = preprocess_skill_phrase(phrase) in reviewed_normalized
+                seen.add(normalized)
+                is_reviewed = normalized in reviewed_normalized
                 result = normalize_skill_phrase(
                     phrase,
                     user=user,
                     record_unmatched=not is_reviewed,
+                    matcher=matcher,
                 )
                 skill_matches.append(
                     self._skill_match_summary(
                         phrase,
                         result,
                         selected_skill_ids=selected_skill_ids,
+                        matcher=matcher,
                     )
                 )
 
@@ -315,12 +328,13 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
             normalized = preprocess_skill_phrase(phrase)
             if normalized in recorded_reviews:
                 continue
-            record_skill_for_review(phrase, user=user)
+            record_skill_for_review(phrase, user=user, matcher=matcher)
             recorded_reviews.add(normalized)
             add_unmatched_term(phrase)
 
         self._unmatched_terms = unmatched_terms
 
+    @transaction.atomic
     def create(self, validated_data):
         skill_input = validated_data.pop("skill_input", None)
         skill_ids = validated_data.pop("skill_ids", None)
@@ -341,6 +355,7 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
 
         return instance
 
+    @transaction.atomic
     def update(self, instance, validated_data):
         skill_input = validated_data.pop("skill_input", None)
         skill_ids = validated_data.pop("skill_ids", None)

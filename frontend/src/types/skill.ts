@@ -12,3 +12,15 @@ export interface SkillTagSummary {
   category?: string
   subcategory: string
 }
+
+export type SkillMatchMethod =
+  | 'exact_name'
+  | 'exact_alias'
+  | 'exact_action_phrase'
+  | 'token_match'
+  | 'fuzzy'
+  | 'unmatched'
+
+export interface SkillMatchSuggestion extends SkillTagSummary {
+  confidence: number
+}

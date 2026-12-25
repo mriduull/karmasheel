@@ -5,7 +5,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Category, SkillAlias, SkillTag, Subcategory
+from .models import Category, SkillTag, Subcategory
 from .serializers import (
     CategorySerializer,
     CategoryTreeSerializer,
@@ -16,7 +16,7 @@ from .serializers import (
 )
 from .nlp_services import UnsafePersonalDataError, analyze_occupational_text
 from .services import (
-    get_similar_skill_suggestions,
+    SkillMatcher,
     normalize_skill_phrase,
     preprocess_skill_phrase,
 )
@@ -32,9 +32,12 @@ def _parse_int_query_param(request, name):
     if value in (None, ""):
         return None
     try:
-        return int(value)
+        parsed = int(value)
+        if not 1 <= parsed <= 2**63 - 1:
+            raise ValueError
+        return parsed
     except (TypeError, ValueError):
-        raise ValidationError({name: "Must be an integer."})
+        raise ValidationError({name: "Must be a positive 64-bit integer."})
 
 
 class CategoryListView(generics.ListAPIView):
@@ -67,6 +70,7 @@ class SkillTagListView(generics.ListAPIView):
 
     serializer_class = SkillTagSerializer
     permission_classes = [AllowAny]
+    throttle_scope = "skill_search"
 
     def get_queryset(self):
         queryset = SkillTag.objects.filter(is_active=True).order_by("name", "id")
@@ -77,7 +81,9 @@ class SkillTagListView(generics.ListAPIView):
 
         search = self.request.query_params.get("search")
         if search:
-            queryset = queryset.filter(name__icontains=search)
+            if len(search) > 150:
+                raise ValidationError({"search": "Enter no more than 150 characters."})
+            return SkillMatcher().search(search, subcategory_id=subcategory_id)
 
         return queryset
 
@@ -115,6 +121,7 @@ class JobTaxonomyInferenceView(APIView):
     """
 
     permission_classes = [AllowAny]
+    throttle_scope = "skill_inference"
 
     def post(self, request):
         request_serializer = JobTaxonomyInferenceRequestSerializer(data=request.data)
@@ -126,26 +133,13 @@ class JobTaxonomyInferenceView(APIView):
         title = request_data["title"]
         description = request_data["description"]
 
+        matcher = SkillMatcher()
         scores = {}
         matched_terms = []
         suggested_terms = []
 
-        def serialize_term(skill, term, source, result, *, is_confident_match):
+        def serialize_term(skill, term, source, method, confidence, suggestions, *, confident):
             subcategory = skill.subcategory
-            suggestions = []
-            if result.method != "exact_name":
-                for suggested_skill, suggestion_confidence in get_similar_skill_suggestions(
-                    term,
-                    limit=5,
-                ):
-                    suggestions.append(
-                        {
-                            "id": suggested_skill.id,
-                            "name": suggested_skill.name,
-                            "subcategory": str(suggested_skill.subcategory),
-                            "confidence": round(suggestion_confidence, 2),
-                        }
-                    )
             return {
                 "term": term,
                 "source": source,
@@ -155,71 +149,50 @@ class JobTaxonomyInferenceView(APIView):
                 "subcategory_name": subcategory.name,
                 "category": subcategory.category_id,
                 "category_name": subcategory.category.name,
-                "confidence": round(result.confidence, 2),
-                "method": result.method,
-                "suggestions": suggestions,
-                "is_confident_match": is_confident_match,
+                "confidence": round(confidence, 2),
+                "method": method,
+                "suggestions": [
+                    {
+                        "id": candidate.id,
+                        "name": candidate.name,
+                        "subcategory": candidate.subcategory.name,
+                        "category": candidate.subcategory.category.name,
+                        "confidence": round(score, 2),
+                    }
+                    for candidate, score in suggestions
+                ],
+                "is_confident_match": confident,
             }
 
-        def add_score(skill, weight, term, source, result):
-            subcategory = skill.subcategory
-            scores[subcategory.id] = scores.get(subcategory.id, 0) + weight
-            matched_terms.append(serialize_term(skill, term, source, result, is_confident_match=True))
-
-        def add_tentative_suggestion(term, source, result):
-            if result.candidate is None:
-                return
-            ranked = get_similar_skill_suggestions(term, limit=2)
-            if not ranked:
-                return
-            top_score = ranked[0][1]
-            runner_up_score = ranked[1][1] if len(ranked) > 1 else 0.0
-            # A tentative candidate is only useful when it is reasonably
-            # close and clearly ahead of the next option. It never affects
-            # automatic category selection; the employer must confirm it.
-            if top_score < 75 or top_score - runner_up_score < 5:
-                return
-            suggested_terms.append(
-                serialize_term(
-                    result.candidate,
-                    term,
-                    source,
-                    result,
-                    is_confident_match=False,
-                )
-            )
-
-        for phrase in required_skills:
-            result = normalize_skill_phrase(phrase, record_unmatched=False)
-            if result.skill is not None:
-                add_score(result.skill, 3, phrase, "required_skill", result)
-            else:
-                add_tentative_suggestion(phrase, "required_skill", result)
-
-        for phrase in preferred_skills:
-            result = normalize_skill_phrase(phrase, record_unmatched=False)
-            if result.skill is not None:
-                add_score(result.skill, 2, phrase, "preferred_skill", result)
-            else:
-                add_tentative_suggestion(phrase, "preferred_skill", result)
+        for phrases, source, weight in (
+            (required_skills, "required_skill", 3),
+            (preferred_skills, "preferred_skill", 2),
+        ):
+            for phrase in phrases:
+                result = normalize_skill_phrase(phrase, matcher=matcher, record_unmatched=False)
+                choices = matcher.suggestions(phrase)
+                if result.skill is not None:
+                    skill = result.skill
+                    scores[skill.subcategory] = scores.get(skill.subcategory, 0) + weight
+                    matched_terms.append(serialize_term(
+                        skill, phrase, source, result.method, result.confidence, choices,
+                        confident=True,
+                    ))
+                elif choices:
+                    # Ties and partial overlaps are useful for human selection.
+                    # They never vote for a category or assign a skill.
+                    skill, score = choices[0]
+                    suggested_terms.append(serialize_term(
+                        skill, phrase, source, result.method, score, choices, confident=False,
+                    ))
 
         normalized_text = preprocess_skill_phrase(f"{title} {description}")
         if normalized_text:
-            skills = SkillTag.objects.filter(is_active=True).select_related("subcategory__category")
-            for skill in skills:
-                normalized_name = preprocess_skill_phrase(skill.name)
-                if normalized_name and normalized_name in normalized_text:
-                    result = normalize_skill_phrase(skill.name, record_unmatched=False)
-                    add_score(skill, 1, skill.name, "job_text", result)
-
-            aliases = SkillAlias.objects.filter(skill__is_active=True).select_related(
-                "skill__subcategory__category"
-            )
-            for alias in aliases:
-                normalized_alias = preprocess_skill_phrase(alias.phrase)
-                if normalized_alias and normalized_alias in normalized_text:
-                    result = normalize_skill_phrase(alias.phrase, record_unmatched=False)
-                    add_score(alias.skill, 1, alias.phrase, "job_text", result)
+            for skill, label, method in matcher.text_matches(normalized_text):
+                scores[skill.subcategory] = scores.get(skill.subcategory, 0) + 1
+                matched_terms.append(serialize_term(
+                    skill, label, "job_text", method, 100, [], confident=True,
+                ))
 
         if not scores:
             return Response(
@@ -234,8 +207,7 @@ class JobTaxonomyInferenceView(APIView):
                 }
             )
 
-        best_subcategory_id = max(scores, key=scores.get)
-        best_subcategory = Subcategory.objects.select_related("category").get(pk=best_subcategory_id)
+        best_subcategory = max(scores, key=scores.get)
         total_score = sum(scores.values())
 
         return Response(
@@ -246,7 +218,7 @@ class JobTaxonomyInferenceView(APIView):
                 "subcategory_name": best_subcategory.name,
                 "matched_terms": matched_terms,
                 "suggested_terms": suggested_terms,
-                "confidence": round((scores[best_subcategory_id] / total_score) * 100, 2),
+                "confidence": round((scores[best_subcategory] / total_score) * 100, 2),
             }
         )
 
@@ -255,6 +227,7 @@ class OccupationalTextAnalysisView(APIView):
     """Analyze bounded occupational text without persisting model suggestions."""
 
     permission_classes = [IsAuthenticated]
+    throttle_scope = "skill_analysis"
 
     def post(self, request):
         serializer = OccupationalTextAnalysisRequestSerializer(data=request.data)

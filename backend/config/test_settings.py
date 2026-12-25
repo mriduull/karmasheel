@@ -26,6 +26,8 @@ os.environ.setdefault(
     "workforce-matching-test-only-secret-key-never-use-in-production",
 )
 os.environ["DJANGO_DEBUG"] = "True"
+# Isolate fixtures that reuse user IDs and IPs. Dedicated tests enable throttles.
+os.environ["DJANGO_API_THROTTLING"] = "False"
 os.environ.setdefault("DB_NAME", "unused-in-tests")
 os.environ.setdefault("DB_USER", "unused-in-tests")
 os.environ.setdefault("DB_PASSWORD", "unused-in-tests")

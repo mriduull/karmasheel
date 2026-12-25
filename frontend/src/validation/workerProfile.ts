@@ -48,6 +48,10 @@ export const workerAvailabilitySchema = z.object({
 
 export type WorkerAvailabilityFormValues = z.infer<typeof workerAvailabilitySchema>
 
+/** Same separators and Unicode normalization as preprocess_skill_phrase in Django. */
+export const skillPhraseKey = (phrase: string) =>
+  phrase.toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim()
+
 /** `skill_input`: `ListField(child=CharField(max_length=150), required=False)`.
  * Individual chip validation only — the chip list itself is plain
  * component state (src/components/shared/SkillChipInput.tsx), not a form
@@ -58,3 +62,4 @@ export const skillPhraseSchema = z
   .trim()
   .min(1, 'Enter a skill.')
   .max(150, 'Must be at most 150 characters.')
+  .regex(/\p{L}/u, 'Enter a skill containing at least one letter.')

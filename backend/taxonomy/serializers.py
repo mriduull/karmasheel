@@ -2,6 +2,23 @@ from django.conf import settings
 from rest_framework import serializers
 
 from .models import Category, SkillTag, Subcategory
+from .services import preprocess_skill_phrase
+
+
+class SkillPhraseField(serializers.CharField):
+    """Reject invisible or punctuation-only inputs before they can replace skills."""
+
+    def __init__(self, **kwargs):
+        super().__init__(max_length=150, **kwargs)
+
+    def to_internal_value(self, data):
+        value = super().to_internal_value(data)
+        normalized = preprocess_skill_phrase(value)
+        if not normalized or not any(char.isalpha() for char in normalized):
+            raise serializers.ValidationError("Enter a skill containing at least one letter.")
+        if len(normalized) > self.max_length:
+            raise serializers.ValidationError("The normalized skill exceeds 150 characters.")
+        return value
 
 
 class JobTaxonomyInferenceRequestSerializer(serializers.Serializer):
@@ -10,13 +27,13 @@ class JobTaxonomyInferenceRequestSerializer(serializers.Serializer):
     title = serializers.CharField(max_length=150, allow_blank=True, default="")
     description = serializers.CharField(max_length=5000, allow_blank=True, default="")
     required_skills = serializers.ListField(
-        child=serializers.CharField(max_length=150),
+        child=SkillPhraseField(),
         max_length=20,
         allow_empty=True,
         default=list,
     )
     preferred_skills = serializers.ListField(
-        child=serializers.CharField(max_length=150),
+        child=SkillPhraseField(),
         max_length=20,
         allow_empty=True,
         default=list,
