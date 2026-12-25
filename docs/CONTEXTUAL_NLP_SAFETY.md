@@ -26,7 +26,9 @@ an independently positive skill.
 Negation, licence scope and required/preferred markers use a narrower predicate
 scope inside each clause (`predicate_scope`). A new scope starts after a Nepali
 finite verb (`hoina`, `garchu`, `छ`), between two separately marked requirements,
-or at a restarted English subject. It is created only when the following text has
+after a finished requirement if an exclusion with its own English subject follows
+("... is preferred, and cooking is not part of the job"), or at a restarted English
+subject. It is created only when the following text has
 its own predicate or requirement; otherwise the wider clause applies. A licence
 blocks skills it may govern ("licence for ...", "electrical and plumbing
 licence"), not independently stated ones. Uncertainty, learning, former-job and
@@ -55,10 +57,19 @@ Known limitations that can still let a wrong suggestion through:
   in the interface yet, so a user does not see that a detail was left out or why a
   suggestion is review-only.
 
+- "Carpet cleaning was preferred, and it is not needed now." still offers carpet
+  cleaning, because "needed" reads as a new requirement.
+- A detail that `occupational_lexicon.py` does not list, such as "cotton" in "cotton
+  ironing", does not stop the text scan from offering Ironing.
+
 Known conservative rejections, which leave a valid skill for manual review:
 
 - A positive skill after a `na ... na` pair with no verb, punctuation or
   conjunction to separate it.
+- A finished requirement before a Nepali exclusion or one with a pronoun, such as
+  "Carpet cleaning is preferred, and it is not part of the job.", stays with it.
+- "Wooden furniture making" for Furniture Making: the skill does not mention wood, so
+  the text scan and fuzzy matching no longer settle it.
 - "I repair taps at home. I do not repair taps at work.", if both entries use the
   same words.
 - "cook", if the denied entry is the whole of "cook, but not Nepali food"; and
@@ -138,7 +149,13 @@ These fidelity checks run on every provider answer, using the word lists in
   name is `underspecified_concept`: not assignable and not used for retrieval. The
   same rule covers every target: skills found in the text, exact names and aliases,
   fuzzy matches, exact ESCO labels and retrieved candidates. An unsupported target
-  is at most a review suggestion, even through a curated alias.
+  is at most a review suggestion, even through a curated alias. A name that mentions a
+  place only as a place ("rodent extermination in homes") claims no speciality; the
+  text must state the same place.
+- **Left-out details.** A skill name found in the text is not offered if a material,
+  cuisine or "leaking" beside it is missing from the skill: "silk ironing" is not
+  Ironing. A fuzzy match must pass the checks in `equivalence.py`. Otherwise either is
+  only a candidate for the provider and, if chosen, checked again.
 - **Titles.** An occupation that clearly names a task and no person ("house
   wiring") is reported as `unsupported_occupation` with reason
   `task_is_not_job_title`. It goes to manual review unless a skill covers it.

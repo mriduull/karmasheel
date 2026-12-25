@@ -11,7 +11,7 @@ from django.conf import settings
 from .esco_services import exact_esco_concepts, latest_esco_release, search_esco_occupations, search_esco_skills
 from .contextual_validation import (
     LEARNING_RE, clause_bounds, classify_occupation, classify_skill, esco_safety,
-    contains_excluded_claim, is_negated, is_same_claim, is_unsupported_specialization, predicate_scope,
+    contains_excluded_claim, is_negated, is_same_claim, is_unsupported_specialization, leaves_out_detail, predicate_scope,
     unresolved_qualifiers, validate_experience, validate_qualification,
 )
 from .equivalence import limit_equivalence, limit_occupation_equivalence
@@ -134,7 +134,10 @@ def _deterministic_phrases(text):
                 status = "ambiguous"
             else:
                 status = "positive"
-            if status == "positive" and is_unsupported_specialization(source_text, str(phrase), skill.name):
+            if status == "positive" and (
+                is_unsupported_specialization(source_text, str(phrase), skill.name)
+                or leaves_out_detail(source_text, str(phrase), " ".join(phrases))
+            ):
                 status = UNSUPPORTED
             if status == "positive":
                 matches.append(_serialize_local(skill, "exact_text", phrase))
@@ -422,6 +425,10 @@ def _fit_disambiguation(requests, details):
     return requests
 
 
+def _is_equivalent_name(name, skill):
+    return limit_equivalence(name, skill.name, [alias.phrase for alias in skill.aliases.all()]) == "equivalent"
+
+
 def _checked_relation(text, item, selected, relation, *, context):
     """Lower a claimed equivalence that adds to, leaves out or differs from the source."""
     if relation != "equivalent":
@@ -492,12 +499,13 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
     validations = [classify_skill(text, item, context=context) for item in skills]
     results = [normalize_skill_phrase(item.normalized_english, record_unmatched=False) for item in skills]
     validations = _apply_contradictions(text, skills, validations, results)
-    # A name, alias or fuzzy match may lead to a skill more specific than the source.
-    # It is then only a candidate. A rejected item keeps its match, to block that skill.
+    # A name, alias or fuzzy match may lead to a skill more specific than the source,
+    # and a fuzzy match also to a broader or different one. It is then only a candidate. A rejected item keeps its match, to block that skill.
     results = [
         SkillMatchResult(None, "unmatched", result.confidence, result.normalized_phrase, candidate=result.candidate)
         if validation["assignment_eligible"] and result.skill is not None
-        and is_unsupported_specialization(text, item.phrase, result.skill.name) else result
+        and (is_unsupported_specialization(text, item.phrase, result.skill.name)
+             or result.method == "fuzzy" and not _is_equivalent_name(item.normalized_english, result.skill)) else result
         for item, validation, result in zip(skills, validations, results)
     ]
     exact_esco = exact_esco_concepts([

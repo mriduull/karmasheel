@@ -89,6 +89,13 @@ QUALIFIER_RE = re.compile(r"\s*(?:(?:for|to|in|of|by|with)\b|ch+a\b|छ|\W*$)", 
 SUBJECT_RESTART_RE = re.compile(r"(?:,\s*(?:and\s+)?|\band\s+)(?=(?:I|we)\b)", re.IGNORECASE)
 PLAIN_SUBJECT_RE = re.compile(r"\s(?=(?:I|we)\b)", re.IGNORECASE)
 POSSESSION_RESTART_RE = re.compile(r"\band\s+(?=(?:have|has|hold)\b)", re.IGNORECASE)
+# "... is preferred, and cooking is not part of the job": a new subject with its own
+# negation. A pronoun would point back to what was just required.
+OWN_NEGATED_SUBJECT_RE = re.compile(
+    r"\s*(?:and\s+)?(?!(?:and|it|its|this|that|these|those|they|he|she|such|same|the\s+same|which|who|both|all|either|neither|none|"
+    r"is|are|was|were|will|should)\b)(?:[\w'’-]+\s+){1,4}?"
+    r"(?:(?:is|are|was|were|will|should|would)\s+not\b|(?:is|are|was|were)n['’]?t\b)", re.IGNORECASE,
+)
 NEGATED_IDENTITY_RE = re.compile(r"\b(?:not|nor)\s+an?\s+\w+(?:\s+\w+)?\s*$", re.IGNORECASE)
 # "licence for/to ..." may govern everything after it, including later conjuncts.
 LICENSE_COMPLEMENT_RE = re.compile(r"\b(?:for|to|of|in|with|including|such)\b|[:()\-–—]", re.IGNORECASE)
@@ -222,6 +229,8 @@ def _scope_cuts(clause):
                 split = any(MARKER_AT_END_RE.match(left, at) for at in on_left) or (
                     any(MARKER_RE.match(left, at) for at in on_left) and not NEGATION_RE.search(left)
                 )
+            # "A is preferred, and B is not part of the job": A is complete.
+            split = split or bool(OWN_NEGATED_SUBJECT_RE.match(right) and MARKER_AT_END_RE.search(left))
             # "na A hu na B, C garchu": the pair is complete and C is separate.
             split = split or PAIRED_NEGATOR in left and bool(
                 _COMPLETE_NA_PAIR_RE.search(left) and FINITE_VERB_RE.search(right) and PAIRED_NEGATOR not in right
@@ -313,6 +322,10 @@ _STATED_RE = re.compile(_STATED, re.IGNORECASE)
 _STATED_BEFORE_RE = re.compile(rf"{_STATED}\s+$", re.IGNORECASE)
 _STATED_AFTER_RE = re.compile(rf"\s+(?:(?:the|an?)\s+)?({_STATED})", re.IGNORECASE)
 _SUBORDINATOR_RE = re.compile(r"\b(?:while|when|before|after|then|where|because|although|since)\b", re.IGNORECASE)
+# "silk [sari] ironing", but not "silk and ironing" or "silk shop at ironing".
+_DETAIL_BEFORE_RE = re.compile(
+    r"(?:\s+(?!(?:in|at|near|for|with|from|to|by|on|of|and|or|but|then|ma|bata|ra|ani|tara|मा|बाट|र|अनि|तर)\s)[^\s,.;।]+){0,2}\s+", re.IGNORECASE,
+)
 _NEAR = 60  # characters inspected beside a word; keeps long input linear
 _FOLLOWED_BY_PEOPLE_RE = re.compile(rf"\s+{PEOPLE}(?![\w\u0900-\u097F])", re.IGNORECASE)
 _PEOPLE_RE = re.compile(rf"\b{PEOPLE}\b", re.IGNORECASE)
@@ -411,6 +424,42 @@ def is_stated_qualifier(qualifier, name):
     return bool(qualifier.claims.search(name)) and _is_supported(qualifier, name, name)
 
 
+def _is_same_place(qualifier, name, words):
+    """Whether ``name`` mentions ``qualifier`` only as a place that ``words`` state too.
+
+    "Rodent extermination in homes" claims no speciality of homes. "House wiring" does.
+    """
+    needs_noun = qualifier in NATIONALITIES or qualifier in MATERIALS or qualifier in LEAKING
+    return bool(_affirmed(qualifier.source, words)) and all(
+        _names_a_place(name, match, needs_noun=needs_noun) for match in qualifier.claims.finditer(name)
+    )
+
+
+def leaves_out_detail(text, phrase, described):
+    """Whether every mention of ``phrase`` carries a detail that ``described`` lacks.
+
+    For a skill name found in the text: "silk ironing" and "silk sari ironing" are not
+    just "ironing". A detail is a material, a cuisine or "leaking", right before the
+    name, at most two words away, or right after it. A place ("ironing in a steel
+    factory") or setting ("home AC service") is none.
+    """
+    def has_detail(start, stop):
+        low = max(0, start - 2 * _NEAR)  # A detail is near; long input stays linear.
+        words = text[low:stop + 2 * _NEAR]
+        start, stop = start - low, stop - low
+        return any(
+            (_DETAIL_BEFORE_RE.fullmatch(words, match.end(), start) if match.end() <= start
+             else match.start() >= stop and not words[stop:match.start()].strip())
+            and not qualifier.source.search(described)
+            and not _names_a_place(words, match, needs_noun=True)
+            and not (qualifier in NATIONALITIES and _FOLLOWED_BY_PEOPLE_RE.match(words, match.end()))
+            for qualifier in (*MATERIALS, *NATIONALITIES, *LEAKING) for match in _affirmed(qualifier.source, words)
+        )
+
+    found = _occurrences(text, phrase)
+    return bool(found) and all(has_detail(*span) for span in found)
+
+
 def is_unsupported_specialization(text, phrase, name):
     """Whether ``name`` states a recognized qualifier that the text does not affirm.
 
@@ -422,7 +471,7 @@ def is_unsupported_specialization(text, phrase, name):
     if not claimed:
         return False
     words = _own_words(text, phrase)
-    return not all(_is_supported(qualifier, name, words) for qualifier in claimed)
+    return not all(_is_supported(q, name, words) or _is_same_place(q, name, words) for q in claimed)
 
 
 def unresolved_qualifiers(text, item):

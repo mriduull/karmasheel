@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase, TestCase
 
+from taxonomy.contextual_validation import classify_skill, is_unsupported_specialization, leaves_out_detail
 from taxonomy.equivalence import content_words, limit_equivalence, limit_occupation_equivalence
 from taxonomy.models import (
     Category, EscoDatasetRelease, EscoISCOGroup, EscoOccupation, EscoOccupationLabel, EscoSkill, EscoSkillLabel, SkillAlias,
@@ -19,6 +20,7 @@ from taxonomy.nlp_services import (
     MAX_ALL_DEFINITION_CHARS, MAX_DEFINITION_CHARS, MAX_DISAMBIGUATION_CHARS, _add_definitions, analyze_occupational_text,
 )
 from taxonomy.semantic_candidates import SkillCandidates
+from taxonomy.services import SkillMatchResult
 
 # Labels and texts of ESCO 1.2.1
 FAUCETS = ("replace faucets", ("fit taps", "replacing taps", "tap removal"), (
@@ -87,7 +89,7 @@ class LimitTests(SimpleTestCase):
         self.assertEqual(content_words("job of the work"), frozenset())
 
 
-class PipelineTests(TestCase):
+class PipelineCase:
     @classmethod
     def setUpTestData(cls):
         area = Subcategory.objects.create(category=Category.objects.create(name="Domestic"), name="Household")
@@ -137,6 +139,8 @@ class PipelineTests(TestCase):
         return [i["name"] for i in result["local_skill_suggestions"]] + [
             i["preferred_label"] for i in result["esco_skill_suggestions"] if i["confirmation_eligible"]]
 
+
+class PipelineTests(PipelineCase, TestCase):
     def test_the_reported_skills_are_review_only(self):
         for text, phrase, english, concept, relation in (
             ("Ma silk sari iron garchu", "silk sari iron garchu", "silk sari ironing", self.ironing, "broader"),
@@ -208,3 +212,97 @@ class PipelineTests(TestCase):
             self.assertLessEqual(max((len(d) for row in definitions for d in row if d), default=0), MAX_DEFINITION_CHARS)
             if not padding:
                 self.assertTrue(definitions[0][0] and definitions[1][0])  # Shared between the requests
+
+
+class LiveEvaluationTests(SimpleTestCase):
+    """The rules behind three code errors in the live evaluation of 2026-12-25."""
+
+    def test_a_name_in_the_text_with_an_added_detail_is_not_that_skill(self):
+        for text, expected in (
+            ("I do silk ironing", True), ("म silk ironing गर्छु", True), ("Ma silk sari ironing garchu", True),
+            ("I do ironing silk", True), ("I do ironing", False), ("I do silk ironing. I do ironing", False),
+            ("I sell silk and do ironing", False), ("म silk बेच्छु र ironing गर्छु", False), ("Silk sales. Ironing", False), ("I do ironing in a silk factory", False),
+            ("Ma steel factory ma ironing garchu", False), ("I do silk weaving, ironing and cooking", False),
+        ):
+            with self.subTest(text=text):
+                self.assertIs(leaves_out_detail(text, "ironing", "Ironing clothes pressing"), expected)
+        for text, phrase, described in (("I do house wiring", "wiring", "House Wiring"), ("Ma ghar ko AC service garchu", "AC service", "AC Servicing"),
+                                        ("I cook for Nepali guests, tea making too", "tea making", "Tea Preparation")):
+            self.assertFalse(leaves_out_detail(text, phrase, described))
+
+    def eligible(self, text, phrase, english, requirement):
+        item = ExtractedSkill(phrase=phrase, normalized_english=english, requirement=requirement, evidence="explicit")
+        result = classify_skill(text, item, context="job")
+        return result["assertion_type"], result["assignment_eligible"]
+
+    def test_an_exclusion_with_its_own_subject_leaves_a_finished_requirement_alone(self):
+        for ending in ("and cooking is not part of the job", "cooking is not needed", "and pet care isn't included",
+                       "and heavy lifting will not be expected"):
+            text = f"Bed making is required, carpet cleaning is preferred, {ending}."
+            other = ending.removeprefix("and ").split(" is")[0].split(" will")[0]
+            with self.subTest(ending=ending):
+                self.assertEqual(self.eligible(text, "Bed making", "bed making", "required"), ("required_job_skill", True))
+                self.assertEqual(self.eligible(text, "carpet cleaning", "carpet cleaning", "preferred"), ("preferred_job_skill", True))
+                self.assertEqual(self.eligible(text, other, other, "unspecified"), ("excluded_job_requirement", False))
+
+    def test_an_exclusion_that_may_concern_the_skill_still_blocks_it(self):
+        for text in (
+            "Carpet cleaning is not required, and cooking is not part of the job.", "Carpet cleaning and cooking are not required.",
+            "Carpet cleaning, cooking is not needed.", "Carpet cleaning is preferred, and it is not part of the job.",
+            "Carpet cleaning is preferred, and is not part of the job.", "No carpet cleaning is required, and cooking is not needed.",
+            "Must not do carpet cleaning, bed making preferred, and cooking is not needed.",
+        ):
+            with self.subTest(text=text):
+                phrase = "arpet cleaning"
+                self.assertEqual(self.eligible(text, phrase, "carpet cleaning", "preferred"), ("excluded_job_requirement", False))
+
+    def test_a_place_in_the_english_name_needs_only_the_same_place(self):
+        for text, phrase, english, expected in (
+            ("I get rid of rats in homes", "get rid of rats in homes", "rodent extermination in homes", False),
+            ("I fit pipes at a steel factory", "fit pipes at a steel factory", "pipe fitting at a steel factory", False),
+            ("I get rid of rats", "get rid of rats", "rodent extermination in homes", True),  # Not stated
+            ("I get rid of rats, not in homes", "get rid of rats", "rodent extermination in homes", True),
+            ("I do wiring in a house", "wiring in a house", "house wiring", True),  # A speciality
+            ("I weld frames in a steel factory", "weld frames", "steel frame welding", True),
+        ):
+            with self.subTest(text=text, english=english):
+                self.assertIs(is_unsupported_specialization(text, phrase, english), expected)
+
+
+class LivePipelineTests(PipelineCase, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        area = cls.ironing.subcategory
+        cls.rodent, cls.carpet, cls.blouse = (
+            SkillTag.objects.create(subcategory=area, name=n) for n in ("Rodent Control", "Carpet Cleaning", "Blouse Stitching"))
+
+    def test_silk_ironing_is_not_confirmable_as_ironing(self):
+        text = "म silk ironing गर्छु"
+        claim = self.claim("silk ironing गर्छु", "silk ironing")
+        for skills in ([claim], []):  # With and without a claim of the provider
+            result = self.analyze(text, choose="Ironing", found=SkillCandidates([self.ironing]), skills=skills)
+            self.assertEqual(self.confirmable(result), [])
+        result = self.analyze(text, choose="Ironing", found=SkillCandidates([self.ironing]), skills=[claim])
+        self.assertEqual([(i["name"], i["relation"]) for i in result["local_skill_review_suggestions"]], [("Ironing", "broader")])
+        self.assertEqual(self.confirmable(self.analyze("I do ironing", skills=[self.claim("ironing", "ironing")])), ["Ironing"])
+
+    def test_a_fuzzy_match_must_be_equivalent(self):
+        match = SkillMatchResult(self.ironing, "fuzzy", 90.0, "", candidate=self.ironing)
+        for english, expected in (("silk ironing", []), ("ironing clothing", ["Ironing"])):
+            with self.subTest(english=english), patch("taxonomy.nlp_services.normalize_skill_phrase", return_value=match):
+                self.assertEqual(self.confirmable(self.analyze("Ma kaam garchu", skills=[self.claim("kaam", english)])), expected)
+
+    def test_rodent_control_in_homes_reaches_the_provider_and_the_user(self):
+        text = "I get rid of rats and mice in homes"
+        result = self.analyze(text, choose="Rodent Control", found=SkillCandidates([self.rodent]),
+                              skills=[self.claim("get rid of rats and mice in homes", "rodent extermination in homes")])
+        self.assertEqual(self.confirmable(result), ["Rodent Control"])
+        self.assertEqual((self.provider.extract.call_count, self.provider.disambiguate_batch.call_count), (1, 1))
+
+    def test_blouse_stitching_survives_a_denial_of_leather_jackets(self):
+        denied = self.claim("leather jacket सिलाउन", "leather jacket sewing").model_copy(update={"negated": True})
+        with patch("taxonomy.nlp_services._review_open_denials", side_effect=lambda text, kept, denied, known: (kept, [], "complete")):
+            result = self.analyze("६ वर्ष blouse सिलाएको छु, तर leather jacket सिलाउन आउँदैन।", choose="Blouse Stitching",
+                                  found=SkillCandidates([self.blouse]), skills=[self.claim("blouse सिलाएको", "blouse sewing"), denied])
+        self.assertEqual(self.confirmable(result), ["Blouse Stitching"])

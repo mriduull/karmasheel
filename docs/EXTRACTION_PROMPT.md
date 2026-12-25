@@ -194,9 +194,9 @@ Limits:
   ironing". An unknown extra word is not taken as a detail, because "fit water pipes" is pipe fitting.
 - Some right answers become review-only, such as a skill that ESCO classifies as knowledge, or an
   occupation known by an alternative label ("seamstress" for tailor).
-- An exact ESCO skill label, including an alternative one, and a fuzzy local match are accepted
-  before the model is asked and are not covered. "Silk ironing" still matches Ironing by fuzzy
-  comparison.
+- An exact ESCO skill label, including an alternative one, is accepted before the model is asked and
+  is not covered. Fuzzy local matches and skill names found in the text are now checked (see
+  `CONTEXTUAL_NLP_SAFETY.md`).
 - The interface shows an occupation's name without its relation, so "au pair" is still displayed.
   Occupations cannot be added from there.
 
