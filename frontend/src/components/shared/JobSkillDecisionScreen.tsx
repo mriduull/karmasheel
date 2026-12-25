@@ -33,6 +33,8 @@ export function JobSkillDecisionScreen({ job: initialJob, wasCreated }: JobSkill
   const [preferredMatches, setPreferredMatches] = useState(() => reviewable(job.preferred_skill_matches))
   // Matches the employer replaced or sent for review; the others still support their skill.
   const [discarded, setDiscarded] = useState<SkillMatch[]>([])
+  // Ids of replacements the employer chose; no automatic match is needed to keep these.
+  const [chosenIds, setChosenIds] = useState<Record<SkillKind, number[]>>({ required: [], preferred: [] })
   const [requiredReviews, setRequiredReviews] = useState<string[]>([])
   const [preferredReviews, setPreferredReviews] = useState<string[]>([])
   const [isSaving, setIsSaving] = useState(false)
@@ -48,8 +50,9 @@ export function JobSkillDecisionScreen({ job: initialJob, wasCreated }: JobSkill
     else setPreferredMatches(updater)
   }
 
-  /** Whether another phrase, such as an exact name, also stands for this match's skill. */
-  const isKeptByAnotherPhrase = (kind: SkillKind, match: SkillMatch) =>
+  /** Whether an explicit choice or another phrase, such as an exact name, also stands for this match's skill. */
+  const isKeptWithout = (kind: SkillKind, match: SkillMatch) =>
+    chosenIds[kind].some((id) => id === match.matched_skill?.id) ||
     (kind === 'required' ? job.required_skill_matches : job.preferred_skill_matches).some(
       (candidate) =>
         candidate !== match &&
@@ -62,13 +65,18 @@ export function JobSkillDecisionScreen({ job: initialJob, wasCreated }: JobSkill
   }
 
   const choose = (kind: SkillKind, match: SkillMatch, replacement: SkillTagSummary) => {
-    const matchedName = isKeptByAnotherPhrase(kind, match) ? undefined : match.matched_skill?.name
+    const matchedName = isKeptWithout(kind, match) ? undefined : match.matched_skill?.name
     const otherKind = kind === 'required' ? 'preferred' : 'required'
     updateNames(kind, (names) => {
       const withoutMatch = matchedName ? names.filter((name) => name !== matchedName) : names
       return withoutMatch.includes(replacement.name) ? withoutMatch : [...withoutMatch, replacement.name]
     })
     // A skill is either required or preferred; the latest choice wins.
+    setChosenIds((current) => ({
+      ...current,
+      [kind]: [...current[kind], replacement.id],
+      [otherKind]: current[otherKind].filter((id) => id !== replacement.id),
+    }))
     updateNames(otherKind, (names) => names.filter((name) => name !== replacement.name))
     updateMatches(otherKind, (matches) =>
       matches.filter((candidate) => candidate.matched_skill?.id !== replacement.id))
@@ -78,7 +86,7 @@ export function JobSkillDecisionScreen({ job: initialJob, wasCreated }: JobSkill
 
   const requestReview = (kind: SkillKind, match: SkillMatch) => {
     const matchedSkill = match.matched_skill
-    if (matchedSkill && !isKeptByAnotherPhrase(kind, match)) {
+    if (matchedSkill && !isKeptWithout(kind, match)) {
       updateNames(kind, (names) => names.filter((name) => name !== matchedSkill.name))
     }
     setDiscarded((current) => [...current, match])
