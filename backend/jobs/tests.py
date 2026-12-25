@@ -229,6 +229,55 @@ class JobPostCreationTests(JobPostAPITestsBase):
             ).exists()
         )
 
+    def saved_skills(self, job_id):
+        response = self.client.get(reverse("jobs:detail", args=[job_id]))
+        return tuple(
+            [skill["name"] for skill in response.data[field]] for field in ("required_skills", "preferred_skills")
+        )
+
+    def test_confirmed_skills_can_change_classification_and_survive_a_reload(self):
+        self.authenticate_as(self.verified_employer_user, "EmployerPassword123!")
+        payload = {
+            **self.valid_payload,
+            "required_skills_input": ["House Wiring", "ghar wiring", "house wiring"],
+            "preferred_skills_input": ["Circuit Breaker Installation"],
+        }
+        job_id = self.client.post(self.list_create_url, payload, format="json").data["id"]
+        self.assertEqual(self.saved_skills(job_id), (["House Wiring"], ["Circuit Breaker Installation"]))
+
+        response = self.client.patch(
+            reverse("jobs:detail", args=[job_id]),
+            {"required_skills_input": ["Circuit Breaker Installation"], "preferred_skills_input": ["House Wiring"]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(self.saved_skills(job_id), (["Circuit Breaker Installation"], ["House Wiring"]))
+
+    def test_a_skill_cannot_be_both_required_and_preferred(self):
+        self.authenticate_as(self.verified_employer_user, "EmployerPassword123!")
+        overlap = {**self.valid_payload, "preferred_skills_input": ["House Wiring"]}  # required: its alias
+        response = self.client.post(self.list_create_url, overlap, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("both required and preferred: House Wiring", str(response.data["preferred_skills_input"]))
+        self.assertFalse(JobPost.objects.exists())
+
+        job_id = self.client.post(self.list_create_url, self.valid_payload, format="json").data["id"]
+        url = reverse("jobs:detail", args=[job_id])
+        response = self.client.patch(url, {"required_skills_input": ["Circuit Breaker Installation"]}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(self.saved_skills(job_id), (["House Wiring"], ["Circuit Breaker Installation"]))
+
+    def test_esco_label_sent_for_review_is_not_matched_to_a_similar_skill(self):
+        SkillTag.objects.create(subcategory=self.subcategory, name="Aces Card Management")
+        self.authenticate_as(self.verified_employer_user, "EmployerPassword123!")
+        before = SkillTag.objects.count()
+        payload = {**self.valid_payload, "required_skills_review_input": ["Aces card mangmnt"]}
+        response = self.client.post(self.list_create_url, payload, format="json")
+        self.assertEqual(response.data["unmatched_required_terms"], ["Aces card mangmnt"])
+        self.assertEqual(self.saved_skills(response.data["id"]), (["House Wiring"], ["Circuit Breaker Installation"]))
+        self.assertEqual(SkillTag.objects.count(), before)
+        self.assertEqual(UnmatchedSkillTerm.objects.get().raw_term, "Aces card mangmnt")
+
     def test_unmatched_skill_phrase_is_reported_and_not_stored_as_a_skill(self):
         self.authenticate_as(self.verified_employer_user, "EmployerPassword123!")
         payload = {**self.valid_payload, "required_skills_input": ["completely unrelated gibberish"]}

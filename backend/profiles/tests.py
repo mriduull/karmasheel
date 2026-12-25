@@ -663,6 +663,31 @@ class WorkerProfileAPITests(APITestCase):
         self.assertGreaterEqual(review_term.best_candidate_score, 85)
         self.assertEqual(review_term.submitted_by, self.worker)
 
+    def test_confirmed_assistant_skills_survive_a_reload_without_silent_additions(self):
+        pipes = SkillTag.objects.create(subcategory=self.skill.subcategory, name="Pipe Fitting")
+        self.worker_profile.skills.set([self.skill])
+        before = SkillTag.objects.count()
+
+        self.authenticate_as(self.worker, "WorkerPassword123!")
+        # What the form sends: new and repeated local skills, the saved one, and an
+        # ESCO-only label that resembles a local skill.
+        for _ in range(2):
+            response = self.client.patch(
+                self.worker_url,
+                {
+                    "skill_input": ["Pipe Fitting", "pipe fitting"],
+                    "skill_ids": [self.skill.id],
+                    "skill_review_input": ["Pipe Fiting"],
+                },
+                format="json",
+            )
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        reloaded = self.client.get(self.worker_url).data["skills"]
+        self.assertCountEqual([skill["id"] for skill in reloaded], [self.skill.id, pipes.id])
+        self.assertEqual(SkillTag.objects.count(), before)
+        self.assertEqual(UnmatchedSkillTerm.objects.get().raw_term, "Pipe Fiting")
+
     def test_review_only_patch_preserves_existing_confirmed_skills(self):
         retained_skill = SkillTag.objects.create(
             subcategory=self.skill.subcategory,

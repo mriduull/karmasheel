@@ -129,6 +129,13 @@ same one in CI, and update both for Python security releases.
    1.5 GiB with all three indexes, against 512 MB on the free plan. The higher
    memory use of the current library versions was accepted for local development
    only.
+5. **Workers' home locations can be inferred.** Do not release employer-facing
+   recommendations with real residential locations. Employers see exact distances
+   and location-based scores: in a synthetic test, distances from three job
+   locations placed a worker within about 2 m. Distance bands alone are not
+   enough. Candidate membership, filtering, ranking, bands, scores and
+   explanations must be protected together, during road-network routing and
+   recommendation integration.
 
 ### Photos stored before uploads were re-encoded
 

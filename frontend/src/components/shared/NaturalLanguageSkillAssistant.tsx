@@ -18,15 +18,17 @@ const RELATION_LABELS: Record<string, string> = {
 
 interface Props {
   context: 'worker' | 'job'
-  onAcceptSkill: (name: string, requirement: OccupationalRequirement) => void
+  /** `escoOnly` names have no local skill: send them for review, never match them automatically. */
+  onAcceptSkill: (name: string, requirement: OccupationalRequirement, escoOnly: boolean) => void
+  /** Where the form already has this skill, if anywhere. The form is the only record of what was added. */
+  selectedAs?: (name: string) => OccupationalRequirement | null
 }
 
-export function NaturalLanguageSkillAssistant({ context, onAcceptSkill }: Props) {
+export function NaturalLanguageSkillAssistant({ context, onAcceptSkill, selectedAs = () => null }: Props) {
   const [text, setText] = useState('')
   const [result, setResult] = useState<OccupationalTextAnalysisResult | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [accepted, setAccepted] = useState<Set<string>>(new Set())
   const [privacyConfirmed, setPrivacyConfirmed] = useState(false)
 
   const submit = async () => {
@@ -34,7 +36,6 @@ export function NaturalLanguageSkillAssistant({ context, onAcceptSkill }: Props)
     setIsProcessing(true)
     setError(null)
     setResult(null)
-    setAccepted(new Set())
     try {
       setResult(await analyzeOccupationalText(text.trim(), context))
     } catch (requestError) {
@@ -55,23 +56,20 @@ export function NaturalLanguageSkillAssistant({ context, onAcceptSkill }: Props)
           name: item.name,
           requirement: item.requirement ?? (context === 'job' ? 'unspecified' : 'claimed') as OccupationalRequirement,
           source: 'Local taxonomy',
+          escoOnly: false,
         })),
         ...result.esco_skill_suggestions.filter((item) => item.confirmation_eligible).map((item) => ({
           key: `esco-${item.concept_uri}`,
           name: item.preferred_label,
           requirement: item.requirement,
           source: 'ESCO only',
+          escoOnly: true,
         })),
       ]
     : []
 
   const confirmableIds = new Set(result?.local_skill_suggestions.map((item) => item.id))
   const reviewOnly = (result?.local_skill_review_suggestions ?? []).filter((item) => !confirmableIds.has(item.id))
-
-  const accept = (key: string, name: string, requirement: OccupationalRequirement) => {
-    onAcceptSkill(name, requirement)
-    setAccepted((current) => new Set(current).add(key))
-  }
 
   return (
     <section className="rounded-md border border-text-secondary/20 bg-surface p-4" aria-label="Natural-language skill assistant">
@@ -130,22 +128,31 @@ export function NaturalLanguageSkillAssistant({ context, onAcceptSkill }: Props)
               <h4 className="text-sm font-semibold text-text-primary">Confirm skill suggestions</h4>
               <ul className="mt-2 flex flex-col gap-2">
                 {suggestions.map((suggestion) => {
-                  const isAdded = accepted.has(suggestion.key)
+                  const selected = selectedAs(suggestion.name)
+                  const isAdded = selected !== null
+                  const accept = (requirement: OccupationalRequirement) =>
+                    onAcceptSkill(suggestion.name, requirement, suggestion.escoOnly)
+                  const otherList = selected === 'required' ? 'preferred' : 'required'
                   const needsChoice = context === 'job' && !isExplicitJobRequirement(suggestion.requirement)
                   return (
                   <li key={suggestion.key} className="flex flex-wrap items-center justify-between gap-2 rounded-sm bg-surface-muted p-2">
                     <span className="text-sm text-text-primary">{suggestion.name} · {needsChoice ? 'requirement not specified' : suggestion.requirement} · {suggestion.source}</span>
                     {needsChoice && !isAdded ? (
                       <div className="flex flex-wrap gap-2">
-                        <Button type="button" onClick={() => accept(suggestion.key, suggestion.name, 'required')}>Add as required</Button>
-                        <Button type="button" onClick={() => accept(suggestion.key, suggestion.name, 'preferred')}>Add as preferred</Button>
+                        <Button type="button" onClick={() => accept('required')}>Add as required</Button>
+                        <Button type="button" onClick={() => accept('preferred')}>Add as preferred</Button>
                       </div>
                     ) : (
-                      <Button
-                        type="button"
-                        disabled={isAdded}
-                        onClick={() => accept(suggestion.key, suggestion.name, suggestion.requirement)}
-                      >{isAdded ? 'Added' : 'Add'}</Button>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          disabled={isAdded}
+                          onClick={() => accept(suggestion.requirement)}
+                        >{isAdded ? 'Added' : 'Add'}</Button>
+                        {context === 'job' && isAdded && (
+                          <Button type="button" variant="secondary" onClick={() => accept(otherList)}>Move to {otherList}</Button>
+                        )}
+                      </div>
                     )}
                   </li>
                   )

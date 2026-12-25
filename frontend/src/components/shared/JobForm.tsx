@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type FormEvent,
-  type SetStateAction,
-} from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useNavigate } from 'react-router-dom'
@@ -24,9 +17,10 @@ import {
   type JobFormValues,
 } from '@/validation/job'
 import { formatWageTypeLabel, formatWorkType, fromDatetimeLocalInputValue, toDatetimeLocalInputValue } from '@/lib/formatters'
+import { includesSkill, replaceSkill, withoutSkills } from '@/lib/skillNames'
 import type { EmployerJobPost, WageType, WorkType } from '@/types/job'
 import type { LocationValue } from '@/types/location'
-import type { JobTaxonomyInferenceRequest, JobTaxonomyMatchedTerm } from '@/types/taxonomy'
+import type { JobTaxonomyInferenceRequest, JobTaxonomyMatchedTerm, OccupationalRequirement } from '@/types/taxonomy'
 import { TextField } from '@/components/primitives/TextField'
 import { Button } from '@/components/primitives/Button'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
@@ -96,6 +90,8 @@ export function JobForm({ mode, job }: JobFormProps) {
   const [preferredSkills, setPreferredSkills] = useState<string[]>(
     () => job?.preferred_skills.map((skill) => skill.name) ?? [],
   )
+  // Confirmed ESCO labels without a local skill: saved for review, never matched automatically.
+  const [escoLabels, setEscoLabels] = useState<string[]>([])
   const [savedJob, setSavedJob] = useState<EmployerJobPost | null>(null)
   const [inferenceInput, setInferenceInput] = useState<JobTaxonomyInferenceRequest | null>(null)
   const [selectedPreviousJobId, setSelectedPreviousJobId] = useState('')
@@ -164,13 +160,13 @@ export function JobForm({ mode, job }: JobFormProps) {
       setInferenceInput({
         title: titleValue,
         description: descriptionValue,
-        required_skills: requiredSkills,
-        preferred_skills: preferredSkills,
+        required_skills: withoutSkills(requiredSkills, escoLabels),
+        preferred_skills: withoutSkills(preferredSkills, escoLabels),
       })
     }, 350)
 
     return () => window.clearTimeout(timeout)
-  }, [descriptionValue, preferredSkills, requiredSkills, titleValue])
+  }, [descriptionValue, escoLabels, preferredSkills, requiredSkills, titleValue])
 
   const inferenceQuery = useQuery({
     queryKey: ['taxonomy', 'infer-job-category', inferenceInput],
@@ -210,17 +206,28 @@ export function JobForm({ mode, job }: JobFormProps) {
     [...(inference?.matched_terms ?? []), ...(inference?.suggested_terms ?? [])]
       .filter((term) => term.source === 'preferred_skill')
 
-  const selectMappedSkill = (
-    match: JobTaxonomyMatchedTerm,
-    skillName: string,
-    setSkills: Dispatch<SetStateAction<string[]>>,
-  ) => {
-    setSkills((skills) => skills.map((skill) =>
-      skill.trim().toLocaleLowerCase() === match.term.trim().toLocaleLowerCase()
-        ? skillName
-        : skill,
-    ))
+  /** A skill is either required or preferred: adding it to one list takes it out of the other. */
+  const changeSkills = (kind: 'required' | 'preferred', next: string[]) => {
+    const [previous, other, setSkills, setOther] =
+      kind === 'required'
+        ? ([requiredSkills, preferredSkills, setRequiredSkills, setPreferredSkills] as const)
+        : ([preferredSkills, requiredSkills, setPreferredSkills, setRequiredSkills] as const)
+    const added = withoutSkills(next, previous)
+    setSkills(next)
+    setOther((current) => withoutSkills(current, added))
+    setEscoLabels((labels) => labels.filter((label) => includesSkill([...next, ...other], label)))
   }
+
+  const acceptSuggestion = (name: string, requirement: OccupationalRequirement, escoOnly: boolean) => {
+    const kind = requirement === 'preferred' ? 'preferred' : 'required'
+    const skills = kind === 'preferred' ? preferredSkills : requiredSkills
+    if (includesSkill(skills, name)) return
+    changeSkills(kind, [...skills, name])
+    if (escoOnly) setEscoLabels((labels) => [...withoutSkills(labels, [name]), name])
+  }
+
+  const selectMappedSkill = (match: JobTaxonomyMatchedTerm, skillName: string, kind: 'required' | 'preferred') =>
+    changeSkills(kind, replaceSkill(kind === 'required' ? requiredSkills : preferredSkills, match.term, skillName))
 
   const duplicatePreviousJob = () => {
     const previousJob = previousJobsQuery.data?.find(
@@ -243,6 +250,7 @@ export function JobForm({ mode, job }: JobFormProps) {
     preferredSkillsRef.current?.clearDraft()
     setRequiredSkills(nextRequiredSkills)
     setPreferredSkills(nextPreferredSkills)
+    setEscoLabels([])
     setInferenceInput({
       title: previousJob.title,
       description: previousJob.description,
@@ -280,11 +288,19 @@ export function JobForm({ mode, job }: JobFormProps) {
       return
     }
 
-    const committedRequiredSkills = requiredSkillsRef.current?.commitDraft() ?? requiredSkills
-    if (committedRequiredSkills === null) return
+    const requiredWithDraft = requiredSkillsRef.current?.commitDraft() ?? requiredSkills
+    if (requiredWithDraft === null) return
 
-    const committedPreferredSkills = preferredSkillsRef.current?.commitDraft() ?? preferredSkills
-    if (committedPreferredSkills === null) return
+    const preferredWithDraft = preferredSkillsRef.current?.commitDraft() ?? preferredSkills
+    if (preferredWithDraft === null) return
+    // A draft committed just now also leaves the other list.
+    const newlyPreferred = withoutSkills(preferredWithDraft, preferredSkills)
+    const newlyRequired = withoutSkills(requiredWithDraft, [...requiredSkills, ...newlyPreferred])
+    const committedRequiredSkills = withoutSkills(requiredWithDraft, newlyPreferred)
+    const committedPreferredSkills = withoutSkills(preferredWithDraft, newlyRequired)
+    const reviewTerms = (skills: string[]) => skills.filter((skill) => includesSkill(escoLabels, skill))
+    const requiredReviewTerms = reviewTerms(committedRequiredSkills)
+    const preferredReviewTerms = reviewTerms(committedPreferredSkills)
 
     const payload = {
       title: values.title,
@@ -306,8 +322,10 @@ export function JobForm({ mode, job }: JobFormProps) {
       application_deadline: values.application_deadline
         ? fromDatetimeLocalInputValue(values.application_deadline)
         : null,
-      required_skills_input: committedRequiredSkills,
-      preferred_skills_input: committedPreferredSkills,
+      required_skills_input: withoutSkills(committedRequiredSkills, escoLabels),
+      preferred_skills_input: withoutSkills(committedPreferredSkills, escoLabels),
+      ...(requiredReviewTerms.length > 0 ? { required_skills_review_input: requiredReviewTerms } : {}),
+      ...(preferredReviewTerms.length > 0 ? { preferred_skills_review_input: preferredReviewTerms } : {}),
     }
 
     try {
@@ -468,22 +486,22 @@ export function JobForm({ mode, job }: JobFormProps) {
           </div>
           <NaturalLanguageSkillAssistant
             context="job"
-            onAcceptSkill={(name, requirement) => {
-              const setter = requirement === 'preferred' ? setPreferredSkills : setRequiredSkills
-              setter((current) => current.some((item) => item.toLocaleLowerCase() === name.toLocaleLowerCase()) ? current : [...current, name])
-            }}
+            onAcceptSkill={acceptSuggestion}
+            selectedAs={(name) =>
+              includesSkill(requiredSkills, name) ? 'required' : includesSkill(preferredSkills, name) ? 'preferred' : null
+            }
           />
-          <SkillChipInput ref={requiredSkillsRef} label="Required skills" value={requiredSkills} onChange={setRequiredSkills} />
+          <SkillChipInput ref={requiredSkillsRef} label="Required skills" value={requiredSkills} onChange={(next) => changeSkills('required', next)} />
           <JobSkillInferenceResults
             matches={requiredSkillMatches}
             selectedSubcategoryId={subcategoryValue ? Number(subcategoryValue) : null}
-            onSelectSkill={(match, skillName) => selectMappedSkill(match, skillName, setRequiredSkills)}
+            onSelectSkill={(match, skillName) => selectMappedSkill(match, skillName, 'required')}
           />
-          <SkillChipInput ref={preferredSkillsRef} label="Preferred skills" value={preferredSkills} onChange={setPreferredSkills} />
+          <SkillChipInput ref={preferredSkillsRef} label="Preferred skills" value={preferredSkills} onChange={(next) => changeSkills('preferred', next)} />
           <JobSkillInferenceResults
             matches={preferredSkillMatches}
             selectedSubcategoryId={subcategoryValue ? Number(subcategoryValue) : null}
-            onSelectSkill={(match, skillName) => selectMappedSkill(match, skillName, setPreferredSkills)}
+            onSelectSkill={(match, skillName) => selectMappedSkill(match, skillName, 'preferred')}
           />
         </div>
         <CategorySelect

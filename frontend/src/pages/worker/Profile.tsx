@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { updateWorkerProfile } from '@/api/endpoints/profiles'
+import { includesSkill, replaceSkill, skillNameKey, withoutSkills } from '@/lib/skillNames'
 import { inferJobTaxonomy } from '@/api/endpoints/taxonomy'
 import { ApiError, toBannerMessage, toFieldErrors } from '@/api/errors'
 import { useWorkerProfile, WORKER_PROFILE_QUERY_KEY } from '@/hooks/useWorkerProfile'
@@ -248,7 +249,6 @@ interface QueuedSkillReview {
   match: WorkerSkillMatch
 }
 
-const skillNameKey = (name: string) => name.trim().toLowerCase()
 const skillMatchKey = (match: WorkerSkillMatch) =>
   `${skillNameKey(match.input_term)}-${match.matched_skill?.id ?? 'unmatched'}`
 
@@ -296,6 +296,8 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
   // phrases. Names are not globally unique, so category-picker choices must
   // never be round-tripped through name-only matching.
   const [skillInput, setSkillInput] = useState<string[]>([])
+  // Confirmed ESCO labels without a local skill: saved for review, never matched automatically.
+  const [escoLabels, setEscoLabels] = useState<string[]>([])
   const [skillInferenceInput, setSkillInferenceInput] =
     useState<JobTaxonomyInferenceRequest | null>(null)
   const [selectedSkills, setSelectedSkills] = useState<SkillTagSummary[]>(profile.skills)
@@ -316,7 +318,8 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
   )
 
   useEffect(() => {
-    if (skillInput.length === 0) {
+    const matchable = withoutSkills(skillInput, escoLabels)
+    if (matchable.length === 0) {
       setSkillInferenceInput(null)
       return
     }
@@ -325,13 +328,13 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
       setSkillInferenceInput({
         title: '',
         description: '',
-        required_skills: skillInput,
+        required_skills: matchable,
         preferred_skills: [],
       })
     }, 350)
 
     return () => window.clearTimeout(timeout)
-  }, [skillInput])
+  }, [escoLabels, skillInput])
 
   const skillInferenceQuery = useQuery({
     queryKey: ['taxonomy', 'infer-worker-skills', skillInferenceInput],
@@ -366,6 +369,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
 
   const markSkillsEdited = (next: string[]) => {
     setSkillInput(next)
+    setEscoLabels((labels) => labels.filter((label) => includesSkill(next, label)))
     setIsSaved(false)
     setUnmatchedTerms([])
     setSubmittedReviewTerms([])
@@ -480,7 +484,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
     // disappear.
     const skillInputForSave = [
       ...reviewableMatches.map((match) => match.input_term),
-      ...committedSkillInput,
+      ...withoutSkills(committedSkillInput, escoLabels),
     ].filter(
       (phrase, index, phrases) =>
         phrases.findIndex(
@@ -490,7 +494,10 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
     const explicitSkillIds = selectedSkills
       .filter((skill) => protectedSkillIds.has(skill.id))
       .map((skill) => skill.id)
-    const requestedReviewTerms = queuedReviews.map((queued) => queued.match.input_term)
+    const requestedReviewTerms = [
+      ...queuedReviews.map((queued) => queued.match.input_term),
+      ...committedSkillInput.filter((phrase) => includesSkill(escoLabels, phrase)),
+    ]
 
     setIsSubmitting(true)
 
@@ -513,6 +520,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
       )
       setSubmittedReviewTerms(requestedReviewTerms)
       setSkillInput([])
+      setEscoLabels([])
       setSelectedSkills(updated.skills)
       setSkillMatches(updated.skill_matches)
       setProtectedSkillIds(
@@ -541,11 +549,13 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
     >
       <NaturalLanguageSkillAssistant
         context="worker"
-        onAcceptSkill={(name) => markSkillsEdited(
-          skillInput.some((item) => skillNameKey(item) === skillNameKey(name))
-            ? skillInput
-            : [...skillInput, name],
-        )}
+        onAcceptSkill={(name, _requirement, escoOnly) => {
+          markSkillsEdited([...withoutSkills(skillInput, [name]), name])
+          if (escoOnly) setEscoLabels((labels) => [...withoutSkills(labels, [name]), name])
+        }}
+        selectedAs={(name) =>
+          includesSkill([...skillInput, ...selectedSkills.map((skill) => skill.name)], name) ? 'claimed' : null
+        }
       />
       <SkillChipInput
         ref={skillInputRef}
@@ -569,9 +579,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
         matches={inferredSkillMatches}
         selectedSubcategoryId={null}
         onSelectSkill={(match, skillName) => {
-          setSkillInput((current) => current.map((phrase) =>
-            skillNameKey(phrase) === skillNameKey(match.term) ? skillName : phrase,
-          ))
+          setSkillInput((current) => replaceSkill(current, match.term, skillName))
           setIsSaved(false)
           setUnmatchedTerms([])
           setSubmittedReviewTerms([])

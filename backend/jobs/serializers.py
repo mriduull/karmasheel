@@ -185,16 +185,23 @@ class JobPostSerializer(serializers.ModelSerializer):
             ("preferred_skills_input", "preferred_skills"),
         )
         skill_errors = {}
+        final_skills = {}
 
         for input_field, relation_name in skill_input_fields:
             if input_field in attrs:
                 # Serializer validation must remain free of database side
                 # effects. Unmatched terms are recorded only after every
                 # field has validated and the job is actually being saved.
+                # Phrases sent for review are never assigned to the job.
+                reviewed = {
+                    preprocess_skill_phrase(phrase)
+                    for phrase in attrs.get(f"{relation_name}_review_input", [])
+                }
                 matched, _ = normalize_skill_phrases(
-                    attrs[input_field],
+                    [p for p in attrs[input_field] if preprocess_skill_phrase(p) not in reviewed],
                     record_unmatched=False,
                 )
+                final_skills[relation_name] = set(matched)
                 invalid_skills = [
                     skill for skill in matched if subcategory and skill.subcategory_id != subcategory.id
                 ]
@@ -217,6 +224,18 @@ class JobPostSerializer(serializers.ModelSerializer):
                         "Supply a replacement skill list when changing the "
                         "subcategory because existing skills belong elsewhere."
                     )
+
+        if final_skills and not skill_errors:
+            for _, relation_name in skill_input_fields:
+                if relation_name not in final_skills:
+                    final_skills[relation_name] = (
+                        set(getattr(self.instance, relation_name).all()) if self.instance else set()
+                    )
+            conflicts = final_skills["required_skills"] & final_skills["preferred_skills"]
+            if conflicts:
+                names = ", ".join(sorted(skill.name for skill in conflicts))
+                field = next(f for f in ("preferred_skills_input", "required_skills_input") if f in attrs)
+                skill_errors[field] = f"A skill cannot be both required and preferred: {names}. Remove it from one list."
 
         if skill_errors:
             raise serializers.ValidationError(skill_errors)

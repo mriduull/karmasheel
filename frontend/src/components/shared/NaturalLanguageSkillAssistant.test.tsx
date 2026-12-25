@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { screen, within } from '@testing-library/react'
@@ -5,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { server } from '@/test/msw/server'
 import { API_ROOT } from '@/test/msw/handlers'
 import { renderWithProviders } from '@/test/utils'
+import type { OccupationalRequirement } from '@/types/taxonomy'
 import { NaturalLanguageSkillAssistant } from './NaturalLanguageSkillAssistant'
 
 describe('NaturalLanguageSkillAssistant', () => {
@@ -41,7 +43,7 @@ describe('NaturalLanguageSkillAssistant', () => {
     expect(screen.getByText(/Needs manual review: panel work/)).toBeInTheDocument()
     expect(onAccept).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Add' }))
-    expect(onAccept).toHaveBeenCalledWith('House Wiring', 'required')
+    expect(onAccept).toHaveBeenCalledWith('House Wiring', 'required', false)
   })
 
   it('keeps manual workflow available after an API failure', async () => {
@@ -111,7 +113,7 @@ describe('NaturalLanguageSkillAssistant', () => {
     expect(add).toHaveLength(1)
     expect(screen.queryByText(/painting (ability|excluded|not_mandatory|unspecified)|plumber/)).not.toBeInTheDocument()
     await user.click(add[0])
-    expect(onAccept).toHaveBeenCalledExactlyOnceWith('First Aid Response', 'preferred')
+    expect(onAccept).toHaveBeenCalledExactlyOnceWith('First Aid Response', 'preferred', false)
   })
 
   it('discloses external processing without claiming one specific provider', async () => {
@@ -138,7 +140,20 @@ describe('NaturalLanguageSkillAssistant', () => {
       })),
     )
     const user = userEvent.setup()
-    renderWithProviders(<NaturalLanguageSkillAssistant context="job" onAcceptSkill={onAccept} />)
+    function Form() {
+      const [selected, setSelected] = useState<OccupationalRequirement | null>(null)
+      return (
+        <NaturalLanguageSkillAssistant
+          context="job"
+          selectedAs={() => selected}
+          onAcceptSkill={(...args) => {
+            onAccept(...args)
+            setSelected(args[1])
+          }}
+        />
+      )
+    }
+    renderWithProviders(<Form />)
     await user.type(screen.getByLabelText('Describe the work needed'), 'house wiring')
     await user.click(screen.getByRole('checkbox'))
     await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
@@ -146,7 +161,7 @@ describe('NaturalLanguageSkillAssistant', () => {
     expect(screen.queryByRole('button', { name: 'Add' })).not.toBeInTheDocument()
     expect(onAccept).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: button }))
-    expect(onAccept).toHaveBeenCalledExactlyOnceWith('House Wiring', expected)
+    expect(onAccept).toHaveBeenCalledExactlyOnceWith('House Wiring', expected, false)
     expect(screen.getByRole('button', { name: 'Added' })).toBeDisabled()
   })
 
@@ -191,7 +206,24 @@ describe('NaturalLanguageSkillAssistant', () => {
       expect(within(list).queryByRole('button')).not.toBeInTheDocument()
       expect(screen.queryByText(/0\.9123/)).not.toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Add' }))
-      expect(onAccept).toHaveBeenCalledExactlyOnceWith('Fish Cleaning', 'claimed')
+      expect(onAccept).toHaveBeenCalledExactlyOnceWith('Fish Cleaning', 'claimed', false)
+    })
+
+    it('offers no way to add skills whose contradiction check was unavailable', async () => {
+      const { onAccept } = await analyze({
+        contradiction_check: 'unavailable',
+        local_skill_review_suggestions: [{ ...review(1, 'General Cooking', 'related'), review_reason: 'contradiction_not_checked' }],
+        esco_skill_suggestions: [{
+          concept_uri: 'esco:1', preferred_label: 'prepare fish', input_phrase: 'cook fish', relation: 'related',
+          requirement: 'claimed', evidence: 'explicit', confirmation_eligible: false, exact_requirement_eligible: false,
+          mapping_status: 'non_equivalent_review_only', review_reason: 'contradiction_not_checked',
+        }],
+        negated_skills: [{ phrase: 'cook meat', normalized_english: 'cook meat' }],
+        unresolved_terms: ['cook fish'],
+      })
+      expect(await screen.findByText(/General Cooking/)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^Add/ })).not.toBeInTheDocument()
+      expect(onAccept).not.toHaveBeenCalled()
     })
 
     it('explains unavailable similar-skill suggestions without internal details', async () => {

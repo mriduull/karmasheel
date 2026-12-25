@@ -31,6 +31,8 @@ export function JobSkillDecisionScreen({ job: initialJob, wasCreated }: JobSkill
   const [preferredNames, setPreferredNames] = useState(() => job.preferred_skills.map((skill) => skill.name))
   const [requiredMatches, setRequiredMatches] = useState(() => reviewable(job.required_skill_matches))
   const [preferredMatches, setPreferredMatches] = useState(() => reviewable(job.preferred_skill_matches))
+  // Matches the employer replaced or sent for review; the others still support their skill.
+  const [discarded, setDiscarded] = useState<SkillMatch[]>([])
   const [requiredReviews, setRequiredReviews] = useState<string[]>([])
   const [preferredReviews, setPreferredReviews] = useState<string[]>([])
   const [isSaving, setIsSaving] = useState(false)
@@ -46,28 +48,40 @@ export function JobSkillDecisionScreen({ job: initialJob, wasCreated }: JobSkill
     else setPreferredMatches(updater)
   }
 
+  /** Whether another phrase, such as an exact name, also stands for this match's skill. */
+  const isKeptByAnotherPhrase = (kind: SkillKind, match: SkillMatch) =>
+    (kind === 'required' ? job.required_skill_matches : job.preferred_skill_matches).some(
+      (candidate) =>
+        candidate !== match &&
+        !discarded.includes(candidate) &&
+        candidate.matched_skill?.id === match.matched_skill?.id,
+    )
+
   const accept = (kind: SkillKind, match: SkillMatch) => {
     updateMatches(kind, (matches) => matches.filter((candidate) => candidate !== match))
   }
 
   const choose = (kind: SkillKind, match: SkillMatch, replacement: SkillTagSummary) => {
-    const matchedName = match.matched_skill?.name
+    const matchedName = isKeptByAnotherPhrase(kind, match) ? undefined : match.matched_skill?.name
+    const otherKind = kind === 'required' ? 'preferred' : 'required'
     updateNames(kind, (names) => {
       const withoutMatch = matchedName ? names.filter((name) => name !== matchedName) : names
       return withoutMatch.includes(replacement.name) ? withoutMatch : [...withoutMatch, replacement.name]
     })
+    // A skill is either required or preferred; the latest choice wins.
+    updateNames(otherKind, (names) => names.filter((name) => name !== replacement.name))
+    updateMatches(otherKind, (matches) =>
+      matches.filter((candidate) => candidate.matched_skill?.id !== replacement.id))
     updateMatches(kind, (matches) => matches.filter((candidate) => candidate !== match))
+    setDiscarded((current) => [...current, match])
   }
 
   const requestReview = (kind: SkillKind, match: SkillMatch) => {
-    const matches = kind === 'required' ? requiredMatches : preferredMatches
     const matchedSkill = match.matched_skill
-    const anotherPhraseKeepsSkill = Boolean(
-      matchedSkill && matches.some((candidate) => candidate !== match && candidate.matched_skill?.id === matchedSkill.id),
-    )
-    if (matchedSkill && !anotherPhraseKeepsSkill) {
+    if (matchedSkill && !isKeptByAnotherPhrase(kind, match)) {
       updateNames(kind, (names) => names.filter((name) => name !== matchedSkill.name))
     }
+    setDiscarded((current) => [...current, match])
     updateMatches(kind, (current) => current.filter((candidate) => candidate !== match))
     if (kind === 'required') {
       setRequiredReviews((terms) => terms.includes(match.input_term) ? terms : [...terms, match.input_term])
@@ -122,7 +136,7 @@ export function JobSkillDecisionScreen({ job: initialJob, wasCreated }: JobSkill
         </div>
       ))}
       <UnmatchedTermNotice terms={[...job.unmatched_required_terms, ...job.unmatched_preferred_terms]} />
-      {!isFinished && (cards.length > 0 || requiredReviews.length > 0 || preferredReviews.length > 0) && (
+      {!isFinished && (cards.length > 0 || discarded.length > 0) && (
         <Button type="button" onClick={saveDecisions} isLoading={isSaving} className="self-start">
           Save skill decisions
         </Button>

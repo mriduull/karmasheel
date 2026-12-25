@@ -230,6 +230,100 @@ describe('JobForm', () => {
       })
     })
 
+    it('keeps each skill in one list, whether it came from the assistant or was typed', async () => {
+      const user = userEvent.setup()
+      const bodies: Array<Record<string, unknown>> = []
+      const analysis = (requirement: string) => ({
+        language: 'en', provider_used: true, provider_error: null,
+        local_skill_suggestions: [
+          { id: 2, name: 'House Wiring', category: 'Construction', subcategory: 'Electrical', input_phrase: 'wiring', requirement, evidence: 'explicit' },
+          { id: 3, name: 'Fan Installation', category: 'Construction', subcategory: 'Electrical', input_phrase: 'fans', requirement: 'preferred', evidence: 'explicit' },
+        ],
+        esco_skill_suggestions: [{
+          concept_uri: 'esco:1', preferred_label: 'lay pipe installation', input_phrase: 'lay pipes', relation: 'equivalent',
+          requirement: 'preferred', evidence: 'explicit', confirmation_eligible: true, exact_requirement_eligible: false,
+          mapping_status: 'equivalent_pending_confirmation',
+        }],
+        occupation_suggestions: [], unresolved_terms: [], negated_skills: [], requires_confirmation: true,
+      })
+      let requirement = 'required'
+      server.use(
+        http.post(`${API_ROOT}/taxonomy/analyze-occupational-text/`, () => HttpResponse.json(analysis(requirement))),
+        http.post(`${API_ROOT}/jobs/`, async ({ request }) => {
+          bodies.push((await request.json()) as Record<string, unknown>)
+          return HttpResponse.json(buildEmployerJobFixture({ unmatched_preferred_terms: ['lay pipe installation'] }))
+        }),
+      )
+      renderWithProviders(<JobForm mode="create" />)
+      await fillRequiredBasics(user)
+      await user.type(screen.getByLabelText('Describe the work needed'), 'wiring, fans, pipes')
+      await user.click(screen.getByRole('checkbox', { name: /I removed names/ }))
+      const row = (text: RegExp) => within(screen.getByText(text).closest('li') as HTMLElement)
+      const chips = (kind: string) =>
+        within(screen.queryByRole('list', { name: `${kind} skills waiting to be saved` }) ?? document.createElement('ul'))
+          .queryAllByRole('listitem').map((item) => item.textContent)
+
+      await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
+      await screen.findByText(/House Wiring · required/)
+      await user.click(row(/House Wiring · required/).getByRole('button', { name: 'Add' }))
+      await user.click(row(/Fan Installation · preferred/).getByRole('button', { name: 'Add' }))
+      await user.click(row(/lay pipe installation · preferred/).getByRole('button', { name: 'Add' }))
+      await user.click(row(/lay pipe installation · preferred/).getByRole('button', { name: 'Move to required' }))
+      expect([chips('Required'), chips('Preferred')]).toEqual([['House Wiring', 'lay pipe installation'], ['Fan Installation']])
+
+      // A new analysis with another label changes nothing until the employer moves the skill.
+      requirement = 'preferred'
+      await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
+      await screen.findByText(/House Wiring · preferred/)
+      expect(row(/House Wiring · preferred/).getByRole('button', { name: 'Added' })).toBeDisabled()
+      expect(chips('Required')).toContain('House Wiring')
+      await user.click(row(/House Wiring · preferred/).getByRole('button', { name: 'Move to preferred' }))
+      expect([chips('Required'), chips('Preferred')]).toEqual([['lay pipe installation'], ['Fan Installation', 'House Wiring']])
+
+      // Typing it under the other heading, without pressing Add, moves it too.
+      await user.type(screen.getByLabelText('Required skills'), 'fan installation')
+      await user.click(screen.getByRole('button', { name: 'Publish job' }))
+      await waitFor(() => expect(bodies).toHaveLength(1))
+      expect(bodies[0]).toMatchObject({
+        required_skills_input: ['fan installation'],
+        preferred_skills_input: ['House Wiring'],
+        required_skills_review_input: ['lay pipe installation'],
+      })
+      expect(bodies[0]).not.toHaveProperty('preferred_skills_review_input')
+    }, 30_000)
+
+    it('replacing one automatic match keeps a skill that was also entered by name', async () => {
+      const user = userEvent.setup()
+      const wiring = { id: 2, name: 'House Wiring', subcategory: 'Electrical' }
+      const breaker = { id: 3, name: 'Circuit Breaker Installation', subcategory: 'Electrical', confidence: 80 }
+      const saved = buildEmployerJobFixture({
+        required_skills: [wiring],
+        preferred_skills: [breaker],
+        required_skill_matches: [
+          { input_term: 'House Wiring', method: 'exact_name', confidence: 100, matched_skill: wiring, matched_skill_was_selected: true, suggestions: [] },
+          { input_term: 'house wireing', method: 'fuzzy', confidence: 92, matched_skill: wiring, matched_skill_was_selected: true, suggestions: [breaker] },
+        ],
+      })
+      let decision: unknown = null
+      server.use(
+        http.post(`${API_ROOT}/jobs/`, () => HttpResponse.json(saved)),
+        http.patch(`${API_ROOT}/jobs/${saved.id}/`, async ({ request }) => {
+          decision = await request.json()
+          return HttpResponse.json(saved)
+        }),
+      )
+      renderWithProviders(<JobForm mode="create" />)
+      await fillRequiredBasics(user)
+      await user.click(screen.getByRole('button', { name: 'Publish job' }))
+      await user.click(await screen.findByRole('button', { name: /^Circuit Breaker Installation/ }))
+      const save = screen.queryByRole('button', { name: 'Save skill decisions' })
+      expect(save).toBeInTheDocument()
+      await user.click(save as HTMLElement)
+      await waitFor(() => expect(decision).toMatchObject({
+        required_skills_input: ['House Wiring', 'Circuit Breaker Installation'], preferred_skills_input: [],
+      }))
+    })
+
     it('places skill inputs before category and explains automatic taxonomy mapping', async () => {
       renderWithProviders(<JobForm mode="create" />)
 

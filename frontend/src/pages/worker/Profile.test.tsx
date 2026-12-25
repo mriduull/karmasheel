@@ -274,6 +274,65 @@ describe('WorkerProfile', () => {
     expect(JSON.stringify(capturedBody)).not.toContain('General Repair')
   })
 
+  it('keeps confirmed skills through repeated analyses, a save and a reload', async () => {
+    const user = userEvent.setup()
+    const wiring = { id: 2, name: 'House Wiring', subcategory: 'Electrical' }
+    const pipes = { id: 5, name: 'Pipe Fitting', subcategory: 'Plumbing' }
+    let stored = buildWorkerProfileFixture({ skills: [wiring] })
+    const bodies: Array<Record<string, unknown>> = []
+    const local = (skill: typeof wiring) => ({ ...skill, category: 'Work', input_phrase: skill.name, requirement: 'claimed', evidence: 'explicit' })
+    server.use(
+      http.get(`${API_ROOT}/profiles/worker/me/`, () => HttpResponse.json(stored)),
+      http.patch(`${API_ROOT}/profiles/worker/me/`, async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>)
+        stored = buildWorkerProfileFixture({ skills: [wiring, pipes] })
+        return HttpResponse.json(stored)
+      }),
+      http.post(`${API_ROOT}/taxonomy/analyze-occupational-text/`, () => HttpResponse.json({
+        language: 'en', provider_used: true, provider_error: null,
+        local_skill_suggestions: [local(wiring), local(pipes)],
+        esco_skill_suggestions: [{
+          concept_uri: 'esco:1', preferred_label: 'lay pipe installation', input_phrase: 'lay pipes', relation: 'equivalent',
+          requirement: 'claimed', evidence: 'explicit', confirmation_eligible: true, exact_requirement_eligible: false,
+          mapping_status: 'equivalent_pending_confirmation',
+        }],
+        occupation_suggestions: [], unresolved_terms: [], negated_skills: [], requires_confirmation: true,
+      })),
+    )
+    const view = renderWithProviders(<WorkerProfile />)
+    await user.type(await screen.findByLabelText('Describe your work experience'), 'I do wiring and pipes')
+    await user.click(screen.getByRole('checkbox', { name: /I removed names/ }))
+    const row = (text: RegExp) => within(screen.getByText(text).closest('li') as HTMLElement)
+    const analyze = async () => {
+      await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
+      await screen.findByText(/Pipe Fitting · claimed/)
+    }
+
+    await analyze()
+    // Already on the profile, so there is nothing to add.
+    expect(row(/House Wiring · claimed/).getByRole('button')).toBeDisabled()
+    await user.click(row(/Pipe Fitting · claimed/).getByRole('button', { name: 'Add' }))
+    await analyze()
+    expect(row(/Pipe Fitting · claimed/).getByRole('button', { name: 'Added' })).toBeDisabled()
+
+    // A removed skill can be added again.
+    await user.click(screen.getByRole('button', { name: 'Remove Pipe Fitting' }))
+    await user.click(row(/Pipe Fitting · claimed/).getByRole('button', { name: 'Add' }))
+    await user.click(row(/lay pipe installation · claimed/).getByRole('button', { name: 'Add' }))
+
+    const form = screen.getByLabelText('Your skills').closest('form') as HTMLFormElement
+    await user.click(within(form).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).toEqual({
+      skill_input: ['Pipe Fitting'], skill_ids: [2], skill_review_input: ['lay pipe installation'],
+    })
+
+    view.unmount()
+    renderWithProviders(<WorkerProfile />)
+    const saved = await screen.findByRole('list', { name: 'Selected standardized skills' })
+    expect(within(saved).getAllByRole('listitem')).toHaveLength(2)
+  })
+
   it('explains that added skill chips are waiting to be matched on save', async () => {
     const user = userEvent.setup()
 
