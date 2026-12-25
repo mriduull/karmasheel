@@ -1,12 +1,12 @@
 import '@/i18n'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { axe } from 'jest-axe'
 import { server } from '@/test/msw/server'
 import { API_ROOT } from '@/test/msw/handlers'
-import { renderWithProviders } from '@/test/utils'
+import { renderWithProviders, resetAuthStore, setAuthenticatedUser } from '@/test/utils'
 import { CATEGORY_FIXTURES, SUBCATEGORY_FIXTURES, buildJobFixture } from '@/test/fixtures'
 import { JobBrowse } from './JobBrowse'
 
@@ -25,6 +25,69 @@ function mockTaxonomy() {
 }
 
 describe('JobBrowse', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    resetAuthStore()
+  })
+
+  it("filters by a worker's browsing location without changing their saved profile", async () => {
+    mockTaxonomy()
+    setAuthenticatedUser({
+      id: 1,
+      username: 'demo_worker',
+      email: 'worker@example.com',
+      phone_number: '9800000000',
+      role: 'WORKER',
+      is_contact_verified: true,
+    })
+    const getCurrentPosition = vi.fn((success) => {
+      success({ coords: { latitude: 27.123456789, longitude: 85.987654321, accuracy: 25 } })
+    })
+    vi.stubGlobal('navigator', { ...navigator, geolocation: { getCurrentPosition } })
+    const browseUrls: URL[] = []
+    const profileRequests: string[] = []
+    server.use(
+      http.get(`${API_ROOT}/jobs/browse/`, ({ request }) => {
+        browseUrls.push(new URL(request.url))
+        return HttpResponse.json([buildJobFixture()])
+      }),
+      http.all(`${API_ROOT}/profiles/*`, ({ request }) => {
+        profileRequests.push(request.method)
+        return HttpResponse.json({})
+      }),
+    )
+
+    const user = userEvent.setup()
+    renderWithProviders(<JobBrowse />, { route: '/jobs' })
+    await user.click(screen.getByRole('button', { name: 'Use my location' }))
+
+    expect(await screen.findByText(/showing jobs within 10 km.*not saved/i)).toBeInTheDocument()
+    await waitFor(() => expect(browseUrls.at(-1)?.searchParams.get('max_distance_km')).toBe('10'))
+    expect(browseUrls.at(-1)?.searchParams.get('latitude')).toBe('27.123457')
+    expect(browseUrls.at(-1)?.searchParams.get('longitude')).toBe('85.987654')
+
+    await user.selectOptions(screen.getByLabelText('Maximum distance'), '20')
+    await waitFor(() => expect(browseUrls.at(-1)?.searchParams.get('max_distance_km')).toBe('20'))
+    expect(profileRequests).toEqual([])
+  })
+
+  it('keeps browsing usable when location permission is denied', async () => {
+    mockTaxonomy()
+    const getCurrentPosition = vi.fn((_success, failure) => {
+      failure({ code: 1, PERMISSION_DENIED: 1 })
+    })
+    vi.stubGlobal('navigator', { ...navigator, geolocation: { getCurrentPosition } })
+    server.use(http.get(`${API_ROOT}/jobs/browse/`, () => HttpResponse.json([buildJobFixture()])))
+
+    const user = userEvent.setup()
+    renderWithProviders(<JobBrowse />, { route: '/jobs' })
+    await user.click(screen.getByRole('button', { name: 'Use my location' }))
+
+    expect(await screen.findByText(/location permission is blocked/i)).toBeInTheDocument()
+    expect(await screen.findByText('House Wiring for New Apartment Block')).toBeInTheDocument()
+    expect(screen.getByLabelText('Maximum distance')).toBeDisabled()
+  })
+
   it('treats the browse response as a bare array and renders a job card per entry', async () => {
     mockTaxonomy()
     server.use(

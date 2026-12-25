@@ -89,7 +89,6 @@ export function EmployerRecommendations() {
                       <p className="text-lg font-semibold text-text-primary">
                         {recommendation.worker.username}
                       </p>
-                      <p className="text-sm text-text-secondary">{recommendation.worker.address}</p>
                       <p className="text-sm text-text-secondary">
                         {recommendation.worker.experience_years} year
                         {recommendation.worker.experience_years === 1 ? '' : 's'} experience ·{' '}

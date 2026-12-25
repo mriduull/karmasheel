@@ -646,6 +646,18 @@ class ActiveJobBrowseFilterTests(JobPostAPITestsBase):
         self.other_subcategory_job.category = self.category
         self.other_subcategory_job.save()
 
+    def test_browsing_from_another_place_does_not_change_the_saved_location(self):
+        self.authenticate_as(self.worker_user, "WorkerPassword123!")
+        response = self.client.get(
+            self.browse_url, {"latitude": "28.209600", "longitude": "83.985600", "max_distance_km": "5"}
+        )
+        self.assertEqual([job["id"] for job in response.data], [self.far_job.id])
+        self.worker_profile.refresh_from_db()
+        self.assertEqual(
+            (self.worker_profile.latitude, self.worker_profile.longitude),
+            (Decimal("27.700000"), Decimal("85.330000")),
+        )
+
     def test_browse_only_returns_active_jobs_within_radius(self):
         self.authenticate_as(self.worker_user, "WorkerPassword123!")
         response = self.client.get(self.browse_url)

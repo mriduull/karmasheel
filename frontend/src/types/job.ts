@@ -102,17 +102,14 @@ export interface JobCreatePayload {
  */
 /**
  * jobs/serializers.py:WorkerCandidateSerializer — GET /api/jobs/<id>/candidates/,
- * the coarse, unscored candidate list. Deliberately has no phone number and
- * no score/ranking field at all — never synthesize one client-side; this
+ * the coarse, unscored candidate list. Deliberately has no phone number,
+ * address or coordinates, and no score/ranking field at all — never synthesize one client-side; this
  * endpoint is a pre-filter, not a ranking (see RecommendedWorkerSummary in
  * types/recommendation.ts for the scored equivalent).
  */
 export interface WorkerCandidate {
   id: number
   username: string
-  address: string
-  latitude: string | null
-  longitude: string | null
   experience_years: number
   is_available: boolean
   expected_wage: string | null

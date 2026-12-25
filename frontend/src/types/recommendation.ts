@@ -78,12 +78,11 @@ export interface RecommendedJobSummary {
 }
 
 /** recommendations/serializers.py:RecommendedWorkerSerializer — no phone
- * number or other private contact detail; never add a "contact this worker"
- * affordance from this shape. */
+ * number, address, coordinates or other private contact detail; never add
+ * a "contact this worker" affordance from this shape. */
 export interface RecommendedWorkerSummary {
   id: number
   username: string
-  address: string
   experience_years: number
   is_available: boolean
   expected_wage: string | null

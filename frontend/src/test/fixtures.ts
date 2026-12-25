@@ -235,7 +235,6 @@ export function buildWorkerRecommendationFixture(
     worker: {
       id: 3,
       username: 'demo_worker_electrician',
-      address: 'Koteshwor, Kathmandu',
       experience_years: 6,
       is_available: true,
       expected_wage: '1200.00',
@@ -289,9 +288,6 @@ export function buildWorkerCandidateFixture(overrides: Partial<WorkerCandidate> 
   return {
     id: 3,
     username: 'demo_worker_electrician',
-    address: 'Koteshwor, Kathmandu',
-    latitude: '27.677800',
-    longitude: '85.348800',
     experience_years: 6,
     is_available: true,
     expected_wage: '1200.00',

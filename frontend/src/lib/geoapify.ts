@@ -37,6 +37,10 @@ export const GEOAPIFY_TILE_URL_TEMPLATE =
 
 const RESULT_LIMIT = 5
 
+/** Rounds to 0.1° (about 11 km). The map often opens on a saved home, and
+ * ranking suggestions by proximity needs only the general area. */
+const coarse = (coordinate: number) => Number(coordinate.toFixed(1))
+
 function apiKey(): string | undefined {
   return import.meta.env.VITE_GEOAPIFY_API_KEY as string | undefined
 }
@@ -126,8 +130,8 @@ function toSearchResult(props: Record<string, unknown>): LocationSearchResult | 
 
 export interface SearchPlacesOptions {
   signal: AbortSignal
-  /** Biases results toward this point (typically the map's current
-   * center) without excluding the rest of Nepal. Defaults to the
+  /** Biases results toward the general area of this point (typically the
+   * map's current center; rounded before it is sent) without excluding the rest of Nepal. Defaults to the
    * Kathmandu Valley. */
   bias?: { latitude: number; longitude: number }
 }
@@ -142,15 +146,16 @@ export async function searchPlaces(query: string, options: SearchPlacesOptions):
   const trimmed = query.trim()
   if (trimmed.length < 3) return []
 
-  const bias = options.bias ?? NEPAL_DEFAULT_CENTER
-  const cacheKey = `${trimmed.toLowerCase()}|${bias.latitude.toFixed(2)},${bias.longitude.toFixed(2)}`
+  const { latitude, longitude } = options.bias ?? NEPAL_DEFAULT_CENTER
+  const bias = `proximity:${coarse(longitude)},${coarse(latitude)}`
+  const cacheKey = `${trimmed.toLowerCase()}|${bias}`
   const cached = searchCache.get(cacheKey)
   if (cached) return cached
 
   const params = new URLSearchParams({
     text: trimmed,
     filter: 'countrycode:np',
-    bias: `proximity:${bias.longitude},${bias.latitude}`,
+    bias,
     limit: String(RESULT_LIMIT),
     format: 'json',
   })
