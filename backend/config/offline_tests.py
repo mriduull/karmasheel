@@ -40,6 +40,7 @@ def offline_ai_settings(current):
         "EMBEDDINGS": {
             **current["EMBEDDINGS"],
             "ENABLED": False,
+            "PRELOAD": False,
             "INDEX_DIR": "/tmp/karmasheel-test-embeddings-index-unused",
         },
     }

@@ -71,8 +71,35 @@ charge. Requests never download the model. A failed model load is retried after 
 an index is reloaded when its files change. Staleness is checked per request: by content hash for
 local skills, and by release and concept count for ESCO.
 
-**Before enabling:** the first request in each worker loads the model and indexes, which took about
-30 seconds here. Warm it first, or it may exceed the request timeout.
+**Before enabling:** loading the model and indexes takes about 40 seconds of CPU time per process
+here. Without the warm-up below, the first analysis in each process waits for it.
+
+### Warm-up and readiness
+
+`EMBEDDINGS_PRELOAD=True` loads the ESCO labels, both indexes and the model in a background thread
+when a server process starts, then runs one synthetic query (`taxonomy/semantic_warmup.py`). It is
+off by default and does nothing while `EMBEDDINGS_ENABLED` is false. Requests that need E5 before it
+finishes wait for the same load. A failure is logged and leaves the lexical path in charge.
+
+`/api/readiness/` reports `semantic` for the process that answers. It never changes the HTTP status:
+
+| Value | Meaning |
+|---|---|
+| `disabled` | `EMBEDDINGS_ENABLED` is false |
+| `loading` | No attempt has finished. Without the warm-up, it stays so until an analysis first needs E5 |
+| `ready` | The latest attempt worked. One usable index is enough; the log names a skipped one |
+| `failed` | The latest attempt did not work. It changes once a later analysis succeeds |
+
+| Server | Where the warm-up starts |
+|---|---|
+| `runserver` | The serving process, from `config/wsgi.py`. Every code change restarts it and loads again |
+| Gunicorn, started in the repository root | Each worker, from `post_worker_init` in `gunicorn.conf.py` |
+| Gunicorn started elsewhere | Not started, unless you pass `--config` with the path of `gunicorn.conf.py` |
+
+Tests and other management commands never start it. Each Gunicorn worker holds its own copy, about
+1.4 GiB, so use one worker unless memory allows more. **Never load or run the model in Gunicorn's
+master process:** PyTorch's threads do not survive a fork, and the workers hang. The hook avoids this
+even with `--preload`, but `--preload` saves no model memory and is not a supported configuration.
 
 ### Optional installation
 

@@ -415,6 +415,9 @@ if GROQ_NLP["MAX_RETRIES"] != 0:
 # recommendation ranking does not use it. See docs/E5_SEMANTIC_RETRIEVAL.md.
 EMBEDDINGS = {
     "ENABLED": env_bool("EMBEDDINGS_ENABLED", False),
+    # Load the model and indexes in the background when a server process starts.
+    # Has no effect unless ENABLED is true. See taxonomy/semantic_warmup.py.
+    "PRELOAD": env_bool("EMBEDDINGS_PRELOAD", False),
     "MODEL_ID": os.getenv("EMBEDDINGS_MODEL_ID", "intfloat/multilingual-e5-small").strip(),
     # Pinned revision (commit hash) on the official model repository, recorded
     # 2026-12-19. Override via EMBEDDINGS_MODEL_REVISION for a verified update.

@@ -87,7 +87,9 @@ class Encoder:
         return np.array([self.vectors.get(NEAREST.get(text), other) for text in texts], dtype=np.float32)
 
 
-class SemanticIntegrationTests(TestCase):
+class SemanticIndexTestCase(TestCase):
+    """Synthetic taxonomy, indexes and encoder."""
+
     @classmethod
     def setUpTestData(cls):
         subcategory = Subcategory.objects.create(category=Category.objects.create(name="Work"), name="General")
@@ -132,6 +134,8 @@ class SemanticIntegrationTests(TestCase):
     def names(self, result, key="local_skill_suggestions"):
         return [item["name"] for item in result[key]]
 
+
+class SemanticIntegrationTests(SemanticIndexTestCase):
     # -- resolution --------------------------------------------------------
 
     def test_nepali_food_cooking_resolves_to_the_local_skill(self):

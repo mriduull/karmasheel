@@ -212,7 +212,10 @@ gunicorn --chdir backend config.wsgi:application \
 The same start command is recorded in the root `Procfile`. Configure the
 platform liveness probe as `/api/health/` and readiness probe as
 `/api/readiness/`. Readiness returns `503` if a real `SELECT 1` database query
-fails.
+fails. Its `semantic` field is informational and never changes the HTTP status; see
+[Warm-up and readiness](E5_SEMANTIC_RETRIEVAL.md#warm-up-and-readiness).
+
+Run Gunicorn from the repository root, as above, so that it reads `gunicorn.conf.py`.
 
 After the first release, open a secure one-off provider shell and run:
 

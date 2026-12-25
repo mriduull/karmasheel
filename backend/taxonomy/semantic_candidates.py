@@ -28,10 +28,12 @@ ENGLISH_DEPTH, PHRASE_DEPTH, LEXICAL_DEPTH = 4, 2, 2
 MODEL_RETRY_SECONDS = 300
 
 DISABLED, NOT_NEEDED, USED, UNAVAILABLE = "disabled", "not_needed", "used", "unavailable"
+LOADING, READY, FAILED = "loading", "ready", "failed"  # process status; see status()
 
 _LOCK = threading.Lock()
 _INDEXES = {}  # corpus -> (file signature, LoadedIndex or the EmbeddingError it raised)
 _model_retry_at = 0.0
+_last_outcome = None  # READY or FAILED: how the latest attempt in this process ended
 
 
 @dataclass
@@ -44,9 +46,19 @@ def is_enabled():
     return EmbeddingConfig.from_settings().enabled
 
 
+def status():
+    """Whether this process can use semantic retrieval, without loading or querying anything.
+
+    ``loading`` lasts until the first attempt ends. Without a warm-up, that attempt is the
+    first analysis that needs semantic retrieval. ``failed`` lasts until an attempt succeeds.
+    """
+    return (_last_outcome or LOADING) if is_enabled() else DISABLED
+
+
 def reset_cache():
     """Forget loaded indexes and past failures. Test-only helper."""
-    global _model_retry_at
+    global _last_outcome, _model_retry_at
+    _last_outcome = None
     with _LOCK:
         _INDEXES.clear()
         _model_retry_at = 0.0
@@ -182,6 +194,7 @@ def retrieve_skill_candidates(phrases):
     ``candidates`` lines up with ``phrases``; entries are ``None`` where semantic
     retrieval was not attempted or not available. Never raises.
     """
+    global _last_outcome
     nothing = [None] * len(phrases)
     if not is_enabled():
         return DISABLED, nothing
@@ -194,9 +207,11 @@ def retrieve_skill_candidates(phrases):
     except EmbeddingError as exc:
         logger.warning("Semantic retrieval is unavailable (%s).", exc.code)
         found = None
-    except Exception:  # optional feature: a model runtime error must not fail the analysis
-        logger.exception("Semantic retrieval failed.")
+    except Exception as exc:  # optional feature: a model runtime error must not fail the analysis
+        # The type only: messages and tracebacks can hold private paths or connection details.
+        logger.error("Semantic retrieval failed (%s).", type(exc).__name__)
         found = None
+    _last_outcome = FAILED if found is None else READY
     if found is None:
         return UNAVAILABLE, nothing
     return USED, [*found, *nothing[len(found):]]

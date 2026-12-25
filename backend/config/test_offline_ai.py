@@ -32,6 +32,7 @@ LIVE_ENVIRONMENT = {
     "GEMINI_QUOTA_LEDGER_PATH": "/nonexistent/gemini-ledger.json",
     "GEMINI_CIRCUIT_BREAKER_PATH": "/nonexistent/gemini-breaker.json",
     "EMBEDDINGS_ENABLED": "True",
+    "EMBEDDINGS_PRELOAD": "True",
 }
 
 # These once depended on .env; the last one sent a real request.
@@ -178,6 +179,7 @@ class LiveEnvironmentTests(SimpleTestCase):
                 loaded = self.load(module)
                 self.assertIs(loaded["NLP_ENABLED"], False)
                 self.assertIs(loaded["EMBEDDINGS"]["ENABLED"], False)
+                self.assertIs(loaded["EMBEDDINGS"]["PRELOAD"], False)
                 for name in ("GROQ_NLP", "GEMINI_NLP"):
                     self.assertIs(loaded[name]["ENABLED"], False)
                 self.assertNotIn(FAKE_KEY, json.dumps(loaded))

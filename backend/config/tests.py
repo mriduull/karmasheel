@@ -83,7 +83,7 @@ class ReadinessTests(TestCase):
         response = self.client.get(reverse("readiness"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"status": "ready"})
+        self.assertEqual(response.json(), {"status": "ready", "semantic": "disabled"})
 
     def test_readiness_returns_503_when_the_database_is_unavailable(self):
         with patch.object(
