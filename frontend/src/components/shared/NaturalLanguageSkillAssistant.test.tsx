@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
-import { screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { server } from '@/test/msw/server'
 import { API_ROOT } from '@/test/msw/handlers'
@@ -334,7 +334,7 @@ describe('NaturalLanguageSkillAssistant', () => {
     it('tells a pending ESCO name from one that a save already sent', async () => {
       await show(
         { esco_skill_suggestions: [esco, { ...esco, concept_uri: 'esco:2', preferred_label: 'weld pipes' }] },
-        { selectedAs: (name: string) => (name === 'lay pipes' ? 'claimed' : null), isSentForReview: (name: string) => name === 'weld pipes' },
+        { selectedAs: (name: string) => (name === 'lay pipes' ? 'claimed' : null), isPendingReview: (name: string) => name === 'lay pipes', isSentForReview: (name: string) => name === 'weld pipes' },
       )
       const [pending, sent] = await items('Not in our skill list yet')
       expect(pending).toContain('Not submitted yet. Save to send it for review.')
@@ -382,6 +382,39 @@ describe('NaturalLanguageSkillAssistant', () => {
       const note = await screen.findByText(/similar-skill suggestions are unavailable right now/)
       expect(note.textContent?.includes('still starting')).toBe(starting)
       expect(requests).toBe(1)
+    })
+
+    it('renders when the local suggestions are omitted', async () => {
+      await show({ local_skill_suggestions: undefined, local_skill_review_suggestions: [{ ...local, relation: 'broader' }] })
+      expect(await items('Similar skills, for review only')).toHaveLength(1)
+    })
+
+    it('ignores a late readiness answer that belongs to an earlier analysis', async () => {
+      let answerFirst = () => {}
+      const first = new Promise<void>((resolve) => { answerFirst = resolve })
+      let finishSecond = () => {}
+      const second = new Promise<void>((resolve) => { finishSecond = resolve })
+      let checks = 0
+      let analyses = 0
+      server.use(http.get(`${API_ROOT}/readiness/`, async () => {
+        checks += 1
+        if (checks > 1) return HttpResponse.json({ status: 'ready', semantic: 'ready' })
+        await first
+        return HttpResponse.json({ status: 'ready', semantic: 'loading' })
+      }))
+      await submit(async () => {
+        analyses += 1
+        if (analyses > 1) await second
+        return HttpResponse.json({ ...empty, semantic_retrieval: 'unavailable' })
+      })
+      await screen.findByText(/similar-skill suggestions are unavailable/)
+      await userEvent.click(screen.getByRole('button', { name: 'Suggest skills' }))
+      await waitFor(() => expect([checks, analyses]).toEqual([2, 2]))
+      answerFirst()
+      await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+      expect(screen.getByText(/Checking your description/)).not.toHaveTextContent(/still starting/)
+      finishSecond()
+      expect(await screen.findByText(/similar-skill suggestions are unavailable/)).not.toHaveTextContent(/still starting/)
     })
 
     it('shows results even when readiness never answers', async () => {

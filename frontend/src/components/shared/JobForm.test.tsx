@@ -294,6 +294,44 @@ describe('JobForm', () => {
       expect(screen.queryByText(/couldn't confidently match/)).not.toBeInTheDocument()
     }, 30_000)
 
+    it.each([
+      ['a skill the employer typed stays a matching skill', true, { required_skills_input: [], preferred_skills_input: ['pipe fitting'] }],
+      ['an ESCO-only name stays a review request', false, { required_skills_input: [], preferred_skills_input: [], preferred_skills_review_input: ['pipe fitting'] }],
+    ])('after moving an ESCO row, %s', async (_label, typed, expected) => {
+      const user = userEvent.setup()
+      const bodies: Array<Record<string, unknown>> = []
+      server.use(
+        http.post(`${API_ROOT}/taxonomy/analyze-occupational-text/`, () => HttpResponse.json({
+          language: 'en', provider_used: true, provider_error: null, local_skill_suggestions: [],
+          esco_skill_suggestions: [{
+            concept_uri: 'esco:1', preferred_label: 'pipe fitting', input_phrase: 'pipes', relation: 'equivalent',
+            requirement: 'required', evidence: 'explicit', confirmation_eligible: true, exact_requirement_eligible: false,
+            mapping_status: 'equivalent_pending_confirmation',
+          }],
+          occupation_suggestions: [], unresolved_terms: [], negated_skills: [], requires_confirmation: true,
+        })),
+        http.post(`${API_ROOT}/jobs/`, async ({ request }) => {
+          bodies.push((await request.json()) as Record<string, unknown>)
+          return HttpResponse.json(buildEmployerJobFixture())
+        }),
+      )
+      renderWithProviders(<JobForm mode="create" />)
+      await fillRequiredBasics(user)
+      if (typed) await user.type(screen.getByLabelText('Required skills'), 'Pipe Fitting{Enter}')
+      await user.type(screen.getByLabelText('Describe the work needed'), 'pipes')
+      await user.click(screen.getByRole('checkbox', { name: /I removed names/ }))
+      await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
+      const row = within(await screen.findByRole('list', { name: 'Not in our skill list yet' }))
+      if (!typed) await user.click(row.getByRole('button', { name: 'Add' }))
+      await user.click(row.getByRole('button', { name: 'Move to preferred' }))
+      expect(row.queryAllByText(/Not submitted yet/)).toHaveLength(typed ? 0 : 1)
+
+      await user.click(screen.getByRole('button', { name: 'Publish job' }))
+      await waitFor(() => expect(bodies).toHaveLength(1))
+      const sent = Object.fromEntries(Object.entries(bodies[0]).filter(([key]) => /^(required|preferred)_skills/.test(key)))
+      expect(sent).toEqual(expected)
+    }, 30_000)
+
     it('replacing one automatic match keeps a skill that was also entered by name', async () => {
       const user = userEvent.setup()
       const wiring = { id: 2, name: 'House Wiring', subcategory: 'Electrical' }

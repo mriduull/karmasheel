@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { analyzeOccupationalText, fetchReadiness } from '@/api/endpoints/taxonomy'
 import { ApiError, toBannerMessage, toFieldErrors } from '@/api/errors'
 import type { OccupationalRequirement, OccupationalTextAnalysisResult } from '@/types/taxonomy'
@@ -74,18 +74,21 @@ interface Props {
   onAcceptSkill: (name: string, requirement: OccupationalRequirement, escoOnly: boolean) => void
   /** Where the form already has this skill, if anywhere. The form is the only record of what was added. */
   selectedAs?: (name: string) => OccupationalRequirement | null
+  /** Whether the form holds this ESCO name for review on save, not a local skill of the same name. */
+  isPendingReview?: (name: string) => boolean
   /** Whether a successful save already sent this ESCO name for review. */
   isSentForReview?: (name: string) => boolean
 }
 
 export function NaturalLanguageSkillAssistant({
-  context, onAcceptSkill, selectedAs = () => null, isSentForReview = () => false,
+  context, onAcceptSkill, selectedAs = () => null, isPendingReview = () => false, isSentForReview = () => false,
 }: Props) {
   const id = useId()
   const [text, setText] = useState('')
   const [result, setResult] = useState<OccupationalTextAnalysisResult | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [isPreparing, setIsPreparing] = useState(false)
+  const analysisNumber = useRef(0)
   const [error, setError] = useState<string | null>(null)
   const [privacyConfirmed, setPrivacyConfirmed] = useState(false)
 
@@ -96,7 +99,11 @@ export function NaturalLanguageSkillAssistant({
     setResult(null)
     setIsPreparing(false)
     // Asked once per analysis, only to explain a slow one. It never delays the analysis.
-    fetchReadiness().then(({ semantic }) => setIsPreparing(semantic === 'loading')).catch(() => {})
+    const current = ++analysisNumber.current
+    fetchReadiness().then(({ semantic }) => {
+      // A late answer to an earlier analysis says nothing about this one.
+      if (current === analysisNumber.current) setIsPreparing(semantic === 'loading')
+    }).catch(() => {})
     try {
       setResult(await analyzeOccupationalText(text.trim(), context))
     } catch (requestError) {
@@ -129,7 +136,7 @@ export function NaturalLanguageSkillAssistant({
   }))
   type Suggestion = (typeof localSuggestions)[number]
 
-  const confirmableIds = new Set(result?.local_skill_suggestions.map((item) => item.id))
+  const confirmableIds = new Set((result?.local_skill_suggestions ?? []).map((item) => item.id))
   const reviewOnly = [
     ...(result?.local_skill_review_suggestions ?? []).filter((item) => !confirmableIds.has(item.id)).map((item) => ({
       key: `local-${item.id}-${item.input_phrase}`, name: item.name, phrase: item.input_phrase, why: whyReviewOnly(item), escoOnly: false,
@@ -195,7 +202,8 @@ export function NaturalLanguageSkillAssistant({
       {items.map((suggestion) => {
         const selected = selectedAs(suggestion.name)
         const isAdded = selected !== null
-        const isSent = suggestion.escoOnly && !isAdded && isSentForReview(suggestion.name)
+        const isPending = suggestion.escoOnly && isPendingReview(suggestion.name)
+        const isSent = suggestion.escoOnly && !isPending && isSentForReview(suggestion.name)
         const accept = (requirement: OccupationalRequirement) =>
           onAcceptSkill(suggestion.name, requirement, suggestion.escoOnly)
         const otherList = selected === 'required' ? 'preferred' : 'required'
@@ -207,7 +215,7 @@ export function NaturalLanguageSkillAssistant({
               {suggestion.phrase && <p className="text-text-secondary">You wrote “{suggestion.phrase}”</p>}
               {renderDetails(suggestion.phrase)}
               {context === 'job' && isAdded && <p className="font-medium text-text-primary">In your {selected} skills</p>}
-              {suggestion.escoOnly && isAdded && <p className="font-medium text-warning-text">Not submitted yet. Save to send it for review.</p>}
+              {isPending && <p className="font-medium text-warning-text">Not submitted yet. Save to send it for review.</p>}
             </div>
             {isSent ? (
               <p className="font-medium text-success-text">Sent for review</p>

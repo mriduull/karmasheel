@@ -557,6 +557,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
           markSkillsEdited([...withoutSkills(skillInput, [name]), name])
           if (escoOnly) setEscoLabels((labels) => [...withoutSkills(labels, [name]), name])
         }}
+        isPendingReview={(name) => includesSkill(skillInput, name) && includesSkill(escoLabels, name)}
         isSentForReview={(name) => includesSkill(sentEscoLabels, name)}
         selectedAs={(name) =>
           includesSkill([...skillInput, ...selectedSkills.map((skill) => skill.name)], name) ? 'claimed' : null

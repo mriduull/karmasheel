@@ -224,7 +224,9 @@ export function JobForm({ mode, job }: JobFormProps) {
     const skills = kind === 'preferred' ? preferredSkills : requiredSkills
     if (includesSkill(skills, name)) return
     changeSkills(kind, [...skills, name])
-    if (escoOnly) setEscoLabels((labels) => [...withoutSkills(labels, [name]), name])
+    // Moving a name between the lists does not change whether it is matched or sent for review.
+    const isMove = includesSkill([...requiredSkills, ...preferredSkills], name)
+    if (escoOnly && !isMove) setEscoLabels((labels) => [...withoutSkills(labels, [name]), name])
   }
 
   const selectMappedSkill = (match: JobTaxonomyMatchedTerm, skillName: string, kind: 'required' | 'preferred') =>
@@ -489,6 +491,9 @@ export function JobForm({ mode, job }: JobFormProps) {
           <NaturalLanguageSkillAssistant
             context="job"
             onAcceptSkill={acceptSuggestion}
+            isPendingReview={(name) =>
+              includesSkill([...requiredSkills, ...preferredSkills], name) && includesSkill(escoLabels, name)
+            }
             selectedAs={(name) =>
               includesSkill(requiredSkills, name) ? 'required' : includesSkill(preferredSkills, name) ? 'preferred' : null
             }
