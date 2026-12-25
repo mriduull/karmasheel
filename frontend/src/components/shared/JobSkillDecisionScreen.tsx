@@ -11,19 +11,22 @@ import type { SkillTagSummary } from '@/types/skill'
 import { Button } from '@/components/primitives/Button'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { SkillMatchReview } from './SkillMatchReview'
-import { UnmatchedTermNotice } from './UnmatchedTermNotice'
+import { withoutSkills } from '@/lib/skillNames'
+import { SubmittedReviewNotice, UnmatchedTermNotice } from './UnmatchedTermNotice'
 
 type SkillKind = 'required' | 'preferred'
 
 interface JobSkillDecisionScreenProps {
   job: EmployerJobPost
   wasCreated: boolean
+  /** Phrases the employer chose to send for review; the save that led here recorded them. */
+  submittedReviewTerms?: string[]
 }
 
 const reviewable = (matches: SkillMatch[]) =>
   matches.filter((match) => match.matched_skill !== null && match.method !== 'exact_name')
 
-export function JobSkillDecisionScreen({ job: initialJob, wasCreated }: JobSkillDecisionScreenProps) {
+export function JobSkillDecisionScreen({ job: initialJob, wasCreated, submittedReviewTerms = [] }: JobSkillDecisionScreenProps) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [job, setJob] = useState(initialJob)
@@ -143,7 +146,8 @@ export function JobSkillDecisionScreen({ job: initialJob, wasCreated }: JobSkill
           />
         </div>
       ))}
-      <UnmatchedTermNotice terms={[...job.unmatched_required_terms, ...job.unmatched_preferred_terms]} />
+      <UnmatchedTermNotice terms={withoutSkills([...job.unmatched_required_terms, ...job.unmatched_preferred_terms], submittedReviewTerms)} />
+      <SubmittedReviewNotice terms={submittedReviewTerms} />
       {!isFinished && (cards.length > 0 || discarded.length > 0) && (
         <Button type="button" onClick={saveDecisions} isLoading={isSaving} className="self-start">
           Save skill decisions

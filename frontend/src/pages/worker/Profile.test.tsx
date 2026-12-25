@@ -265,7 +265,7 @@ describe('WorkerProfile', () => {
     const review = await screen.findByRole('list', { name: 'Similar skills, for review only' })
     expect(within(review).queryByRole('button')).not.toBeInTheDocument()
     expect(capturedBody).toBeNull()
-    const suggestion = screen.getByText(/Pipe Fitting · claimed/).closest('li') as HTMLElement
+    const suggestion = screen.getByText(/Pipe Fitting · from your description/).closest('li') as HTMLElement
     await user.click(within(suggestion).getByRole('button', { name: 'Add' }))
 
     const form = screen.getByLabelText('Your skills').closest('form') as HTMLFormElement
@@ -305,20 +305,24 @@ describe('WorkerProfile', () => {
     const row = (text: RegExp) => within(screen.getByText(text).closest('li') as HTMLElement)
     const analyze = async () => {
       await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
-      await screen.findByText(/Pipe Fitting · claimed/)
+      await screen.findByText(/Pipe Fitting · from your description/)
     }
 
     await analyze()
     // Already on the profile, so there is nothing to add.
-    expect(row(/House Wiring · claimed/).getByRole('button')).toBeDisabled()
-    await user.click(row(/Pipe Fitting · claimed/).getByRole('button', { name: 'Add' }))
+    expect(row(/House Wiring · from your description/).getByRole('button')).toBeDisabled()
+    await user.click(row(/Pipe Fitting · from your description/).getByRole('button', { name: 'Add' }))
     await analyze()
-    expect(row(/Pipe Fitting · claimed/).getByRole('button', { name: 'Added' })).toBeDisabled()
+    expect(row(/Pipe Fitting · from your description/).getByRole('button', { name: 'Added' })).toBeDisabled()
 
     // A removed skill can be added again.
     await user.click(screen.getByRole('button', { name: 'Remove Pipe Fitting' }))
-    await user.click(row(/Pipe Fitting · claimed/).getByRole('button', { name: 'Add' }))
-    await user.click(row(/lay pipe installation · claimed/).getByRole('button', { name: 'Add' }))
+    await user.click(row(/Pipe Fitting · from your description/).getByRole('button', { name: 'Add' }))
+    await user.click(row(/lay pipe installation · from your description/).getByRole('button', { name: 'Add' }))
+
+    expect(screen.getByText(/our team will be asked to review “lay pipe installation”/)).toBeInTheDocument()
+    expect(screen.getByText(/^1 skill is ready to save/)).toBeInTheDocument()
+    expect(screen.queryByText('Review request recorded')).not.toBeInTheDocument()
 
     const form = screen.getByLabelText('Your skills').closest('form') as HTMLFormElement
     await user.click(within(form).getByRole('button', { name: 'Save' }))
@@ -326,6 +330,10 @@ describe('WorkerProfile', () => {
     expect(bodies[0]).toEqual({
       skill_input: ['Pipe Fitting'], skill_ids: [2], skill_review_input: ['lay pipe installation'],
     })
+    // Only a successful save turns "not submitted yet" into "sent".
+    expect(await screen.findByText('Review request recorded')).toBeInTheDocument()
+    expect(row(/lay pipe installation · from your description/).getByText('Sent for review')).toBeInTheDocument()
+    expect(screen.queryByText(/Not submitted yet/)).not.toBeInTheDocument()
 
     view.unmount()
     renderWithProviders(<WorkerProfile />)

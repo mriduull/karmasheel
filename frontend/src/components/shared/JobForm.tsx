@@ -92,6 +92,7 @@ export function JobForm({ mode, job }: JobFormProps) {
   )
   // Confirmed ESCO labels without a local skill: saved for review, never matched automatically.
   const [escoLabels, setEscoLabels] = useState<string[]>([])
+  const [submittedReviewTerms, setSubmittedReviewTerms] = useState<string[]>([])
   const [savedJob, setSavedJob] = useState<EmployerJobPost | null>(null)
   const [inferenceInput, setInferenceInput] = useState<JobTaxonomyInferenceRequest | null>(null)
   const [selectedPreviousJobId, setSelectedPreviousJobId] = useState('')
@@ -342,6 +343,7 @@ export function JobForm({ mode, job }: JobFormProps) {
       if (result.unmatched_required_terms.length > 0 || result.unmatched_preferred_terms.length > 0 || hasReviewableMatches) {
         // Stay on this screen long enough for the unmatched-term notice
         // to actually be seen, rather than redirecting it away instantly.
+        setSubmittedReviewTerms([...requiredReviewTerms, ...preferredReviewTerms])
         setSavedJob(result)
       } else {
         navigate(`/employer/jobs/${result.id}`, { replace: true })
@@ -386,7 +388,7 @@ export function JobForm({ mode, job }: JobFormProps) {
   }
 
   if (savedJob) {
-    return <JobSkillDecisionScreen job={savedJob} wasCreated={mode === 'create'} />
+    return <JobSkillDecisionScreen job={savedJob} wasCreated={mode === 'create'} submittedReviewTerms={submittedReviewTerms} />
   }
 
   return (
@@ -491,13 +493,13 @@ export function JobForm({ mode, job }: JobFormProps) {
               includesSkill(requiredSkills, name) ? 'required' : includesSkill(preferredSkills, name) ? 'preferred' : null
             }
           />
-          <SkillChipInput ref={requiredSkillsRef} label="Required skills" value={requiredSkills} onChange={(next) => changeSkills('required', next)} />
+          <SkillChipInput ref={requiredSkillsRef} label="Required skills" value={requiredSkills} onChange={(next) => changeSkills('required', next)} reviewOnly={escoLabels} />
           <JobSkillInferenceResults
             matches={requiredSkillMatches}
             selectedSubcategoryId={subcategoryValue ? Number(subcategoryValue) : null}
             onSelectSkill={(match, skillName) => selectMappedSkill(match, skillName, 'required')}
           />
-          <SkillChipInput ref={preferredSkillsRef} label="Preferred skills" value={preferredSkills} onChange={(next) => changeSkills('preferred', next)} />
+          <SkillChipInput ref={preferredSkillsRef} label="Preferred skills" value={preferredSkills} onChange={(next) => changeSkills('preferred', next)} reviewOnly={escoLabels} />
           <JobSkillInferenceResults
             matches={preferredSkillMatches}
             selectedSubcategoryId={subcategoryValue ? Number(subcategoryValue) : null}

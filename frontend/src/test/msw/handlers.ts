@@ -22,6 +22,7 @@ export const handlers = [
   http.post(`${API_ROOT}/auth/token/refresh/`, () =>
     HttpResponse.json({ access: 'refreshed-access-token' }),
   ),
+  http.get(`${API_ROOT}/readiness/`, () => HttpResponse.json({ status: 'ready', semantic: 'ready' })),
   http.post(`${API_ROOT}/auth/logout/`, () => new HttpResponse(null, { status: 204 })),
   // Default: no existing rating. `RateEngagementButton` fires this for
   // every COMPLETED application row (Worker Applications, Employer Job

@@ -24,6 +24,11 @@ export function analyzeOccupationalText(
   })
 }
 
+/** GET /api/readiness/ — public. `semantic` is `loading` until similar-skill search has started. */
+export function fetchReadiness(): Promise<{ status: string; semantic?: string }> {
+  return apiFetch<{ status: string; semantic?: string }>('/readiness/', { isPublic: true })
+}
+
 /** GET /api/taxonomy/subcategories/?category=<id> — public, bare array.
  * `categoryId` omitted fetches every subcategory unscoped. */
 export function fetchSubcategories(categoryId?: number): Promise<ApiList<Subcategory>> {

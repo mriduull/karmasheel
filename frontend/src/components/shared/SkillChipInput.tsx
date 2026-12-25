@@ -1,6 +1,7 @@
 import { forwardRef, useId, useImperativeHandle, useState, type KeyboardEvent } from 'react'
 import { X } from 'lucide-react'
 import { skillPhraseSchema } from '@/validation/workerProfile'
+import { includesSkill } from '@/lib/skillNames'
 import { Button } from '@/components/primitives/Button'
 
 interface SkillChipInputProps {
@@ -8,6 +9,8 @@ interface SkillChipInputProps {
   hint?: string
   value: string[]
   onChange: (next: string[]) => void
+  /** Names that will be sent for review on save instead of being matched to a skill. */
+  reviewOnly?: string[]
 }
 
 export interface SkillChipInputHandle {
@@ -23,7 +26,8 @@ export interface SkillChipInputHandle {
  * alias-list endpoint to check against).
  */
 export const SkillChipInput = forwardRef<SkillChipInputHandle, SkillChipInputProps>(
-  function SkillChipInput({ label, hint, value, onChange }, ref) {
+  function SkillChipInput({ label, hint, value, onChange, reviewOnly = [] }, ref) {
+    const pendingReview = value.filter((skill) => includesSkill(reviewOnly, skill))
     const [draft, setDraft] = useState('')
     const [error, setError] = useState<string | null>(null)
     const inputId = useId()
@@ -135,6 +139,12 @@ export const SkillChipInput = forwardRef<SkillChipInputHandle, SkillChipInputPro
               </li>
             ))}
           </ul>
+        )}
+        {pendingReview.length > 0 && (
+          <p className="text-sm text-text-secondary">
+            Not submitted yet. When you save, our team will be asked to review{' '}
+            {pendingReview.map((skill) => `“${skill}”`).join(', ')}. This does not add a matching skill.
+          </p>
         )}
       </div>
     )

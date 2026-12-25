@@ -290,6 +290,8 @@ describe('JobForm', () => {
         required_skills_review_input: ['lay pipe installation'],
       })
       expect(bodies[0]).not.toHaveProperty('preferred_skills_review_input')
+      expect(await screen.findByText('Review request recorded')).toBeInTheDocument()
+      expect(screen.queryByText(/couldn't confidently match/)).not.toBeInTheDocument()
     }, 30_000)
 
     it('replacing one automatic match keeps a skill that was also entered by name', async () => {

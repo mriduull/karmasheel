@@ -31,7 +31,7 @@ import { SkeletonCard } from '@/components/primitives/SkeletonCard'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { ProfileSection } from '@/components/shared/ProfileSection'
 import { SkillChipInput, type SkillChipInputHandle } from '@/components/shared/SkillChipInput'
-import { UnmatchedTermNotice } from '@/components/shared/UnmatchedTermNotice'
+import { SubmittedReviewNotice, UnmatchedTermNotice } from '@/components/shared/UnmatchedTermNotice'
 import { ManualSkillPicker } from '@/components/shared/ManualSkillPicker'
 import { SkillMatchReview } from '@/components/shared/SkillMatchReview'
 import { JobSkillInferenceResults } from '@/components/shared/JobSkillInferenceResults'
@@ -298,6 +298,8 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
   const [skillInput, setSkillInput] = useState<string[]>([])
   // Confirmed ESCO labels without a local skill: saved for review, never matched automatically.
   const [escoLabels, setEscoLabels] = useState<string[]>([])
+  // Suggested labels already recorded by a save on this page.
+  const [sentEscoLabels, setSentEscoLabels] = useState<string[]>([])
   const [skillInferenceInput, setSkillInferenceInput] =
     useState<JobTaxonomyInferenceRequest | null>(null)
   const [selectedSkills, setSelectedSkills] = useState<SkillTagSummary[]>(profile.skills)
@@ -311,6 +313,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
   const [showManualPicker, setShowManualPicker] = useState(false)
   const [expandedSkillId, setExpandedSkillId] = useState<number | null>(null)
   const [editNotice, setEditNotice] = useState<string | null>(null)
+  const matchableCount = withoutSkills(skillInput, escoLabels).length
   const reviewableMatches = skillMatches.filter(
     (match) =>
       match.matched_skill !== null &&
@@ -521,6 +524,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
       setSubmittedReviewTerms(requestedReviewTerms)
       setSkillInput([])
       setEscoLabels([])
+      setSentEscoLabels((sent) => [...sent, ...requestedReviewTerms.filter((term) => includesSkill(escoLabels, term))])
       setSelectedSkills(updated.skills)
       setSkillMatches(updated.skill_matches)
       setProtectedSkillIds(
@@ -553,6 +557,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
           markSkillsEdited([...withoutSkills(skillInput, [name]), name])
           if (escoOnly) setEscoLabels((labels) => [...withoutSkills(labels, [name]), name])
         }}
+        isSentForReview={(name) => includesSkill(sentEscoLabels, name)}
         selectedAs={(name) =>
           includesSkill([...skillInput, ...selectedSkills.map((skill) => skill.name)], name) ? 'claimed' : null
         }
@@ -563,6 +568,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
         hint="Add each skill to see how it matches, then click Save to update your profile."
         value={skillInput}
         onChange={markSkillsEdited}
+        reviewOnly={escoLabels}
       />
 
       {skillInferenceQuery.isFetching && skillInferenceInput && (
@@ -587,10 +593,10 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
         }}
       />
 
-      {skillInput.length > 0 && (
+      {matchableCount > 0 && (
         <p role="status" className="text-sm font-medium text-neutral-status-text">
-          {skillInput.length} {skillInput.length === 1 ? 'skill is' : 'skills are'} ready to save.
-          Review the match {skillInput.length === 1 ? 'shown' : 'options'} above, then click Save.
+          {matchableCount} {matchableCount === 1 ? 'skill is' : 'skills are'} ready to save.
+          Review the match {matchableCount === 1 ? 'shown' : 'options'} above, then click Save.
         </p>
       )}
 
@@ -809,16 +815,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
 
       <UnmatchedTermNotice terms={unmatchedTerms} />
 
-      {submittedReviewTerms.length > 0 && (
-        <div role="status" className="rounded-md bg-success-bg p-3 text-success-text">
-          <p className="text-sm font-semibold">Review request recorded</p>
-          <ul className="mt-1 list-inside list-disc text-sm">
-            {submittedReviewTerms.map((term) => (
-              <li key={term}>{term}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <SubmittedReviewNotice terms={submittedReviewTerms} />
     </ProfileSection>
   )
 }

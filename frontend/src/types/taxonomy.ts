@@ -97,6 +97,8 @@ export interface OccupationalTextAnalysisResult {
     confirmation_eligible: false
     exact_requirement_eligible: false
     mapping_status: 'non_equivalent_review_only'
+    /** Why it was held back. When set, `relation` is only a placeholder. */
+    review_reason?: string
   }>
   esco_skill_suggestions: Array<{
     concept_uri: string
@@ -108,6 +110,7 @@ export interface OccupationalTextAnalysisResult {
     confirmation_eligible: boolean
     exact_requirement_eligible: false
     mapping_status: 'equivalent_pending_confirmation' | 'non_equivalent_review_only'
+    review_reason?: string
   }>
   occupation_suggestions: Array<{
     phrase: string
@@ -115,7 +118,7 @@ export interface OccupationalTextAnalysisResult {
     explicit: boolean
     assertion_type?: string
     verified_identity?: false
-    concept: { concept_uri: string; preferred_label: string } | null
+    concept: { concept_uri: string; preferred_label: string; relation?: string } | null
   }>
   unresolved_terms: string[]
   negated_skills: Array<{ phrase: string; normalized_english: string }>
@@ -124,6 +127,9 @@ export interface OccupationalTextAnalysisResult {
     normalized_english: string
     assertion_type: string
     assignment_eligible: boolean
+    reason?: string | null
+    negation_type?: string
+    unresolved_qualifiers?: string[]
     source_evidence: string
     source_evidence_literal: boolean
   }>
@@ -137,6 +143,8 @@ export interface OccupationalTextAnalysisResult {
   }>
   validated_experience?: Array<Record<string, unknown>>
   validated_qualifications?: Array<Record<string, unknown>>
+  /** `not_needed`, `complete` or `incomplete`. */
+  contradiction_check?: string
   semantic_retrieval?: 'disabled' | 'not_needed' | 'used' | 'unavailable'
   requires_confirmation: boolean
 }
