@@ -619,7 +619,7 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
             row.save()
 
         worker, job, new = self.worker.pk, self.near.pk, Decimal("27.5")
-        boss, company = self.boss.pk, self.company.pk
+        boss, company, account = self.boss.pk, self.company.pk, self.worker.user_id
         consent = CommuteConsent.objects.filter(worker=worker)
         return {
             "withdrawal": lambda: commute_consent.withdraw(WorkerProfile.objects.get(pk=worker)),
@@ -630,6 +630,10 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
                 latitude=HOME[0] + Decimal("0.000001")),
             "job": lambda: save(JobPost, job, latitude=new),
             "job, same cell, direct": lambda: JobPost.objects.filter(pk=job).update(longitude=Decimal("85.429998")),
+            "worker account": lambda: save(User, account, is_active=False),
+            "worker account, direct": lambda: User.objects.filter(pk=account).update(is_active=False),
+            "worker role": lambda: save(User, account, role=User.Role.EMPLOYER),
+            "worker role, direct": lambda: User.objects.filter(pk=account).update(role=User.Role.EMPLOYER),
             "employer account": lambda: save(User, boss, is_active=False),
             "employer account, direct": lambda: User.objects.filter(pk=boss).update(is_active=False),
             "employer verification": lambda: save(EmployerProfile, company, verification_status="UNVERIFIED"),
@@ -721,7 +725,20 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
 
         with patch.object(route_service, "find_matrix", find_matrix):
             self.assertEqual(self.candidates(self.worker)[0].status, RouteStatus.OK)
-        self.assertEqual((len(checked), 0 in checked), (7, False))
+            self.assertEqual(self.commutes()[0].status, RouteStatus.OK)
+        self.assertEqual((len(checked), 0 in checked), (14, False))
+
+    def test_matrices_in_any_order_never_wait_for_each_other_in_a_circle(self):
+        workers = [self.person(f"worker{n}", (Decimal(f"27.7{n}"), HOME[1])) for n in range(4)]
+
+        def work(n):
+            chosen = workers if n % 2 else workers[::-1]
+            return [{str(commute.status) for commute in self.candidates(*chosen)} for _ in range(5)]
+
+        for answers in self.run_together(6, work):
+            for statuses in answers:
+                self.assertLessEqual(statuses, {"ok", "in_progress"})
+        self.assertEqual({commute.status for commute in self.candidates(*workers)}, {RouteStatus.OK})
 
     def test_simultaneous_permissions_make_one_row(self):
         worker = self.person("new", agrees=False)

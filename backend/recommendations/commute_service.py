@@ -23,7 +23,7 @@ from enum import StrEnum
 
 from django.conf import settings
 from django.db import Error, connection, transaction
-from django.db.models import F
+from django.db.models import F, Q
 
 from accounts.models import User
 from jobs.models import JobPost
@@ -279,9 +279,9 @@ def _locked_bases(context, user_id, pairs):
     """The current bases. The locked rows stay as they are until the transaction ends.
 
     Waits for a change that is being made. Everybody locks in this order: workers,
-    their permissions, jobs, the profile and the account of the employer, and only then
-    the gate of route_service.py. A withdrawal and every save of a worker or job lock
-    that row first as well. The account of a worker is read here too, but not locked.
+    their permissions, jobs, the profile of the employer, all accounts together, and only
+    then the gate of route_service.py. Rows of one kind are locked in the order of their
+    IDs. A withdrawal and every save of a worker or job lock that row first as well.
     """
 
     workers, jobs = {pair[0] for pair in pairs}, {pair[1] for pair in pairs}
@@ -292,7 +292,10 @@ def _locked_bases(context, user_id, pairs):
     ]
     if context is Context.EMPLOYER:
         # Only the employer who asks: jobs of others are refused anyway.
-        rows += [EmployerProfile.objects.filter(user_id=user_id), User.objects.filter(pk=user_id)]
+        rows.append(EmployerProfile.objects.filter(user_id=user_id))
+    # The workers are locked by then, so that these are still their accounts.
+    accounts = WorkerProfile.objects.filter(pk__in=workers).values("user_id")
+    rows.append(User.objects.filter(Q(pk=user_id) | Q(pk__in=accounts)))
     for chosen in rows:
         # no_key: applications to these jobs, for example, need not wait.
         list(chosen.select_for_update(no_key=True).order_by("pk").values_list("pk"))
