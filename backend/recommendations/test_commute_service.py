@@ -619,6 +619,7 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
             row.save()
 
         worker, job, new = self.worker.pk, self.near.pk, Decimal("27.5")
+        boss, company = self.boss.pk, self.company.pk
         consent = CommuteConsent.objects.filter(worker=worker)
         return {
             "withdrawal": lambda: commute_consent.withdraw(WorkerProfile.objects.get(pk=worker)),
@@ -629,11 +630,20 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
                 latitude=HOME[0] + Decimal("0.000001")),
             "job": lambda: save(JobPost, job, latitude=new),
             "job, same cell, direct": lambda: JobPost.objects.filter(pk=job).update(longitude=Decimal("85.429998")),
+            "employer account": lambda: save(User, boss, is_active=False),
+            "employer account, direct": lambda: User.objects.filter(pk=boss).update(is_active=False),
+            "employer verification": lambda: save(EmployerProfile, company, verification_status="UNVERIFIED"),
+            "employer verification, direct": lambda: EmployerProfile.objects.filter(pk=company).update(
+                verification_status="REJECTED"),
         }
 
     def for_each_change(self, test):
         for context in ("worker", "employer"):
             for name in self.subjects():
+                if context == "worker" and name.startswith("employer"):
+                    continue  # a worker's own commutes do not depend on the employer's account
+                User.objects.filter(pk=self.boss.pk).update(is_active=True)
+                EmployerProfile.objects.filter(pk=self.company.pk).update(verification_status="VERIFIED")
                 self.worker = self.person(f"{context} {name}")
                 self.near = self.job("27.671111", "85.429999")
                 other = self.person(f"other {context} {name}", (Decimal("27.65"), Decimal("85.31")))
@@ -703,6 +713,7 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
             self.assertFalse(connection.in_atomic_block)
             with other.cursor() as cursor:
                 for table in ("profiles_workerprofile", "profiles_commuteconsent", "jobs_jobpost",
+                              "profiles_employerprofile", "accounts_user",
                               "recommendations_routegate", "recommendations_routerequest"):
                     cursor.execute(f"SELECT 1 FROM {table} FOR UPDATE NOWAIT")
                     checked.append(cursor.rowcount)
@@ -710,7 +721,7 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
 
         with patch.object(route_service, "find_matrix", find_matrix):
             self.assertEqual(self.candidates(self.worker)[0].status, RouteStatus.OK)
-        self.assertEqual((len(checked), 0 in checked), (5, False))
+        self.assertEqual((len(checked), 0 in checked), (7, False))
 
     def test_simultaneous_permissions_make_one_row(self):
         worker = self.person("new", agrees=False)

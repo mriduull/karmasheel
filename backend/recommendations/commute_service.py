@@ -276,22 +276,26 @@ def _drop_unused(keys):
 
 
 def _locked_bases(context, user_id, pairs):
-    """The current bases. Workers, permissions and jobs stay as they are until the end.
+    """The current bases. The locked rows stay as they are until the transaction ends.
 
     Waits for a change that is being made. Everybody locks in this order: workers,
-    their permissions, jobs, and only then the gate of route_service.py. A withdrawal
-    and every save lock the worker or job first as well. Accounts and the
-    verification of the employer are read here too, but not locked.
+    their permissions, jobs, the profile and the account of the employer, and only then
+    the gate of route_service.py. A withdrawal and every save of a worker or job lock
+    that row first as well. The account of a worker is read here too, but not locked.
     """
 
     workers, jobs = {pair[0] for pair in pairs}, {pair[1] for pair in pairs}
-    for rows in (
+    rows = [
         WorkerProfile.objects.filter(pk__in=workers),
         CommuteConsent.objects.filter(worker_id__in=workers, withdrawn_at=None),
         JobPost.objects.filter(pk__in=jobs),
-    ):
+    ]
+    if context is Context.EMPLOYER:
+        # Only the employer who asks: jobs of others are refused anyway.
+        rows += [EmployerProfile.objects.filter(user_id=user_id), User.objects.filter(pk=user_id)]
+    for chosen in rows:
         # no_key: applications to these jobs, for example, need not wait.
-        list(rows.select_for_update(no_key=True).order_by("pk").values_list("pk"))
+        list(chosen.select_for_update(no_key=True).order_by("pk").values_list("pk"))
     return _bases(context, user_id, pairs)
 
 

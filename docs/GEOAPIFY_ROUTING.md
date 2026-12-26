@@ -222,10 +222,11 @@ The permission, the owner, the state and the revisions are checked:
    changed, the answer is dropped (`changed`, or the new reason), together with the
    link of exactly this basis. The link of a newer lookup stays.
 
-Rows are locked in one order: workers, permissions, jobs, then the gate of the ledger. A
-withdrawal therefore either ends before the permission to send, and nothing is sent, or
-waits until it has been given. Nothing is locked while the request is running. The
-account of the employer and its verification are checked with the rest but not locked.
+Rows are locked in one order: workers, permissions, jobs, for the employer side also the
+employer's profile and account, then the gate of the ledger. A withdrawal, or the end of
+an employer's account or verification, therefore either ends before the permission to send, and nothing is sent, or
+waits until it has been given. Nothing is locked while the request is running. Whether
+the worker's own account is active is checked with the rest, but that row is not locked.
 
 `is_current(commute)` checks a result that was kept, just before it is used.
 
