@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 from django.db.models.functions import Lower, Trim
+from django.utils import timezone
 
 
 class TaxonomyLabelField(models.CharField):
@@ -246,6 +247,10 @@ class UnmatchedSkillTerm(models.Model):
         related_name="resolved_unmatched_terms",
     )
 
+    # Set by a rejection and kept when a user reopens the term. Only an
+    # administrator who resolves the term to a skill clears it.
+    rejected_at = models.DateTimeField(null=True, blank=True, editable=False)
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     updated_at = models.DateTimeField(auto_now=True)
@@ -253,6 +258,17 @@ class UnmatchedSkillTerm(models.Model):
     class Meta:
         ordering = ["-occurrence_count", "-updated_at"]
         indexes = [models.Index(fields=["status"])]
+
+    def save(self, *args, update_fields=None, **kwargs):
+        """Keep the decision consistent, whichever way an administrator makes it."""
+        if self.status == self.Status.REJECTED:
+            self.resolved_skill = None
+            self.rejected_at = self.rejected_at or timezone.now()
+        elif self.status == self.Status.RESOLVED and self.resolved_skill_id:
+            self.rejected_at = None
+        if update_fields is not None and "status" in update_fields:
+            update_fields = {*update_fields, "resolved_skill", "rejected_at"}
+        super().save(*args, update_fields=update_fields, **kwargs)
 
     def __str__(self) -> str:
         return self.normalized_term

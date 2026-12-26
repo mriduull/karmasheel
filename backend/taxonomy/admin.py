@@ -144,6 +144,8 @@ def reject_unmatched_terms(modeladmin, request, queryset):
     updated = queryset.filter(status=UnmatchedSkillTerm.Status.PENDING).update(
         status=UnmatchedSkillTerm.Status.REJECTED,
         resolved_by=request.user,
+        resolved_skill=None,  # An earlier approval no longer holds.
+        rejected_at=timezone.now(),
     )
     modeladmin.message_user(request, f"Rejected {updated} term(s).")
 
@@ -176,6 +178,7 @@ class UnmatchedSkillTermAdmin(admin.ModelAdmin):
         "best_candidate",
         "best_candidate_score",
         "submitted_by",
+        "rejected_at",
         "created_at",
         "updated_at",
     )

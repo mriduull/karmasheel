@@ -146,26 +146,44 @@ def added_details(phrase, labels):
     ]
 
 
+REJECTED_TERM = "an administrator rejected this term"
+RESOLVED_ELSEWHERE = "an administrator resolved this term differently"
+
+
 def _refusals():
     """``{normalized phrase: (skill ID or None, reason)}`` of terms that an administrator decided.
 
     A user can reopen such a term, which only resets its status. The decision stands
-    until an administrator makes another one.
+    until an administrator makes another one: ``rejected_at`` keeps a rejection.
     """
-    decided = UnmatchedSkillTerm.objects.exclude(status=UnmatchedSkillTerm.Status.PENDING, resolved_by=None)
+    decided = UnmatchedSkillTerm.objects.exclude(
+        status=UnmatchedSkillTerm.Status.PENDING, resolved_by=None, rejected_at=None
+    )
     refusals = {}
-    for term, status, resolved in decided.values_list("normalized_term", "status", "resolved_skill_id"):
-        if status == UnmatchedSkillTerm.Status.REJECTED:
-            resolved = None  # It may still name the skill of an earlier decision.
-        refusals[term] = resolved, (
-            "an administrator resolved this term differently" if resolved else "an administrator rejected this term"
-        )
+    for term, status, rejected_at, resolved in decided.values_list(
+        "normalized_term", "status", "rejected_at", "resolved_skill_id"
+    ):
+        if rejected_at or status == UnmatchedSkillTerm.Status.REJECTED:
+            resolved = None
+        refusals[term] = resolved, RESOLVED_ELSEWHERE if resolved else REJECTED_TERM
     return refusals
 
 
 def _refusal(refusals, phrase, skill_id):
     resolved, reason = refusals.get(preprocess_skill_phrase(phrase), (skill_id, ""))
     return "" if resolved == skill_id else reason
+
+
+def _approved_since(refusals, record):
+    """Whether an administrator has resolved the term to this skill after it was declined.
+
+    That does not bring back an alias that was declined because somebody deleted it.
+    """
+    return (
+        record.status == DatasetAlias.Status.DECLINED and record.skill_id is not None
+        and record.reason in (REJECTED_TERM, RESOLVED_ELSEWHERE)
+        and refusals.get(preprocess_skill_phrase(record.phrase), (None,))[0] == record.skill_id
+    )
 
 
 def _admin_change(record, alias):
@@ -213,7 +231,7 @@ def load_aliases(path=DEFAULT_ALIASES_FILE, *, dry_run=False):
     # IDs must be stable, but a decision also survives a file that numbers its entries anew.
     decided = {
         (preprocess_skill_phrase(record.phrase), record.skill_id) for record in records.values()
-        if record.status == DatasetAlias.Status.DECLINED
+        if record.status == DatasetAlias.Status.DECLINED and not _approved_since(refusals, record)
         or record.status == DatasetAlias.Status.CREATED and _admin_change(record, aliases.get(record.alias_id))
     }
 
@@ -249,7 +267,7 @@ def load_aliases(path=DEFAULT_ALIASES_FILE, *, dry_run=False):
                 report.unchanged += 1
                 remember(entry_id, DatasetAlias.Status.EXISTING, phrase, skill)
                 continue
-            elif status == DatasetAlias.Status.DECLINED:
+            elif status == DatasetAlias.Status.DECLINED and not _approved_since(refusals, record):
                 reason = record.reason
             elif status == DatasetAlias.Status.EXISTING and same_entry:
                 reason = "the equal alias that existed before the first load was changed or deleted"

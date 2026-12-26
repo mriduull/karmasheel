@@ -1,5 +1,6 @@
 """Resolve skill names and aliases against one request-local taxonomy snapshot."""
 
+import math
 import re
 import unicodedata
 from collections import defaultdict
@@ -330,10 +331,12 @@ class SkillMatcher:
             return SkillMatchResult(best.skill, method, best.score, normalized, best.skill)
         # Give reviewers the same leading suggestion the worker saw. Keep the
         # closest lexical candidate for diagnostics when no option was shown.
-        suggestion = max(ranked, key=lambda row: row.review_score)
-        if suggestion.review_score:
-            return SkillMatchResult(None, "unmatched", suggestion.review_score, normalized, suggestion.skill)
-        return SkillMatchResult(None, "unmatched", best.score, normalized, best.skill)
+        # Several skills in first place have no leader. There is one row per skill.
+        by_review = any(row.review_score for row in ranked)
+        scores = [row.review_score if by_review else row.score for row in ranked]
+        top = max(scores)
+        leaders = [row.skill for row, score in zip(ranked, scores) if math.isclose(score, top)]
+        return SkillMatchResult(None, "unmatched", top, normalized, leaders[0] if len(leaders) == 1 else None)
 
 
 def _record_unmatched_term(

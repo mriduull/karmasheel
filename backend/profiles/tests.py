@@ -786,10 +786,12 @@ class WorkerProfileAPITests(APITestCase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        for review_term in terminal_terms:
+        # A rejection ends the earlier approval, and reopening keeps the rejection.
+        for review_term, skill, rejected in zip(terminal_terms, (self.skill, None), (False, True)):
             review_term.refresh_from_db()
             self.assertEqual(review_term.status, UnmatchedSkillTerm.Status.PENDING)
-            self.assertEqual(review_term.resolved_skill, self.skill)
+            self.assertEqual(review_term.resolved_skill, skill)
+            self.assertEqual(review_term.rejected_at is not None, rejected)
             self.assertEqual(review_term.resolved_by, self.employer)
             self.assertEqual(review_term.submitted_by, self.employer)
             self.assertEqual(review_term.occurrence_count, 2)

@@ -71,12 +71,16 @@ renumber or reuse an ID.** A corrected phrase keeps its ID.
 | `CREATED`, alias unchanged | The loader made this alias | Nothing to do | Removes it |
 | `CREATED`, alias differs or is gone | Somebody edited, moved or deleted it | Skips it | Keeps it as it is |
 | `EXISTING` | An equal alias was there already | Nothing to do. Skips it if that alias is gone | Never touches it |
-| `DECLINED` | An administrator had rejected the phrase, resolved it differently or deleted it | Skips it, also when a user reopens the term | Never touches it |
+| `DECLINED` | An administrator had rejected the phrase, resolved it differently or deleted it | Skips it, also when a user reopens the term. Loads it once an administrator resolves a rejected term to this skill | Never touches it |
 | `ROLLED_BACK` | A rollback removed the alias | Adds it again | Nothing to do |
 
 The database allows only a `CREATED` record to point to an alias. Aliases added by hand
-have no record. Records are read-only in the admin. To bring back an entry that was
-declined or deleted, add the alias by hand.
+have no record. Records are read-only in the admin. To bring back an entry whose alias
+was deleted, add the alias by hand.
+
+A rejection is stored with the unmatched term itself (`rejected_at`) at the moment it is made,
+and it removes an earlier approval. Reopening the term keeps it. Only an administrator
+who resolves the term to a skill ends it.
 
 To load a corrected phrase, or an entry that moved to another skill, roll back first.
 
@@ -102,12 +106,13 @@ stopped from step 3 to step 8**. The ESCO indexes are not touched. `INDEX_DIR` b
    index with `build_embedding_index --corpus local_skill --output DIR`, and note its
    `corpus_content_hash`. The hash covers skill IDs, so the copy must be recent.
 2. **Dry run**: `load_nepali_aliases --file FILE --dry-run`. Read every skipped line. It needs
-   migration 0009, so run it on the copy.
+   migrations 0009 and 0010, so run it on the copy.
 3. **Stop** the backend. Nothing may serve requests until step 8.
 4. **Back up and verify**: `pg_dump -Fc` and a test restore into a scratch database; copy
    `INDEX_DIR/local_skill` and compare checksums. Note the `corpus_content_hash` in its `metadata.json`.
 5. **Migrate**: `migrate taxonomy`. 0008 changes the choices of a field; 0009 adds the
-   table `taxonomy_datasetalias`. No existing row changes.
+   table `taxonomy_datasetalias`; 0010 adds `rejected_at` to unmatched terms, fills it
+   for terms rejected earlier and clears their old approval. Nothing else changes.
 6. **Load**: repeat the dry run here, then `load_nepali_aliases --file FILE`. Note the load
    ID and the hash it prints.
 7. **Index**: if the hash equals that of the prepared index, replace the directory
@@ -125,8 +130,8 @@ stopped from step 3 to step 8**. The ESCO indexes are not touched. `INDEX_DIR` b
    Then keep their changes and rebuild with `build_embedding_index --corpus local_skill`.
 3. Check the hash as in step 7 and start the backend as in step 8.
 
-Keep the migrations. The previous code works with them, but do not reverse 0009: that
-deletes the record of who owns what. Restore the database backup only if the rollback itself fails,
+Keep the migrations. The previous code works with them, but do not reverse 0009 or 0010:
+that deletes the record of who owns what and of past rejections. Restore the database backup only if the rollback itself fails,
 because it also loses everything that was saved after the backup.
 
 ## Checking

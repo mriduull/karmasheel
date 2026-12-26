@@ -362,6 +362,34 @@ class ApiTests(APITestCase):
 
 
 class MigrationTests(TransactionTestCase):
+    def test_earlier_rejections_are_kept(self):
+        def migrate(name):
+            executor = MigrationExecutor(connection)
+            executor.migrate([("taxonomy", name)])
+            return executor.loader.project_state([("taxonomy", name), ("accounts", accounts)]).apps
+
+        graph = MigrationExecutor(connection).loader.graph
+        latest, accounts = graph.leaf_nodes("taxonomy"), graph.leaf_nodes("accounts")[0][1]
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(latest))
+        old = migrate("0009_dataset_alias")
+        user = old.get_model("accounts", "User").objects.create(username="boss", phone_number="9800000001")
+        tag = old.get_model("taxonomy", "SkillTag").objects.create(name="Task", subcategory=old.get_model(
+            "taxonomy", "Subcategory").objects.create(name="Trade", category=old.get_model(
+                "taxonomy", "Category").objects.create(name="Work")))
+        for term, values in {
+            "rejected": {"status": "REJECTED", "resolved_skill": tag},
+            "reopened": {"status": "PENDING", "resolved_by": user},
+            "new": {"status": "PENDING"},
+            "resolved": {"status": "RESOLVED", "resolved_skill": tag, "resolved_by": user},
+        }.items():
+            old.get_model("taxonomy", "UnmatchedSkillTerm").objects.create(raw_term=term, normalized_term=term, **values)
+        rows = migrate("0010_unmatched_term_rejected_at").get_model("taxonomy", "UnmatchedSkillTerm").objects
+        self.assertEqual(
+            {row.normalized_term: (row.status, row.rejected_at is not None, row.resolved_skill_id) for row in rows.all()},
+            {"rejected": ("REJECTED", True, None), "reopened": ("PENDING", True, None),
+             "new": ("PENDING", False, None), "resolved": ("RESOLVED", False, tag.pk)},
+        )
+
     def test_forward_and_reverse_keep_every_row(self):
         def migrate(name):
             executor = MigrationExecutor(connection)

@@ -141,6 +141,29 @@ class MatchingTests(TestCase):
             self.assertIsNone(self.match(phrase).skill, phrase)
         self.assertEqual(self.match("other").method, "exact_name")
 
+    def test_no_leading_candidate_when_several_skills_are_equally_similar(self):
+        def review(phrase):
+            UnmatchedSkillTerm.objects.all().delete()
+            result = normalize_skill_phrase(phrase)
+            term = UnmatchedSkillTerm.objects.get()
+            self.assertEqual((result.skill, result.candidate), (None, term.best_candidate))
+            self.assertEqual(result.confidence, term.best_candidate_score)
+            return term.best_candidate
+
+        for order in (("Foobar", "Foobaz"), ("Foobaz", "Foobar")):
+            SkillTag.objects.all().delete()
+            for name in order:
+                make_skill(name)
+            with self.subTest(order):
+                self.assertIsNone(review("foobax"))
+                self.assertIsNone(review("123"))  # Nothing is similar.
+                self.assertEqual({s.name for s, _ in SkillMatcher().suggestions("foobax")}, set(order))
+                self.assertEqual(review("foobarrel").name, "Foobar")  # one is closer
+        SkillTag.objects.all().delete()
+        only = make_skill("Foobar", aliases=["foobaz"])
+        make_skill("House Wiring")
+        self.assertEqual(review("foobax"), only)
+
     def test_equal_labels_of_one_skill_are_not_ambiguous(self):
         skill = make_skill("Delivery", aliases=["पुर्\u200dयाउने काम", "पुर्याउने काम"])
         self.assertEqual((self.match("पुर्याउने काम").skill, self.match("पुर्याउने काम").method), (skill, "exact_alias"))
@@ -414,6 +437,102 @@ class ProvenanceTests(LoaderFixture, TestCase):
         self.assertEqual(len(rollback_aliases("test").removed), 4)
         UnmatchedSkillTerm.objects.all().delete()
         self.assertEqual(load_aliases(self.path).added, 3)
+
+    # The next tests use the real admin requests and the function behind a user's review request.
+
+    def ask_for_review(self):
+        record_skill_for_review(self.PHRASES["a"])
+        return UnmatchedSkillTerm.objects.get()
+
+    def decide(self, status, skill=None):
+        """Through the change form, which sends the skill that it showed."""
+        term = UnmatchedSkillTerm.objects.get()
+        response = self.client.post(f"/admin/taxonomy/unmatchedskillterm/{term.pk}/change/", {
+            "status": status, "resolved_skill": skill.pk if skill else "", "resolved_by": self.boss.pk})
+        self.assertEqual(response.status_code, 302)
+
+    def use_action(self, name):
+        self.client.post("/admin/taxonomy/unmatchedskillterm/", {
+            "action": name, "_selected_action": [UnmatchedSkillTerm.objects.get().pk]})
+
+    def resolve_reject_reopen(self, *, by_form):
+        self.ask_for_review()
+        self.decide("RESOLVED", self.skill)
+        if by_form:
+            self.decide("REJECTED", self.skill)
+        else:
+            self.ask_for_review()
+            self.use_action("reject_unmatched_terms")
+        term = UnmatchedSkillTerm.objects.get()
+        self.assertEqual((term.status, term.resolved_skill), ("REJECTED", None))
+        self.assertIsNotNone(term.rejected_at)
+        reopened = self.ask_for_review()
+        self.assertEqual((reopened.status, reopened.resolved_skill, reopened.rejected_at),
+                         ("PENDING", None, term.rejected_at))
+
+    def test_resolved_rejected_and_reopened_before_any_load(self):
+        for by_form in (False, True):
+            with self.subTest(by_form=by_form), transaction.atomic():
+                self.resolve_reject_reopen(by_form=by_form)
+                self.assertEqual(DatasetAlias.objects.count(), 0)
+                self.assertEqual(load_aliases(self.path, dry_run=True).added, 3)
+                self.assertEqual(load_aliases(self.path).added, 3)
+                self.reload_adds_nothing(skipped=1)
+                transaction.set_rollback(True)
+
+    def test_resolved_rejected_and_reopened_before_a_rollback(self):
+        load_aliases(self.path)
+        self.resolve_reject_reopen(by_form=False)
+        self.assertEqual(len(rollback_aliases("test").removed), 4)
+        self.assertEqual(DatasetAlias.objects.get(entry_id="a").status, "DECLINED")
+        self.assertEqual(load_aliases(self.path).added, 3)
+        self.assertFalse(SkillAlias.objects.filter(phrase=self.PHRASES["a"]).exists())
+
+    def test_saving_a_reopened_term_does_not_approve_it(self):
+        self.resolve_reject_reopen(by_form=False)
+        self.decide("PENDING", self.skill)
+        self.decide("RESOLVED")  # to no skill
+        self.assertIsNotNone(UnmatchedSkillTerm.objects.get().rejected_at)
+        self.assertEqual(load_aliases(self.path).added, 3)
+
+    def test_a_later_approval_ends_a_rejection(self):
+        for loaded_between in (False, True):
+            with self.subTest(loaded_between=loaded_between), transaction.atomic():
+                self.resolve_reject_reopen(by_form=False)
+                if loaded_between:
+                    self.assertEqual(load_aliases(self.path).added, 3)
+                self.decide("RESOLVED", self.skill)
+                self.assertIsNone(UnmatchedSkillTerm.objects.get().rejected_at)
+                self.ask_for_review()  # Reopening does not end an approval either.
+                self.assertEqual(load_aliases(self.path).added, 1 if loaded_between else 4)
+                self.assertEqual(DatasetAlias.objects.get(entry_id="a").status, "CREATED")
+                transaction.set_rollback(True)
+
+    def test_approval_for_another_skill_does_not_allow_the_entry(self):
+        self.resolve_reject_reopen(by_form=False)
+        load_aliases(self.path)
+        self.decide("RESOLVED", self.other)
+        self.reload_adds_nothing(skipped=1)
+
+    def test_approval_action_after_a_rejection(self):
+        self.resolve_reject_reopen(by_form=False)
+        UnmatchedSkillTerm.objects.update(best_candidate=self.skill)
+        self.use_action("resolve_using_best_candidate")
+        term = UnmatchedSkillTerm.objects.get()
+        self.assertEqual((term.status, term.resolved_skill, term.rejected_at), ("RESOLVED", self.skill, None))
+        # The action made the alias, so the loader finds it and does not own it.
+        self.assertEqual((load_aliases(self.path).added, DatasetAlias.objects.get(entry_id="a").status), (3, "EXISTING"))
+        # An approval from before does not bring back an alias that is deleted later.
+        SkillAlias.objects.get(phrase=self.PHRASES["a"]).delete()
+        self.reload_adds_nothing(skipped=1)
+
+    def test_an_ordinary_resolution_and_reopening_do_not_change(self):
+        self.ask_for_review()
+        self.decide("RESOLVED", self.skill)
+        term = self.ask_for_review()
+        self.assertEqual((term.status, term.resolved_skill, term.resolved_by, term.rejected_at),
+                         ("PENDING", self.skill, self.boss, None))
+        self.assertEqual(load_aliases(self.path).added, 4)
 
     def test_an_alias_that_existed_before_is_never_owned(self):
         before = SkillAlias.objects.create(skill=self.skill, phrase="घर\u200d सफाइ", language="NE")

@@ -39,8 +39,11 @@ class CuratedSkillTests(TestCase):
 
         broad = normalize_skill_phrase("wiring", matcher=matcher)
         self.assertIsNone(broad.skill)
-        self.assertEqual(broad.candidate, matcher.suggestions("wiring")[0][0])
-        self.assertIn("Wiring", broad.candidate.name)
+        # Several wiring skills fit equally well, so none of them leads.
+        self.assertIsNone(broad.candidate)
+        options = matcher.suggestions("wiring")
+        self.assertEqual(options[0][1], options[1][1])
+        self.assertIn("Wiring", options[0][0].name)
         self.assertNotIn("Ironing", [s.name for s, _ in matcher.suggestions("wiring")])
 
         ambiguous = normalize_skill_phrase("handling counter cash", matcher=matcher)
