@@ -2,8 +2,9 @@
 
 Two backend adapters return road distance and travel time, and a guarded service in
 front of them adds a cache, a credit budget and protection against duplicate
-requests. All of it is disabled by default (`GEOAPIFY_ROUTING_ENABLED`), and nothing
-in the application uses it yet.
+requests. All of it is disabled by default (`GEOAPIFY_ROUTING_ENABLED`). Only the
+recommendations for workers use it, and only with `ROAD_MATCHING_ENABLED`, which is off
+by default as well (`ROAD_MATCHING_INTEGRATION.md`).
 
 **For the home of a worker, use only `recommendations/commute_service.py`**, which
 checks the worker's permission (see "Commutes of workers"). `guarded_route` and
@@ -162,7 +163,8 @@ In all of these nothing was sent, and every number is null.
 
 `worker_commutes(user, job_ids)` and `employer_commutes(user, job_id, worker_ids)` in
 `recommendations/commute_service.py` take a user and record IDs, never coordinates.
-**No endpoint, recommendation or advice uses them yet.**
+`worker_commutes` is used by `recommendations/ranking.py`; nothing uses
+`employer_commutes` yet. Both refuse jobs of employers who are inactive or not verified.
 
 ### Permission
 
@@ -222,8 +224,8 @@ The permission, the owner, the state and the revisions are checked:
    changed, the answer is dropped (`changed`, or the new reason), together with the
    link of exactly this basis. The link of a newer lookup stays.
 
-Rows are locked in one order: workers, permissions, jobs, for the employer side the
-employer's profile, then the accounts of everybody involved, then the gate of the ledger;
+Rows are locked in one order: workers, permissions, jobs, the profiles of the employers
+(for the employer side, only the one who asks), then the accounts of everybody involved, then the gate of the ledger;
 rows of one kind in the order of their IDs. A withdrawal, or the end of an account or of
 an employer's verification, therefore either ends before the permission to send, and nothing is sent, or
 waits until it has been given. Nothing is locked while the request is running.

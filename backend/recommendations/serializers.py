@@ -93,6 +93,63 @@ class JobRecommendationSerializer(_BaseRecommendationSerializer):
     job = RecommendedJobSerializer()
 
 
+class CommuteViewSerializer(serializers.Serializer):
+    """A commute of the worker who asks. Never for an employer."""
+
+    state = serializers.CharField()
+    mode = serializers.CharField()
+    confidence = serializers.CharField(allow_null=True)
+    radius = serializers.CharField(allow_null=True)
+    distance_km = serializers.SerializerMethodField()
+    # An estimate without traffic, for information only.
+    duration_minutes = serializers.SerializerMethodField()
+
+    def get_distance_km(self, view):
+        return None if view.distance_km is None else round(view.distance_km, 2)
+
+    def get_duration_minutes(self, view):
+        return None if view.duration_seconds is None else round(view.duration_seconds / 60)
+
+
+class RoadJobRecommendationSerializer(serializers.Serializer):
+    """One job for a worker, by road. The names that ``JobRecommendationSerializer`` has as
+    well mean the same, but are ``null`` if they need a commute that is not verified."""
+
+    job = RecommendedJobSerializer(source="match.job")
+    commute = CommuteViewSerializer()
+    score_basis = serializers.SerializerMethodField()
+    final_score = serializers.FloatField(allow_null=True)
+    score_without_commute = serializers.FloatField()
+    score_range = serializers.ListField(child=serializers.FloatField())
+    skill = SkillScoreSerializer(source="match.skill")
+    experience_score = serializers.FloatField(source="match.experience_score")
+    wage_compatibility_score = serializers.FloatField(
+        source="match.availability_sub_scores.wage_compatibility_score")
+    distance_score = serializers.FloatField(allow_null=True)
+    travel_radius_compatibility_score = serializers.FloatField(source="travel_radius_score", allow_null=True)
+    availability_preference_score = serializers.FloatField(allow_null=True)
+    reliability_verification_score = serializers.FloatField(source="match.reliability_verification_score")
+    reliability_sub_scores = serializers.DictField(source="match.reliability_sub_scores")
+    # The last two use the commute only if ``score_basis`` says so.
+    employer_side_suitability = serializers.FloatField(source="match.employer_side_suitability")
+    worker_side_suitability = serializers.FloatField()
+    reciprocal_preference_score = serializers.FloatField()
+    reasons = serializers.ListField(source="match.reasons", child=serializers.CharField())
+    warnings = serializers.ListField(source="match.warnings", child=serializers.CharField())
+    reason_codes = serializers.ListField(source="match.reasons", child=MessageReferenceField())
+    warning_codes = serializers.ListField(source="match.warnings", child=MessageReferenceField())
+
+    def get_score_basis(self, road):
+        return "without_commute" if road.final_score is None else "with_commute"
+
+
+class RoadRecommendationsSerializer(serializers.Serializer):
+    ranking = serializers.CharField()
+    not_checked = serializers.IntegerField()
+    verified = RoadJobRecommendationSerializer(many=True)
+    not_verified = RoadJobRecommendationSerializer(many=True)
+
+
 class WorkerRecommendationSerializer(_BaseRecommendationSerializer):
     """One ranked worker candidate recommendation for an employer's job."""
 

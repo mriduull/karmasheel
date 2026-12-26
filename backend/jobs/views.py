@@ -12,7 +12,10 @@ from profiles.models import EmployerProfile, WorkerProfile
 
 from .permissions import IsVerifiedEmployer
 from .serializers import JobPostSerializer, PublicJobPostSerializer, WorkerCandidateSerializer
-from .services import filter_active_jobs, filter_active_jobs_for_worker, filter_candidate_workers_for_job
+from .services import (
+    filter_active_jobs, filter_active_jobs_for_worker, filter_candidate_workers_for_job,
+    is_accepting_employer,
+)
 from .models import JobPost
 
 
@@ -104,8 +107,9 @@ class JobPostDetailView(APIView):
     """Retrieve a single job, or update/close it as the owning employer.
 
     GET is public: anyone (including anonymous visitors) may retrieve an
-    active job, using a public-safe representation. A closed job is only
-    retrievable by its owning employer, who sees the full representation.
+    active job, using a public-safe representation. A closed job, or one of an
+    employer who is not verified or inactive, is only retrievable by its
+    owner, who sees the full representation.
     Only the owning employer may update or close a job.
     """
 
@@ -133,7 +137,7 @@ class JobPostDetailView(APIView):
 
         is_owner = request.user.is_authenticated and self._is_owner(request, job)
 
-        if job.status != JobPost.Status.ACTIVE and not is_owner:
+        if not is_owner and not (job.status == JobPost.Status.ACTIVE and is_accepting_employer(job.employer)):
             return coded_error("job_not_found", status.HTTP_404_NOT_FOUND)
 
         serializer_class = JobPostSerializer if is_owner else PublicJobPostSerializer

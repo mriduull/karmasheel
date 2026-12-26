@@ -12,9 +12,11 @@ from jobs.services import filter_candidate_workers_for_job
 from profiles.models import WorkerProfile
 
 from .advisory import build_opportunity_advisory
+from .ranking import recommend_jobs
 from .serializers import (
     JobRecommendationSerializer,
     OpportunityAdvisorySerializer,
+    RoadRecommendationsSerializer,
     WorkerRecommendationSerializer,
 )
 from .services import evaluate_match, filter_candidate_jobs_for_worker
@@ -57,6 +59,9 @@ class WorkerJobRecommendationsView(APIView):
     worker's own profile. A worker can never address another worker's
     recommendations - the worker profile is always taken from
     ``request.user``, never from a URL parameter.
+
+    With ``ROAD_MATCHING_ENABLED``, commutes are by road and the response has another
+    format (docs/ROAD_MATCHING_INTEGRATION.md).
     """
 
     permission_classes = [IsAuthenticated, IsWorker]
@@ -71,6 +76,9 @@ class WorkerJobRecommendationsView(APIView):
 
         if error_response is not None:
             return error_response
+
+        if settings.ROAD_MATCHING_ENABLED:
+            return Response(RoadRecommendationsSerializer(recommend_jobs(worker_profile, limit)).data)
 
         jobs = filter_candidate_jobs_for_worker(worker_profile)
 

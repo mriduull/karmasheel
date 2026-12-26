@@ -50,7 +50,7 @@ from dataclasses import dataclass, field
 from django.conf import settings
 
 from config.api_messages import message, skill_reference
-from jobs.services import filter_active_jobs_for_worker, haversine_distance_km
+from jobs.services import filter_active_jobs, filter_active_jobs_for_worker, haversine_distance_km
 from profiles.models import EmployerProfile, WorkerProfile
 
 
@@ -84,7 +84,16 @@ def filter_candidate_jobs_for_worker(worker_profile):
     if not worker_profile.is_available:
         return []
 
-    jobs = filter_active_jobs_for_worker(worker_profile)
+    return _suitable_jobs(worker_profile, filter_active_jobs_for_worker(worker_profile))
+
+
+def filter_eligible_jobs_for_worker(worker_profile):
+    """The same without the travel radius, for recommendations by road (ranking.py)."""
+
+    return _suitable_jobs(worker_profile, filter_active_jobs()) if worker_profile.is_available else []
+
+
+def _suitable_jobs(worker_profile, jobs):
     applied_job_ids = set(
         worker_profile.applications.values_list("job_id", flat=True)
     )
@@ -251,13 +260,22 @@ def calculate_experience_score(worker_experience_years, required_experience_year
 # Section 6 - availability / worker-preference scoring
 # ---------------------------------------------------------------------
 
+def calculate_travel_radius_score(radius_km, distance_km):
+    """100 inside the preferred travel radius, falling to 0 at twice the radius."""
+
+    if distance_km is None or radius_km is None:
+        return _settings()["NEUTRAL_SCORE_WHEN_UNKNOWN"]
+    if radius_km <= 0:
+        return 100.0 if distance_km == 0 else 0.0
+    ratio = distance_km / radius_km
+    return 100.0 if ratio <= 1 else clamp_score(100 - (ratio - 1) * 100)
+
+
 def calculate_availability_preference_score(worker_profile, job, distance_km):
     """Average of wage compatibility and travel-radius comfort, built
     only from fields that already exist on WorkerProfile/JobPost. Returns
     (score, sub_scores) so the individual sub-results are always
     available for the explanation output."""
-
-    neutral = _settings()["NEUTRAL_SCORE_WHEN_UNKNOWN"]
 
     if worker_profile.expected_wage is None:
         wage_score = 100.0  # no expectation stated, nothing to disappoint
@@ -266,13 +284,7 @@ def calculate_availability_preference_score(worker_profile, job, distance_km):
     else:
         wage_score = clamp_score(float(job.wage_amount) / float(worker_profile.expected_wage) * 100)
 
-    if distance_km is None or worker_profile.preferred_travel_radius_km is None:
-        radius_score = neutral
-    elif worker_profile.preferred_travel_radius_km <= 0:
-        radius_score = 100.0 if distance_km == 0 else 0.0
-    else:
-        ratio = distance_km / worker_profile.preferred_travel_radius_km
-        radius_score = 100.0 if ratio <= 1 else clamp_score(100 - (ratio - 1) * 100)
+    radius_score = calculate_travel_radius_score(worker_profile.preferred_travel_radius_km, distance_km)
 
     score = (wage_score + radius_score) / 2
 
@@ -646,6 +658,7 @@ def _build_reasons_and_warnings(
     distance_km,
     direction,
     reliability_sub_scores,
+    use_places=True,
 ):
     reasons = []
     warnings = []
@@ -673,7 +686,7 @@ def _build_reasons_and_warnings(
     if distance_km is not None:
         # As text, so that every client shows the same decimals ("2.0", not "2").
         reasons.append(message("match_distance", distance_km=str(distance_km)))
-    else:
+    elif use_places:
         warnings.append(message("match_distance_unknown"))
 
     if job.required_experience_years <= 0 or worker_profile.experience_years >= job.required_experience_years:
@@ -755,7 +768,7 @@ class RecommendationResult:
     warnings: list
 
 
-def evaluate_match(worker_profile, job, *, direction):
+def evaluate_match(worker_profile, job, *, direction, use_places=True):
     """Compute every component score, the final hybrid score, and the
     explanation for one (worker, job) pair.
 
@@ -763,6 +776,9 @@ def evaluate_match(worker_profile, job, *, direction):
     job's employer reliability feeds into reliability_verification_score)
     or ``"job_to_worker"`` (ranking worker candidates for a job - the
     worker's own reliability feeds into reliability_verification_score).
+
+    With ``use_places=False`` nothing is measured and no text is about the way. The
+    neutral values then stand in for it; ranking.py replaces them.
     """
 
     worker_skills = list(worker_profile.skills.all())
@@ -770,7 +786,7 @@ def evaluate_match(worker_profile, job, *, direction):
     preferred_skills = list(job.preferred_skills.all())
 
     skill_result = calculate_skill_score(worker_skills, required_skills, preferred_skills)
-    distance_km, distance_score = calculate_distance(worker_profile, job)
+    distance_km, distance_score = calculate_distance(worker_profile, job) if use_places else (None, None)
     experience_score = calculate_experience_score(worker_profile.experience_years, job.required_experience_years)
     availability_score, availability_sub_scores = calculate_availability_preference_score(
         worker_profile, job, distance_km
@@ -801,6 +817,7 @@ def evaluate_match(worker_profile, job, *, direction):
         distance_km=distance_km,
         direction=direction,
         reliability_sub_scores=reliability_sub_scores,
+        use_places=use_places,
     )
 
     return RecommendationResult(

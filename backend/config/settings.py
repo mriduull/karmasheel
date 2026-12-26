@@ -508,6 +508,11 @@ if ROUTE_SERVICE["HMAC_KEY"] and (
 if min(value for name, value in ROUTE_SERVICE.items() if name != "HMAC_KEY") < 1:
     raise ImproperlyConfigured("The ROUTE_* limits and cache times must be at least 1.")
 
+# Phase 3E.2: recommendations for workers by road (recommendations/ranking.py, see
+# docs/ROAD_MATCHING_INTEGRATION.md). It changes the format of the response, so it
+# stays off until the frontend can read it.
+ROAD_MATCHING_ENABLED = env_bool("ROAD_MATCHING_ENABLED", False)
+
 # Read only by "manage.py test": keeps tests away from live AI providers and the
 # internet whatever .env enables. See config/offline_tests.py.
 TEST_RUNNER = "config.offline_tests.OfflineTestRunner"

@@ -1,8 +1,8 @@
 # Road distances in matching: the contract
 
-**Status: proposal of Phase 3E.1 (2026-12-27). Nothing here is implemented.** It fixes how
-the routing of `GEOAPIFY_ROUTING.md` will enter recommendations, mutual fit, browsing
-and advice. Section 9 lists what needs a decision first.
+**Status: approved on 2026-12-27 with the amendments of section 11.** It fixes how
+the routing of `GEOAPIFY_ROUTING.md` enters recommendations, mutual fit, browsing and
+advice. Section 8 says which phase builds what.
 
 Terms: `r` road distance in km, `p` the worker's preferred travel radius in km, `s`
 `snapped_metres`, `K` the number of results asked for.
@@ -103,7 +103,8 @@ Measured: Central Zoo to Changu Narayan is 12.47 km straight and 21.45 km by roa
 | **New:** employer active and verified | **New:** worker's account active |
 
 The new rule for jobs also applies to browsing, the public page of a job, applying and
-advice. Owners still see their own jobs, and existing applications stay. In
+advice. Owners still see their own jobs. Existing applications
+stay as they are and stay visible to both sides; only new ones are refused. In
 `commute_service`, the same rule joins the checked basis of the worker side, with the
 employer's rows locked in the existing order.
 
@@ -120,13 +121,17 @@ employer's rows locked in the existing order.
 | `mode_unspecified`, `mode_unsupported` | the same | not verified | choose a way; public transport cannot be calculated |
 | `budget_exhausted` | the same, and `quota_exceeded` | not verified | today's limit is used up |
 | `temporarily_unavailable` | all other failures of `RouteStatus`, and `changed` | not verified | try again later |
-| `not_checked` | eligible, but not looked up | only counted | how many |
+| `too_far` | not looked up: `box` above 70 km (section 4) | not verified | too far to be calculated |
+| `not_checked` | not looked up, ranking `limited` | not verified | not calculated yet |
 
 `no_route` is an answer, but the map may be incomplete, so it neither becomes 0 points
 nor removes a job. Nobody loses eligibility because of an unknown commute.
 
+A job with `low > p` (section 4) is left out in every case, also without consent: no road
+to it can be inside the radius. This is calculated here and sends nothing.
+
 If all commutes are unknown for one reason (routing off, no consent, no location, no
-mode), nothing is looked up. The second list then has all jobs, by
+mode), nothing is looked up. The second list then has all other jobs, by
 `score_without_commute`, and is complete. So matching works without Geoapify.
 
 ## 4. Which pairs are looked up
@@ -164,7 +169,12 @@ is also what the database query uses, so no straight-line distance is calculated
 3. **Stop, complete:** `K` verified results exist, and the `K`th `final_score` is above the
    next `upper`. Or no job is left.
 4. **Stop, incomplete:** after 2 matrices, or at the first result that is not an answer.
-   Never retry within the request.
+   Never retry within the request. The remaining jobs go to the second list, with the
+   state `not_checked` or that of the failure.
+
+Matrices that are answered completely from the cache cost nothing and do not count
+towards the 2. Pairs with `box > 70` are never looked up: they can be 100 km apart, the
+limit of Geoapify for walking, and one such pair makes it refuse the whole matrix.
 
 Example: `K=2`, verified scores 85.25 and 81.5. The next job has `N=60`, no `p`, and is 18 km
 away by `box`: `low = 17.17`, `upper = 60 + 2.83 + 3.75 + 0.02 = 66.60`. It and all
@@ -188,7 +198,7 @@ in the median, so two take about 1.5 s. Measurements are kept for 7 days.
 ## 5. What an employer may learn
 
 **Rule: everything an employer receives is a function of data without places and of one
-yes-or-no label for each worker.** Rounding and bands are not enough: moving a job until
+yes-or-no label for each worker, which is information only.** Rounding and bands are not enough: moving a job until
 a band changes finds the edge, and three edges find the home.
 
 ### The label
@@ -214,14 +224,14 @@ of one place". With roads 1.4 times as long as the straight line, that is some 4
 | Now | In employer responses |
 |---|---|
 | `distance_km`, `distance_score`, duration, snapping, confidence, revisions | removed |
-| `final_score` | `score_without_commute` |
+| `final_score` | `non_commute_compatibility`: the same formula as `score_without_commute`, but never called a match score |
 | `availability_preference_score`, its parts | wage part only |
 | `worker_side_suitability`, `reciprocal_preference_score` | without commute (section 2) |
 | `profile_completeness` of the worker | without the two signals for location and radius; the reliability score as well |
 | `preferred_travel_radius_km` | removed |
 | `match_distance`, `match_distance_unknown`, `match_outside_travel_radius` | `match_commute_workable`, `match_commute_not_confirmed` |
-| Order | label, then `score_without_commute`, then ID |
-| `max_distance_km` | refused with a coded error. Instead `commute=workable`, which only selects by the label |
+| Order | `non_commute_compatibility`, then ID. Never the label |
+| `max_distance_km` | refused with a coded error. There is no filter by the label |
 | `ranking` | depends only on the number of candidates and our budget, never on one worker |
 
 An employer response has its own result type and serializer with a fixed list of fields,
@@ -262,7 +272,7 @@ numbers, so these are proposals:
 
 | Limit | Value |
 |---|---|
-| Part of the 2000 daily credits | 200, which leaves 1800 that visitors cannot use |
+| Part of the shared 2000 daily credits | at most 200. A ceiling, not a reservation: others may use all 2000 |
 | One request | 1 matrix, 25 jobs, 30 km |
 | For each address | 5 a minute, 20 a day; cached answers count too |
 | When used up | jobs without distances, and a message |
@@ -321,7 +331,7 @@ All tests use a fake provider.
 1. **Same answers:** two homes with the same label give byte-equal responses from every employer
    endpoint, for all other data equal. Also with a home anywhere in the same cell.
 2. **Attack by moving:** one employer moves and copies a job over 100 places around synthetic
-   homes in every cell of the valley, with all filters, limits and orders. The homes may
+   homes in every cell of the valley, with all limits. The homes may
    fall into at most two groups by everything seen, and the `workable` group must hold
    every cell within 5 road kilometres of the first place.
 3. **Control:** the same attack on today's responses must find the home within 100 m.
@@ -360,3 +370,26 @@ Before production: compare the credits of the live evaluation with the Geoapify 
 | 11 | New response format | Change API and frontend together |
 
 Not decided here: the final weights (after BGE) and whether E5 can be deployed.
+
+## 10. Progress
+
+**3E.2, recommendations for workers:** built behind `ROAD_MATCHING_ENABLED`, which must stay off
+until the frontend (Phase 3F) reads the new format. The rules for employers and
+applications (section 3) are always active. **Advice (section 6) was postponed** and still
+uses straight lines and the old scores, but gets the same eligible jobs. The names of the
+fields are in `RoadRecommendationsSerializer`. Until there are texts for the states,
+`reasons` and `warnings` say nothing about the way, and `commute.state` does.
+
+## 11. Decisions made
+
+Approved on 2026-12-27: all proposals of section 9, except for these amendments. The
+sections above already contain them.
+
+- **1:** The fixed label is provisional, until the inference tests of 3E.3 have passed.
+- **2:** Employer results are ordered by compatibility without commute only. The label is
+  information. There is no `commute=workable` filter: the label belongs to one place, so
+  it could hide suitable workers at the other places of an employer.
+- **Names:** what employers see is `non_commute_compatibility`. `final_score` is only the
+  overall match shown to a worker.
+- **3:** Hidden jobs keep their applications and history. Only new applications are refused.
+- **10:** The 200 credits of visitors are a ceiling inside the shared 2000, not a reservation.

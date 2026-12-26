@@ -4,6 +4,7 @@ from rest_framework import serializers
 
 from config.api_messages import message
 from jobs.models import JobPost
+from jobs.services import is_accepting_employer
 
 from .models import Application, Rating
 
@@ -116,7 +117,8 @@ class ApplicationCreateSerializer(serializers.ModelSerializer):
         read_only_fields = ("id", "status", "created_at")
 
     def validate_job(self, job):
-        if job.status != JobPost.Status.ACTIVE:
+        # Not told apart. Applications that exist already are not affected.
+        if job.status != JobPost.Status.ACTIVE or not is_accepting_employer(job.employer):
             raise serializers.ValidationError(message("application_job_closed"))
 
         if job.application_deadline is not None and job.application_deadline <= timezone.now():

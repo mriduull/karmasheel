@@ -1,6 +1,6 @@
 """Commutes between workers and jobs, by road. The only way to route a worker's home.
 
-Not used by recommendations, browsing or any endpoint yet. Callers name a user, jobs
+Used by the recommendations for workers (ranking.py), if ``ROAD_MATCHING_ENABLED``. Callers name a user, jobs
 and workers; the locations are read here and never accepted from outside. Every
 commute needs the worker's current permission (profiles/commute_consent.py).
 
@@ -133,6 +133,28 @@ def is_current(commute):
     basis = commute.basis
     pair = basis.worker_id, basis.job_id
     return _bases(basis.context, basis.user_id, [pair])[pair] == basis
+
+
+def recheck(commutes):
+    """Why each of these commutes of one user may no longer be used, ``None`` if it may.
+
+    For several commutes at once, just before they are shown.
+    """
+
+    if not commutes:
+        return []
+    basis = commutes[0].basis
+    pairs = [(commute.worker_id, commute.job_id) for commute in commutes]
+    try:
+        current = _bases(basis.context, basis.user_id, pairs)
+    except Error as error:
+        logger.warning("Commutes could not be checked: %s", type(error).__name__)
+        return [RouteStatus.UNAVAILABLE] * len(commutes)
+    return [
+        None if current[pair] == commute.basis
+        else CommuteStatus.CHANGED if isinstance(current[pair], _Basis) else current[pair]
+        for pair, commute in zip(pairs, commutes)
+    ]
 
 
 def invalidate(*, worker_id=None, job_id=None):
@@ -279,7 +301,7 @@ def _locked_bases(context, user_id, pairs):
     """The current bases. The locked rows stay as they are until the transaction ends.
 
     Waits for a change that is being made. Everybody locks in this order: workers,
-    their permissions, jobs, the profile of the employer, all accounts together, and only
+    their permissions, jobs, the profiles of the employers, all accounts together, and only
     then the gate of route_service.py. Rows of one kind are locked in the order of their
     IDs. A withdrawal and every save of a worker or job lock that row first as well.
     """
@@ -292,10 +314,14 @@ def _locked_bases(context, user_id, pairs):
     ]
     if context is Context.EMPLOYER:
         # Only the employer who asks: jobs of others are refused anyway.
-        rows.append(EmployerProfile.objects.filter(user_id=user_id))
-    # The workers are locked by then, so that these are still their accounts.
+        employers = EmployerProfile.objects.filter(user_id=user_id)
+    else:
+        employers = EmployerProfile.objects.filter(pk__in=JobPost.objects.filter(pk__in=jobs).values("employer_id"))
+    rows.append(employers)
+    # The workers and jobs are locked by then, so that these are still their accounts.
     accounts = WorkerProfile.objects.filter(pk__in=workers).values("user_id")
-    rows.append(User.objects.filter(Q(pk=user_id) | Q(pk__in=accounts)))
+    rows.append(User.objects.filter(
+        Q(pk=user_id) | Q(pk__in=accounts) | Q(pk__in=employers.values("user_id"))))
     for chosen in rows:
         # no_key: applications to these jobs, for example, need not wait.
         list(chosen.select_for_update(no_key=True).order_by("pk").values_list("pk"))
@@ -333,13 +359,14 @@ def _basis(context, user_id, worker, job, consent_id):
     if context is Context.WORKER:
         allowed = worker["user_id"] == user_id
     else:
-        # The same rules as for the recommendations of an employer.
-        allowed = (
-            job["employer__user_id"] == user_id
-            and job["employer__user__is_active"]
-            and job["employer__user__role"] == User.Role.EMPLOYER
-            and job["employer__verification_status"] == EmployerProfile.VerificationStatus.VERIFIED
-        )
+        allowed = job["employer__user_id"] == user_id
+    # The same rules as jobs.services.is_accepting_employer.
+    allowed = (
+        allowed
+        and job["employer__user__is_active"]
+        and job["employer__user__role"] == User.Role.EMPLOYER
+        and job["employer__verification_status"] == EmployerProfile.VerificationStatus.VERIFIED
+    )
     if not allowed:
         return CommuteStatus.NOT_ALLOWED
     if consent_id is None:

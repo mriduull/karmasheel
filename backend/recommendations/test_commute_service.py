@@ -648,8 +648,6 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
     def for_each_change(self, test):
         for context in ("worker", "employer"):
             for name in self.subjects():
-                if context == "worker" and name.startswith("employer"):
-                    continue  # a worker's own commutes do not depend on the employer's account
                 User.objects.filter(pk=self.boss.pk).update(is_active=True)
                 EmployerProfile.objects.filter(pk=self.company.pk).update(verification_status="VERIFIED")
                 self.worker = self.person(f"{context} {name}")

@@ -10,7 +10,8 @@ import math
 from django.db.models import Q
 from django.utils import timezone
 
-from profiles.models import WorkerProfile
+from accounts.models import User
+from profiles.models import EmployerProfile, WorkerProfile
 
 from .models import JobPost
 
@@ -34,6 +35,16 @@ def haversine_distance_km(lat1, lon1, lat2, lon2):
     return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(a))
 
 
+def is_accepting_employer(employer_profile):
+    """Whether the jobs of this employer may be shown and applied to."""
+
+    return (
+        employer_profile.verification_status == EmployerProfile.VerificationStatus.VERIFIED
+        and employer_profile.user.is_active
+        and employer_profile.user.role == User.Role.EMPLOYER
+    )
+
+
 def filter_active_jobs(
     *,
     category_id=None,
@@ -51,12 +62,16 @@ def filter_active_jobs(
     when an origin (`latitude` and `longitude`) and `max_distance_km` are
     all supplied; otherwise jobs are not excluded by distance. Jobs whose
     application deadline has already passed are excluded ("job schedule
-    where practical").
+    where practical"), and so are the jobs of employers who are not verified
+    or whose account is inactive (see ``is_accepting_employer``).
     """
 
-    queryset = JobPost.objects.filter(status=JobPost.Status.ACTIVE).select_related(
-        "category", "subcategory", "employer"
-    )
+    queryset = JobPost.objects.filter(
+        status=JobPost.Status.ACTIVE,
+        employer__verification_status=EmployerProfile.VerificationStatus.VERIFIED,
+        employer__user__is_active=True,
+        employer__user__role=User.Role.EMPLOYER,
+    ).select_related("category", "subcategory", "employer__user")
 
     if category_id:
         queryset = queryset.filter(category_id=category_id)
