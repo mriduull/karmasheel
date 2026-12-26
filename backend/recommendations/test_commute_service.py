@@ -227,6 +227,32 @@ class CommuteTests(Fixture, TestCase):
         self.assertEqual(self.sent(0), self.sent(1))
         self.assertEqual((len(self.provider.requests), CachedRoute.objects.count()), (2, 2))
 
+    def test_a_measurement_left_by_the_employer_side_ends_as_usual(self):
+        """recommendations/0008 cannot find one without a link. Nothing uses it or makes it last longer."""
+
+        def old():
+            return CachedRoute.objects.filter(key=key).values().first()
+
+        route_service.guarded_matrix([Coordinates(27.712, 85.325)], [Coordinates(27.671, 85.43)], TravelMode.WALK,
+                                     transport=self.provider.transport, scope="employer")
+        key = CachedRoute.objects.get().key
+        before, start = old(), self.time
+        self.assertEqual(before["expires_at"] - start, timedelta(days=7))
+        for days in (0, 3, 6):
+            self.time = start + timedelta(days=days)
+            self.assertEqual(self.commutes()[0].from_cache, days > 0)
+            call_command("prune_routes", verbosity=0, stdout=StringIO())
+            self.assertEqual(old(), before)
+            self.assertFalse(CommuteUse.objects.filter(key=key).exists())
+        mine, = self.commutes(worker=self.person("later", (Decimal("27.65"), Decimal("85.31"))))
+        self.time = before["expires_at"]
+        self.assertFalse(self.commutes()[0].from_cache)  # the worker's own has expired as well, and is renewed
+        self.assertEqual(old(), before)
+        call_command("prune_routes", verbosity=0, stdout=StringIO())
+        self.assertIsNone(old())
+        self.assertTrue(is_current(mine) and CachedRoute.objects.filter(key=mine.basis.key).exists())
+        self.assertEqual(CachedRoute.objects.count(), 2)
+
     def test_no_place_is_stored_or_shown(self):
         with self.assertNoLogs("recommendations", "WARNING"):
             shown = repr(self.commutes()) + repr(self.commutes()[0].basis)

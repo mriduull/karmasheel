@@ -26,10 +26,15 @@ from .services import get_rating_summary, submit_rating, transition_application_
 
 
 def _for_employer(request, job, applications):
-    """Applications for this job as its employer sees them. The caller has checked the owner."""
+    """Applications for this job as its employer sees them. The caller has checked the owner.
+
+    Without ``commute`` if they may not know it, such as after losing the verification or role.
+    """
 
     applications = list(applications)
-    confirmed = commute_confirmations.confirmed_workers(job, [row.worker_id for row in applications])
+    confirmed = commute_confirmations.confirmed_workers(job, [row.worker_id for row in applications], request.user)
+    if confirmed is None:
+        return ApplicationSerializer(applications, many=True, context={"request": request}).data
     return EmployerApplicationSerializer(
         applications, many=True, context={"request": request, "confirmed": confirmed}).data
 

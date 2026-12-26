@@ -48,7 +48,7 @@ class Setup(base.Fixture):
         return worker
 
     def place(self, job=None):
-        return JobPost.objects.values(*confirmations.PLACE).get(pk=(job or self.site).pk)
+        return JobPost.objects.values(*confirmations.WORKPLACE).get(pk=(job or self.site).pk)
 
     def confirm(self, worker=None, job=None):
         confirmations.confirm((worker or self.worker).pk, (job or self.site).pk, self.place(job))
@@ -57,7 +57,11 @@ class Setup(base.Fixture):
         """``{worker ID: what the employer sees}``."""
 
         job = JobPost.objects.select_related("employer__user").get(pk=(job or self.site).pk)
-        return {row.match.worker.pk: row.commute for row in recommend_candidates(job, 50)}
+        return {row.match.worker.pk: row.commute for row in recommend_candidates(job, 50, job.employer.user)}
+
+    def rival(self, name="rival", **values):
+        return EmployerProfile.objects.create(
+            user=make_user(name, User.Role.EMPLOYER), verification_status="VERIFIED", **values)
 
     def move(self, job=None, **values):
         job = JobPost.objects.get(pk=(job or self.site).pk)
@@ -88,11 +92,11 @@ class ConfirmationTests(Setup, TestCase):
         self.assertEqual(self.url(), f"/api/jobs/{self.site.pk}/commute-confirmation/")
         before = self.api.get(self.url()).json()
         self.assertEqual(set(before), {
-            "job", "job_title", "commute", "confirmed_at", "workplace_changed", "can_confirm", "workplace",
+            "job", "job_title", "employer_name", "commute", "confirmed_at", "workplace_changed", "can_confirm", "workplace",
             "message", "message_code", "notice", "notice_code"})
         self.assertEqual((before["commute"], before["can_confirm"], before["workplace_changed"], before["confirmed_at"]),
                          ("not_confirmed", True, False, None))
-        self.assertEqual(before["workplace"], {"address": "x", "latitude": "27.671111", "longitude": "85.429999"})
+        self.assertEqual(before["workplace"], {"employer": self.company.pk, "address": "x", "latitude": "27.671111", "longitude": "85.429999"})
         self.assertEqual(before["message_code"]["code"], "commute_confirmation_none")
         self.assertEqual(self.shown(), {self.worker.pk: "not_confirmed"})
         self.assertFalse(CommuteConfirmation.objects.exists())  # looking changes nothing
@@ -124,8 +128,72 @@ class ConfirmationTests(Setup, TestCase):
                 self.assertEqual(self.api.post(self.url(), body, format="json").status_code, 400)
         self.assertFalse(CommuteConfirmation.objects.exists())
 
+    def test_another_employer_must_be_confirmed_anew(self):
+        """The same place and coordinates, but somebody else would see it."""
+
+        seen = self.api.get(self.url()).json()
+        self.assertEqual((seen["workplace"]["employer"], seen["employer_name"]),
+                         (self.company.pk, f"Employer {self.company.pk}"))
+        self.move(employer=self.rival(organization_name="Rival Works"))
+        for _ in range(2):
+            refused = self.post(seen["workplace"])
+            self.assertEqual((refused.status_code, self.code(refused)), (409, "commute_confirmation_place_changed"))
+        self.assertFalse(CommuteConfirmation.objects.exists())
+        self.assertEqual(self.shown(), {self.worker.pk: "not_confirmed"})
+
+        fresh = self.api.get(self.url()).json()
+        self.assertEqual(fresh["employer_name"], "Rival Works")
+        self.assertEqual({**fresh["workplace"], "employer": self.company.pk}, seen["workplace"])
+        self.assertEqual(self.post(fresh["workplace"]).json()["commute"], "confirmed")
+        self.assertEqual(self.shown(), {self.worker.pk: "confirmed"})
+
+    def test_a_transfer_by_the_admin_and_back(self):
+        admin, rival = self.client, self.rival()
+        admin.force_login(User.objects.create_superuser(username="root", phone_number="9700000000", password="Synthetic-Pass-1"))
+
+        def give(employer):
+            job = JobPost.objects.get(pk=self.site.pk)
+            self.assertEqual(admin.post(reverse("admin:jobs_jobpost_change", args=[job.pk]), {
+                "employer": employer.pk, "title": job.title, "status": "ACTIVE", "category": job.category_id,
+                "subcategory": job.subcategory_id, "description": "x", "address": "x", "latitude": "27.671111",
+                "longitude": "85.429999", "required_experience_years": 0, "wage_type": "DAILY", "wage_amount": 1,
+                "work_type": "ONE_TIME", "number_of_workers_required": 1}).status_code, 302)
+
+        seen = self.api.get(self.url()).json()["workplace"]
+        self.assertEqual(self.post(seen).status_code, 200)
+        give(rival)
+        self.assertEqual((self.shown(), self.post(seen).status_code), ({self.worker.pk: "not_confirmed"}, 409))
+        give(self.company)
+        self.assertEqual(self.shown(), {self.worker.pk: "not_confirmed"})  # not restored
+        self.assertTrue(self.api.get(self.url()).json()["workplace_changed"])
+        self.assertEqual(self.post().json()["commute"], "confirmed")  # only by the worker
+
+    def test_the_employer_must_be_named(self):
+        place = self.api.get(self.url()).json()["workplace"]
+        missing = {name: value for name, value in place.items() if name != "employer"}
+        for body in (missing, *({**place, "employer": value} for value in (
+                None, "", "x", True, 1.5, -1, 0, [], {}, [self.company.pk], {"id": self.company.pk}))):
+            with self.subTest(body):
+                response = self.post(body)
+                self.assertEqual(response.status_code, 400)
+        for unknown in (self.company.pk + 1000, 10**30):
+            self.assertEqual(self.post({**place, "employer": unknown}).status_code, 409)
+        self.assertFalse(CommuteConfirmation.objects.exists())
+        # What only looks like the employer beside it is not used.
+        self.move(employer=self.rival())
+        body = {"workplace": place, "employer": self.site.employer_id, "employer_id": self.site.employer_id}
+        self.assertEqual(self.api.post(self.url(), body, format="json").status_code, 409)
+
+    def test_the_name_is_hidden_with_the_job_unless_it_is_confirmed_to_them(self):
+        self.confirm()
+        self.move(status="CLOSED")
+        self.assertEqual(self.api.get(self.url()).json()["employer_name"], f"Employer {self.company.pk}")
+        self.move(employer=self.rival())
+        state = self.api.get(self.url()).json()
+        self.assertEqual((state["workplace_changed"], state["employer_name"], state["workplace"]), (True, None, None))
+
     def test_only_the_worker(self):
-        place = {"address": "x", "latitude": "27.671111", "longitude": "85.429999"}
+        place = {"employer": self.company.pk, "address": "x", "latitude": "27.671111", "longitude": "85.429999"}
         body = {"workplace": place, "worker": self.worker.pk, "worker_id": self.worker.pk, "user": self.worker.user_id}
         everything = reverse("applications:commute_confirmations")
         for user, status in ((None, 401), (self.boss, 403), (make_user("nobody"), 404)):
@@ -160,7 +228,7 @@ class ConfirmationTests(Setup, TestCase):
                 change()
                 with self.assertRaises(ValidationError):
                     confirmations.confirm(self.worker.pk, self.site.pk, place)
-                response = self.post({**place})
+                response = self.post({"employer": place.pop("employer_id"), **place})
                 self.assertEqual((response.status_code, response.json()["localization"][0]["code"]),
                                  (400, "commute_confirmation_job_closed"))
                 state = self.api.get(self.url())
@@ -171,7 +239,7 @@ class ConfirmationTests(Setup, TestCase):
                 job(status="ACTIVE", application_deadline=None)()
                 EmployerProfile.objects.update(verification_status="VERIFIED")
                 User.objects.update(is_active=True)
-        missing = self.api.post("/api/jobs/999999/commute-confirmation/", {"workplace": place}, format="json")
+        missing = self.api.post("/api/jobs/999999/commute-confirmation/", {"workplace": {"employer": 1, **place}}, format="json")
         self.assertEqual((missing.status_code, self.code(missing)), (400, "commute_confirmation_job_closed"))
         User.objects.filter(pk=self.worker.user_id).update(is_active=False)
         with self.assertRaises(ValidationError):
@@ -380,6 +448,14 @@ class MigrationTests(TransactionTestCase):
             self.assertEqual((CommuteUse.objects.values().get(), CachedRoute.objects.values().get()), (use, route))
         self.assertEqual((RouteRequest.objects.count(), CommuteConsent.objects.count()), (requests, 1))
 
+        # Without links, a measurement of either side looks the same. None is deleted then.
+        CachedRoute.objects.create(**{**route, "key": "e" * len(route["key"])})
+        CommuteUse.objects.all().delete()
+        go("0007_delete_employer_commute_label")
+        kept = list(CachedRoute.objects.order_by("key").values())
+        go("0008_retire_employer_commutes")
+        self.assertEqual((len(kept), list(CachedRoute.objects.order_by("key").values())), (2, kept))
+
 
 @skipUnless(connection.vendor == "postgresql", "needs PostgreSQL")
 @override_settings(GEOAPIFY_ROUTING=ROUTING, ROUTE_SERVICE=POLICY, ROAD_MATCHING_ENABLED=True)
@@ -408,6 +484,55 @@ class ConcurrentConfirmationTests(Setup, TransactionTestCase):
             self.assertFalse(done.wait(0.7))
         self.assertTrue(done.wait(10) and refused.is_set())
         self.assertFalse(CommuteConfirmation.objects.exists())
+
+    def test_confirming_waits_for_a_transfer_and_then_refuses(self):
+        """Only the employer changes."""
+
+        seen, refused, rival = self.place(), self.context.Event(), self.rival()
+
+        def work():
+            try:
+                confirmations.confirm(self.worker.pk, self.site.pk, seen)
+            except confirmations.WorkplaceChanged:
+                refused.set()
+
+        go, done = self.process(work)
+        with transaction.atomic():
+            self.move(employer=rival)
+            go.set()
+            self.assertFalse(done.wait(0.7))
+        self.assertTrue(done.wait(10) and refused.is_set())
+        self.assertFalse(CommuteConfirmation.objects.exists())
+
+    def test_a_transfer_waits_for_a_confirmation_and_then_ends_it(self):
+        rival = self.rival()
+        go, done = self.process(lambda: self.move(employer=rival))
+        with transaction.atomic():
+            self.confirm()
+            go.set()
+            self.assertFalse(done.wait(0.7))
+        self.assertTrue(done.wait(10))
+        self.assertEqual(self.shown(), {self.worker.pk: "not_confirmed"})
+        self.assertIsNotNone(CommuteConfirmation.objects.get().invalidated_at)
+
+    def test_a_stale_view_is_never_confirmed_to_the_new_employer(self):
+        seen, rival = self.place(), self.rival()
+
+        def work(n):
+            if n == 0:
+                time.sleep(0.03)
+                self.move(employer=rival)
+                return True
+            for _ in range(30):
+                try:
+                    confirmations.confirm(self.worker.pk, self.site.pk, seen)
+                except confirmations.WorkplaceChanged:
+                    pass
+            return True
+
+        self.run_together(5, work)
+        self.assertEqual(self.shown(), {self.worker.pk: "not_confirmed"})
+        self.assertFalse(CommuteConfirmation.objects.filter(employer=rival).exists())
 
     def test_a_move_waits_for_a_confirmation_and_then_ends_it(self):
         go, done = self.process(self.move)

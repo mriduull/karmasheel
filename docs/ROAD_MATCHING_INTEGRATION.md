@@ -227,8 +227,8 @@ place, no permission and no answer of the provider.
 
 - **For one worker, job, employer and workplace.** `CommuteConfirmation` holds a copy of the
   address and coordinates of the job, which are public.
-- **The worker confirms what they saw.** They send back the workplace that was shown. If the job has
-  moved meanwhile, nothing is stored (409).
+- **The worker confirms what they saw.** They send back the workplace that was shown, with its
+  employer. If the job has moved or has another employer meanwhile, nothing is stored (409).
 - **Another address, latitude, longitude or employer ends it,** in the transaction of the change
   (`applications/signals.py`), also for a small correction. Moving back does not restore it. Closing
   and opening a job or other edits keep it.
@@ -245,15 +245,20 @@ place, no permission and no answer of the provider.
 | Request (workers only, always their own) | Effect |
 |---|---|
 | `GET /api/jobs/<id>/commute-confirmation/` | The state below. 404 `job_not_found` for hidden jobs without a confirmation or application |
-| `POST` there, `{"workplace": {"address", "latitude", "longitude"}}` as received | Confirms, answers with the state. Again: no change. 409 `commute_confirmation_place_changed`, 400 `commute_confirmation_job_closed` (also for an unknown job) |
+| `POST` there, `{"workplace": {"employer", "address", "latitude", "longitude"}}` as received | Confirms, answers with the state. Again: no change. 409 `commute_confirmation_place_changed`, 400 `commute_confirmation_job_closed` (also for an unknown job), 400 without a valid value for each of the four |
 | `DELETE` there | Withdraws. Always 204 |
 | `GET /api/applications/commute-confirmations/` | A list of states: all that were not withdrawn |
 
-State: `job`, `job_title`, `commute` (`confirmed` or `not_confirmed`), `confirmed_at`,
+State: `job`, `job_title`, `employer_name`, `commute` (`confirmed` or `not_confirmed`), `confirmed_at`,
 `workplace_changed`, `can_confirm`, `workplace` (null if the job is not open to them), `message`,
 `message_code`, `notice`, `notice_code`. Show the notice next to the button. Texts for the pages of
 3F: `commute_confirm_action`, `commute_withdraw_action`, and for employers `commute_confirmed` and
 `commute_not_confirmed`.
+
+`workplace.employer` is the ID of the employer profile. `employer_name` says who will see the
+confirmation; always show it with the address. It is the name of the organization or, without one,
+`Employer <ID>`, never the name of a person. It is null for a job that is not open to the worker, unless they have
+confirmed it. After a 409, get the state again and show it before the worker confirms.
 
 **Employers** see `commute`, for their own jobs only: `confirmed` or `not_confirmed`. Never
 confirmed, withdrawn, ended by a move and everything about routing are not told apart.
@@ -265,10 +270,14 @@ confirmed, withdrawn, ended by a move and everything about routing are not told 
 | `PATCH /api/applications/<id>/status/` | in the answer, which is one application |
 
 All three use `confirmed_workers`, so they always agree. There is no other request for one
-application. Closing a job changes nothing. If the employer is no longer verified, applications show
-`not_confirmed`, and there are no recommendations. Nothing filters or sorts by it, and no status needs or changes it.
+application. Closing a job changes nothing.
+
+**Who may know** is decided only there, from the database: the present employer of the job, while their
+account is active, has the role of an employer and is verified. Otherwise there are no
+recommendations, and applications come **without the field `commute`**. A former employer can still change
+the status of old applications, as before, and gets the answer without it. Nothing filters or sorts by it, and no status needs or changes it.
 **Workers** never get `commute` in applications: their own state is in the requests above. For 3F, the type
-`Application` needs an optional `commute` field; show `commute_confirmed` or `commute_not_confirmed`,
+`Application` needs an optional `commute` field. If it is missing, show nothing; otherwise show `commute_confirmed` or `commute_not_confirmed`,
 and never present the second as "cannot commute".
 
 ### Two separate decisions
@@ -427,6 +436,9 @@ Not decided here: the final weights (after BGE) and whether E5 can be deployed.
 
 ## 10. Progress
 
+**3E.3-R3, corrections after an independent review:** a confirmation names the employer that the worker
+was shown, so a job that changes hands is refused. `confirmed_workers` checks who asks.
+
 **3E.3-R2, confirmations instead of labels:** section 5. The automatic label, its setting and its
 table are gone (`recommendations/0007`; its rows were not turned into confirmations). Confirmations do not
 depend on `ROAD_MATCHING_ENABLED`. **The routing notice changed, so `POLICY_VERSION` is 3:** it no longer says that
@@ -434,7 +446,7 @@ homes are sent for employers or that they see whether a commute looks workable. 
 processed than before, but the rule is that a permission belongs to the text that was read, so
 earlier ones do not count and nothing is sent until the worker agrees again. Pages are part of 3F.
 Then also removed: `employer_commutes`, its grid and its context, the last code that could route for an
-employer (`recommendations/0008` deletes stored results of it). Applications show the confirmation too.
+employer (`recommendations/0008` deletes the stored results that were still linked; see `GEOAPIFY_ROUTING.md`, "Rounding"). Applications show the confirmation too.
 
 **3E.3-R1, corrections after an independent review:** the address no longer counts for
 employers, and both endpoints refuse `max_distance_km`. The attack of section 8 runs over 110

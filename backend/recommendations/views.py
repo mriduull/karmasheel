@@ -122,7 +122,7 @@ class JobWorkerRecommendationsView(APIView):
         if error_response is not None:
             return error_response
 
-        return Response(CandidateRecommendationSerializer(recommend_candidates(job, limit), many=True).data)
+        return Response(CandidateRecommendationSerializer(recommend_candidates(job, limit, request.user), many=True).data)
 
 
 class OpportunityAdvisoryView(APIView):

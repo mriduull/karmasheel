@@ -260,8 +260,19 @@ anything is sent. **A rounded home is not anonymous.** In a village it can mean 
 distances to several jobs narrow it down further. So results are only for the worker themselves.
 
 **Retired:** until 3E.3-R2 there was also an employer side, with homes rounded to 0.01 degrees (about
-1 km) and its own cache keys. `recommendations/0008` deletes what it stored. The keys of worker
-results are unchanged, so these stay valid.
+1 km) and its own cache keys. The keys of worker results are unchanged, so these stay valid.
+
+`recommendations/0008` deletes its links and the measurements that these name. **A measurement without a
+link may stay**, for example after a withdrawal just before its transaction could clean up. It
+cannot be told apart: the side is only inside the keyed fingerprint, and valid measurements of
+workers can be without a link too. Finding it would mean trying possible homes, and deleting
+everything without a link would delete paid results of workers. So it stays until its usual end:
+
+- Nothing asks for keys of the employer side any more, so it is never read, used or written again.
+- Only storing the same key again could renew it. It expires at most 7 days after it was
+  stored (`ROUTE_TTL_SECONDS`; "no route" after an hour).
+- The next `prune_routes` then deletes it. **Nothing runs that automatically:** until it is run, the
+  expired row stays in the table, without any coordinate or person.
 
 ## Evaluation
 

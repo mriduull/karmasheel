@@ -67,7 +67,7 @@ export const server = {
   commute_consent_notice:
     'If you agree, approximate locations of your home and of jobs are sent to Geoapify, an outside company, to work out road distances and travel times. Your home is first rounded to a grid of about 100 metres. It can still show roughly where you live. You can withdraw at any time, but what was already sent cannot be taken back. Employers see nothing of this, not even whether you agreed: no location, no distance and no travel time. Your saved location stays in your profile. Not agreeing does not lower your matches.',
   commute_confirmation_notice:
-    'If you can travel to this workplace, you can tell the employer. It is your choice. The employer sees only that you confirmed it for this job, not where you live, how far it is or how you travel. It ends if the workplace changes, and you can withdraw it at any time. It has nothing to do with allowing Geoapify to work out distances.',
+    'If you can travel to this workplace, you can tell the employer. It is your choice. The employer sees only that you confirmed it for this job, not where you live, how far it is or how you travel. It ends if the workplace or the employer changes, and you can withdraw it at any time. It has nothing to do with allowing Geoapify to work out distances.',
   commute_confirm_action:
     'I can travel to this workplace',
   commute_withdraw_action:
@@ -77,9 +77,9 @@ export const server = {
   commute_confirmation_none:
     'You have not confirmed that you can travel to this workplace.',
   commute_confirmation_workplace_changed:
-    'The workplace of this job has changed, so your confirmation has ended. Look at the new place and confirm again if you can travel there.',
+    'The workplace or the employer of this job has changed, so your confirmation has ended. Look at the job again and confirm again if you can travel there.',
   commute_confirmation_place_changed:
-    'The workplace has just changed. Look at the new place before you confirm.',
+    'The workplace or the employer has just changed. Look at the job again before you confirm.',
   commute_confirmation_job_closed:
     "You can't confirm your travel for this job now.",
   commute_confirmed:

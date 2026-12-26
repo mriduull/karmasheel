@@ -105,13 +105,13 @@ class Employers(base.Fixture):
         return worker
 
     def confirm(self, worker, job=None):
-        place = JobPost.objects.values(*commute_confirmations.PLACE).get(pk=(job or self.site).pk)
+        place = JobPost.objects.values(*commute_confirmations.WORKPLACE).get(pk=(job or self.site).pk)
         commute_confirmations.confirm(worker.pk, (job or self.site).pk, place)
 
     def ask(self, job=None, limit=50):
         job = JobPost.objects.select_related("employer__user").get(pk=(job or self.site).pk)
         with self.no_routing():
-            return recommend_candidates(job, limit)
+            return recommend_candidates(job, limit, job.employer.user)
 
     def labels(self, job=None):
         return {candidate.match.worker.pk: candidate.commute for candidate in self.ask(job)}
@@ -424,7 +424,7 @@ class EmployerApplicationTests(Employers, TestCase):
         self.assertEqual([answer[0] for answer in without[1:]], [400, 200, 200, 400, 200])
         self.confirm(self.one)
         self.assertEqual(run(), without)
-        self.assertEqual(commute_confirmations.confirmed_workers(self.site, [self.one.pk]), {self.one.pk})
+        self.assertEqual(commute_confirmations.confirmed_workers(self.site, [self.one.pk], self.boss), {self.one.pk})
 
     def test_other_employers_see_nothing(self):
         self.confirm(self.one)
@@ -443,13 +443,83 @@ class EmployerApplicationTests(Employers, TestCase):
         self.application.refresh_from_db()
         self.assertEqual(self.application.status, "APPLIED")
 
-    def test_only_a_verified_employer_sees_it(self):
-        """As with recommendations, which they do not get at all then."""
+    def account(self, **values):
+        User.objects.filter(pk=self.boss.pk).update(**values)
+        self.boss.refresh_from_db()
+
+    def test_who_may_know(self):
+        """Each reason alone, in the service, in recommendations and in both answers about applications."""
+
+        def verification(status):
+            return lambda: EmployerProfile.objects.filter(pk=self.company.pk).update(verification_status=status)
 
         self.confirm(self.one)
-        for status, expected in (("UNVERIFIED", "not_confirmed"), ("VERIFIED", "confirmed")):
-            EmployerProfile.objects.filter(pk=self.company.pk).update(verification_status=status)
-            self.assertEqual(self.shown()[self.one.pk], expected)
+        cases = {
+            "former employer": (lambda: self.account(role=User.Role.WORKER), 403, 403),
+            "inactive": (lambda: self.account(is_active=False), 200, 200),  # past the authentication
+            **{status: (verification(status), 200, 403) for status in ("UNVERIFIED", "PENDING", "REJECTED")},
+        }
+        for name, (change, listed, recommended) in cases.items():
+            with self.subTest(name):
+                stale = User.objects.get(pk=self.boss.pk)  # as somebody read before the change
+                change()
+                for viewer in (self.boss, stale):
+                    self.assertIsNone(commute_confirmations.confirmed_workers(self.site, [self.one.pk], viewer))
+                rows = recommend_candidates(JobPost.objects.get(pk=self.site.pk), 10, self.boss)
+                self.assertEqual({row.commute for row in rows}, {"not_confirmed"})
+                with self.api() as client:
+                    answers = [client.get(reverse("jobs:job_applications", args=[self.site.pk])), client.get(self.url())]
+                self.assertEqual([answer.status_code for answer in answers][0], listed)
+                if name != "inactive":
+                    self.assertEqual(answers[1].status_code, recommended)
+                    self.assertNotIn('"commute"', answers[1].content.decode())
+                if listed == 200:
+                    self.assertEqual([set(row) for row in answers[0].json()], [self.FIELDS - {"commute"}] * 2)
+                answer = self.patch("SHORTLISTED")
+                self.assertEqual((answer.status_code, answer.json()["status"], set(answer.json())),
+                                 (200, "SHORTLISTED", self.FIELDS - {"commute"}))
+                Application.objects.update(status="APPLIED")
+                self.account(role=User.Role.EMPLOYER, is_active=True)
+                verification("VERIFIED")()
+                self.assertEqual(self.shown()[self.one.pk], "confirmed")
+        rival = make_user("rival", User.Role.EMPLOYER)
+        EmployerProfile.objects.create(user=rival, verification_status="VERIFIED")
+        for viewer in (rival, self.one.user, self.two.user, User(role=User.Role.EMPLOYER)):
+            self.assertIsNone(commute_confirmations.confirmed_workers(self.site, [self.one.pk], viewer))
+
+    def test_the_old_employer_loses_it_with_the_job(self):
+        self.confirm(self.one)
+        rival = make_user("rival", User.Role.EMPLOYER)
+        stale = JobPost.objects.get(pk=self.site.pk)
+        job = JobPost.objects.get(pk=self.site.pk)
+        job.employer = EmployerProfile.objects.create(user=rival, verification_status="VERIFIED")
+        job.save()
+        self.assertIsNone(commute_confirmations.confirmed_workers(stale, [self.one.pk], self.boss))
+        self.assertEqual(commute_confirmations.confirmed_workers(stale, [self.one.pk], rival), set())
+        self.assertEqual(self.patch("SHORTLISTED").status_code, 403)
+
+    def test_a_former_employer_can_still_end_old_applications(self):
+        """The same answers and history with and without a confirmation."""
+
+        def run():
+            Application.objects.update(status="APPLIED", employer_note="")
+            answers = []
+            for status in ("COMPLETED", "SHORTLISTED", "HIRED", "COMPLETED"):
+                response = self.patch(status, employer_note=f"Note {status}")
+                self.assertNotIn("commute", response.json())
+                answers.append((response.status_code, response.json().get("status"), response.json().get("employer_note")))
+            return answers
+
+        self.account(role=User.Role.WORKER)
+        without = run()
+        self.assertEqual([answer[0] for answer in without], [400, 200, 200, 200])
+        self.confirm_as_before()
+        self.assertEqual(run(), without)
+
+    def confirm_as_before(self):
+        self.account(role=User.Role.EMPLOYER)
+        self.confirm(self.one)
+        self.account(role=User.Role.WORKER)
 
     def test_workers_get_their_usual_answer(self):
         self.confirm(self.one)

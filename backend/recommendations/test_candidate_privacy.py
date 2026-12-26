@@ -216,7 +216,7 @@ class AttackTests(Privacy):
             job.latitude, job.longitude = latitude, longitude
             job.save()
             with self.no_routing():
-                confirmed = commute_confirmations.confirmed_workers(job, list(homes))
+                confirmed = commute_confirmations.confirmed_workers(job, list(homes), self.boss)
             for pk, answers in seen.items():
                 answers.append(pk in confirmed)
         groups = {}

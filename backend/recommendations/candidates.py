@@ -30,11 +30,11 @@ class CandidateMatch:
     commute: str = NOT_CONFIRMED
 
 
-def recommend_candidates(job, limit):
-    """The best ``limit`` workers for this job of a verified employer."""
+def recommend_candidates(job, limit, viewer):
+    """The best ``limit`` workers for this job, for the user of its verified employer."""
 
     ranked = rank_candidates(job)[:limit]
-    confirmed = confirmed_workers(job, [candidate.match.worker.pk for candidate in ranked])
+    confirmed = confirmed_workers(job, [candidate.match.worker.pk for candidate in ranked], viewer) or ()
     return [
         CandidateMatch(
             candidate.match, candidate.non_commute_compatibility, candidate.worker_side_suitability,

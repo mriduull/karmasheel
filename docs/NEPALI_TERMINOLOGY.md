@@ -73,7 +73,7 @@ change every use of it there. How the files work: [LOCALIZATION.md](LOCALIZATION
 | I can travel to this workplace (button) | म यो ठाउँमा आउजाउ गर्न सक्छु | Clear that it means daily travel, and that the employer will see it? | |
 | Withdraw my confirmation | पक्का गरेको कुरा फिर्ता लिनुहोस् | | |
 | Confirmed / not confirmed (employer) | कामदारले पक्का गर्नुभएको छ / पक्का गरिएको छैन | Does "not confirmed" sound like a refusal? It must not. | |
-| Workplace changed, confirmation ended | कामको ठाउँ बदलिएको छ, त्यसैले तपाईंले पहिले पक्का गरेको कुरा हट्यो | | |
+| Workplace or employer changed, confirmation ended | यो कामको ठाउँ वा रोजगारदाता बदलिएको छ, त्यसैले तपाईंले पहिले पक्का गरेको कुरा हट्यो | | |
 | Notice about confirming a commute (`commute_confirmation_notice`) | यो काम गर्ने ठाउँसम्म आउजाउ गर्न सक्नुहुन्छ भने ... | Clear that it is voluntary and separate from Geoapify? Read the whole text in `server.ts` | |
 | Notice about routing (`commute_consent_notice`, changed) | रोजगारदाताले यसबाट केही देख्दैनन् | Read the whole text again | |
 

@@ -108,7 +108,8 @@ class ApplicationSerializer(serializers.ModelSerializer):
 class EmployerApplicationSerializer(ApplicationSerializer):
     """An application for the employer of its job, with ``commute``: whether this worker has
     confirmed that they can travel to this job. The same word as in recommendations, and
-    information only. The context needs ``confirmed``, from ``confirmed_workers``."""
+    information only. The context needs ``confirmed``, from ``confirmed_workers``, and
+    this serializer must not be used if that is ``None``."""
 
     commute = serializers.SerializerMethodField()
 
@@ -157,8 +158,9 @@ class ApplicationCreateSerializer(serializers.ModelSerializer):
 
 
 class WorkplaceSerializer(serializers.Serializer):
-    """The place of a job as the worker was shown it."""
+    """The place and the employer of a job as the worker was shown them."""
 
+    employer = serializers.IntegerField(source="employer_id", min_value=1)
     address = serializers.CharField(max_length=255, trim_whitespace=False)
     latitude = serializers.DecimalField(max_digits=9, decimal_places=6)
     longitude = serializers.DecimalField(max_digits=9, decimal_places=6)
@@ -173,6 +175,7 @@ class CommuteConfirmationSerializer(serializers.Serializer):
 
     job = serializers.IntegerField()
     job_title = serializers.CharField()
+    employer_name = serializers.CharField(allow_null=True)
     commute = serializers.CharField()  # confirmed or not_confirmed
     confirmed_at = serializers.DateTimeField(allow_null=True)
     workplace_changed = serializers.BooleanField()

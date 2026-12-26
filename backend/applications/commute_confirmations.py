@@ -23,8 +23,7 @@ from profiles.models import EmployerProfile
 from .models import Application, CommuteConfirmation
 from .services import lock_worker_and_job
 
-PLACE = ("address", "latitude", "longitude")
-WORKPLACE = ("employer_id", *PLACE)
+WORKPLACE = ("employer_id", "address", "latitude", "longitude")
 _CURRENT = {name: F(f"job__{name}") for name in WORKPLACE}
 # After these, a passed deadline no longer matters to the worker.
 _RUNNING = {
@@ -34,29 +33,39 @@ _RUNNING = {
 
 
 class WorkplaceChanged(Exception):
-    """The job is no longer at the place that the worker has seen."""
+    """The job no longer has the place or the employer that the worker has seen."""
 
 
-def confirmed_workers(job, worker_ids):
+def confirmed_workers(job, worker_ids, viewer):
     """Those of these workers who have confirmed their commute to this job, where it is now.
 
-    For the employer of the job, and only while they are verified, as when workers confirm.
-    Everything that an employer sees of confirmations comes from here. Why the others are
-    missing must not be told.
+    ``None`` if ``viewer``, a user, may not know: then not even "not confirmed" may be shown.
+    Everything that anybody but the worker sees of confirmations comes from here, and it
+    alone decides who that is: the present employer of the job, with an active and
+    verified employer account. What else they may still do, such as ending old
+    applications, does not matter. The database is asked, not the objects of the caller.
+    Why the others are missing must not be told.
     """
 
-    return set(_valid().filter(
-        job_id=job.pk, employer_id=job.employer_id, worker_id__in=worker_ids,
-        employer__verification_status=EmployerProfile.VerificationStatus.VERIFIED,
-    ).values_list("worker_id", flat=True))
+    allowed = {
+        "employer__user_id": viewer.pk,
+        "employer__user__is_active": True,
+        "employer__user__role": User.Role.EMPLOYER,
+        "employer__verification_status": EmployerProfile.VerificationStatus.VERIFIED,
+    }
+    if not JobPost.objects.filter(pk=job.pk, **allowed).exists():
+        return None
+    # The same once more, because something may have changed since.
+    return set(_valid().filter(job_id=job.pk, worker_id__in=worker_ids, **allowed).values_list("worker_id", flat=True))
 
 
-def confirm(worker_id, job_id, place):
-    """Store that this worker can travel to ``place``, which must be that of the job now.
+def confirm(worker_id, job_id, workplace):
+    """Store that this worker can travel to ``workplace``, which must be that of the job now.
 
-    ``place`` is what the worker was shown, by the names of ``PLACE``. The rows are locked in
-    the usual order, so a job that moves at the same time is either seen here or ends the
-    confirmation afterwards. Confirming again changes nothing.
+    It is what the worker was shown, by the names of ``WORKPLACE``, with the employer who will
+    see it. The rows are locked in the usual order, so a job that moves or gets another
+    employer at the same time is either seen here or ends the confirmation afterwards.
+    Confirming again changes nothing.
     """
 
     with transaction.atomic():
@@ -65,7 +74,7 @@ def confirm(worker_id, job_id, place):
             raise ValidationError(message("worker_profile_required"))
         if job is None or not _is_open(worker, job):
             raise ValidationError(message("commute_confirmation_job_closed"))
-        if any(place[name] != getattr(job, name) for name in PLACE):
+        if any(workplace[name] != getattr(job, name) for name in WORKPLACE):
             raise WorkplaceChanged
         if _valid().filter(worker=worker, job=job).exists():
             return
@@ -121,15 +130,24 @@ def _state(job, row, is_open):
     return {
         "job": job.pk,
         "job_title": job.title,
+        # Who sees it. Not for jobs that are hidden now, unless it is confirmed to them.
+        "employer_name": _public_name(job.employer) if is_open or confirmed else None,
         "commute": "confirmed" if confirmed else "not_confirmed",
         "confirmed_at": row.confirmed_at if confirmed else None,
         "workplace_changed": row is not None and not confirmed,
         "can_confirm": is_open and not confirmed,
         # To be shown, and sent back to confirm it. Not for jobs that are hidden now.
-        "workplace": {name: getattr(job, name) for name in PLACE} if is_open else None,
+        "workplace": {name: getattr(job, name) for name in WORKPLACE} if is_open else None,
         "message": message(status),
         "notice": message("commute_confirmation_notice"),
     }
+
+
+def _public_name(employer):
+    """Never the name of a person: workers do not see it elsewhere either. But two employers
+    without an organization must not look the same here."""
+
+    return employer.organization_name or f"Employer {employer.pk}"
 
 
 def _valid():
