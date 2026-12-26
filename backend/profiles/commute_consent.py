@@ -12,7 +12,8 @@ from .models import CommuteConsent, WorkerProfile
 
 # Raise it whenever the notice changes its meaning. Earlier permissions then no
 # longer count, and workers have to be asked again.
-POLICY_VERSION = 1
+# 2: employers can see whether a commute looks workable.
+POLICY_VERSION = 2
 
 
 class OutdatedPolicy(Exception):

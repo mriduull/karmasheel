@@ -1,13 +1,9 @@
 """Read-only: print the top N job-to-worker recommendations for a job in
 a screenshot-friendly terminal format.
 
-Calls the exact same code path as `GET /api/recommendations/jobs/<id>/
-workers/` (`recommendations.views.JobWorkerRecommendationsView`):
-`jobs.services.filter_candidate_workers_for_job` to build the candidate
-pool, `recommendations.services.evaluate_match(..., direction=
-"job_to_worker")` to score each one, then the real
-`WorkerRecommendationSerializer` to shape the response - never a
-reimplemented approximation of the scoring or serialization.
+Uses the ranking (`recommendations.candidates.rank_candidates`) and the serializer
+of `GET /api/recommendations/jobs/<id>/workers/`, never a reimplemented
+approximation. It looks no commute up, so every label is "not_confirmed".
 
 Read-only: makes no writes of any kind. Does not print tokens, password
 hashes, API keys, environment variables, or raw JSON.
@@ -16,10 +12,9 @@ hashes, API keys, environment variables, or raw JSON.
 from django.core.management.base import BaseCommand, CommandError
 
 from jobs.models import JobPost
-from jobs.services import filter_candidate_workers_for_job
 from profiles.models import EmployerProfile
-from recommendations.serializers import WorkerRecommendationSerializer
-from recommendations.services import evaluate_match
+from recommendations.candidates import rank_candidates
+from recommendations.serializers import CandidateRecommendationSerializer
 
 LINE = "=" * 60
 RULE = "-" * 60
@@ -28,22 +23,6 @@ RULE = "-" * 60
 def _skill_names(skill_dicts):
     names = [skill["name"] for skill in skill_dicts]
     return ", ".join(names) if names else "None"
-
-
-def _format_distance(distance_km):
-    if distance_km is None:
-        return "Not available"
-    return f"{distance_km} km"
-
-
-def _format_availability(sub_scores):
-    if not sub_scores:
-        return "Not available"
-    is_available = sub_scores.get("is_available")
-    wage = sub_scores.get("wage_compatibility_score")
-    radius = sub_scores.get("travel_radius_compatibility_score")
-    status = "Available" if is_available else "Not available for work"
-    return f"{status} (wage fit {wage}/100, travel-radius fit {radius}/100)"
 
 
 def _format_reliability(score, sub_scores):
@@ -89,15 +68,11 @@ class Command(BaseCommand):
                 )
             )
 
-        # Identical candidate pool + scoring the real endpoint uses.
-        candidate_workers = filter_candidate_workers_for_job(job)
-        results = [evaluate_match(worker, job, direction="job_to_worker") for worker in candidate_workers]
-        results.sort(key=lambda result: (-result.final_score, result.worker.id))
-        limited = results[:limit]
+        candidates = rank_candidates(job)
+        limited = candidates[:limit]
+        serialized = CandidateRecommendationSerializer(limited, many=True).data
 
-        serialized = WorkerRecommendationSerializer(limited, many=True).data
-
-        self._print(job, employer, len(candidate_workers), serialized, limited)
+        self._print(job, employer, len(candidates), serialized, limited)
 
     def _print(self, job, employer, considered_count, serialized, raw_results):
         w = self.stdout.write
@@ -124,15 +99,14 @@ class Command(BaseCommand):
             w("")
             w(f"RANK {rank}")
             w(f"Worker             : {worker_data['username']}")
-            w(f"Final match score  : {entry['final_score']}/100")
+            w(f"Without commute    : {entry['non_commute_compatibility']}/100")
             w(f"Matched skills     : {_skill_names(skill_data['matched_required_skills'])}")
             w(f"Missing skills     : {_skill_names(skill_data['missing_required_skills'])}")
-            w(f"Distance           : {_format_distance(entry['distance_km'])}")
             w(
-                f"Experience         : {result.worker.experience_years} yrs "
+                f"Experience         : {result.match.worker.experience_years} yrs "
                 f"(required {job.required_experience_years} yrs) - score {entry['experience_score']}/100"
             )
-            w(f"Availability       : {_format_availability(entry['availability_sub_scores'])}")
+            w(f"Wage fit           : {entry['wage_compatibility_score']}/100")
             w(f"Trust/Reliability  : {_format_reliability(entry['reliability_verification_score'], entry['reliability_sub_scores'])}")
             w("")
             w("Reasons:")

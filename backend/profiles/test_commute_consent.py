@@ -16,6 +16,9 @@ from .models import CommuteConsent, EmployerProfile, WorkerProfile
 URL = "/api/profiles/worker/me/commute-consent/"
 
 
+VERSION = commute_consent.POLICY_VERSION
+
+
 def make_user(name, role=User.Role.WORKER, number=[0]):
     number[0] += 1
     return User.objects.create_user(
@@ -30,7 +33,7 @@ class CommuteConsentAPITests(APITestCase):
             address="Synthetic address", expected_wage=900, preferred_travel_radius_km=7)
         self.client.force_authenticate(self.user)
 
-    def give(self, version=commute_consent.POLICY_VERSION):
+    def give(self, version=VERSION):
         return self.client.post(URL, {"policy_version": version}, format="json")
 
     def test_off_until_the_worker_agrees(self):
@@ -38,7 +41,7 @@ class CommuteConsentAPITests(APITestCase):
         data = self.client.get(URL).data
         self.assertEqual((data["granted"], data["granted_policy_version"], data["granted_at"], data["withdrawn_at"]),
                          (False, None, None, None))
-        self.assertEqual(data["current_policy_version"], 1)
+        self.assertEqual(data["current_policy_version"], VERSION)
         self.assertIn("Geoapify", data["notice"])
         self.assertEqual(data["notice_code"], {"code": "commute_consent_notice", "params": {}})
         # Neither a complete profile nor a new location is a permission.
@@ -50,7 +53,8 @@ class CommuteConsentAPITests(APITestCase):
     def test_give_and_withdraw(self):
         response = self.give()
         self.assertEqual(response.status_code, 200)
-        self.assertEqual((response.data["granted"], response.data["granted_policy_version"]), (True, 1))
+        self.assertEqual((response.data["granted"], response.data["granted_policy_version"]),
+                         (True, VERSION))
         self.assertIsNotNone(response.data["granted_at"])
         self.assertEqual(self.give().data["granted_at"], response.data["granted_at"])
 
@@ -66,21 +70,21 @@ class CommuteConsentAPITests(APITestCase):
 
     def test_only_the_current_version_can_be_agreed_to(self):
         for body in ({}, {"policy_version": None}, {"policy_version": True}, {"policy_version": "yes"},
-                     {"policy_version": 0}, {"policy_version": 2}, {"granted": True}):
+                     {"policy_version": 0}, {"policy_version": VERSION + 1}, {"granted": True}):
             with self.subTest(body):
                 self.assertEqual(self.client.post(URL, body, format="json").status_code, 400)
-        response = self.give(2)
+        response = self.give(VERSION + 1)
         self.assertEqual(response.data["localization"][0]["code"], "commute_consent_outdated")
         self.assertFalse(CommuteConsent.objects.exists())
 
     def test_a_new_version_needs_a_new_permission(self):
         self.give()
-        with patch.object(commute_consent, "POLICY_VERSION", 2):
+        with patch.object(commute_consent, "POLICY_VERSION", VERSION + 1):
             data = self.client.get(URL).data
             self.assertEqual((data["granted"], data["granted_policy_version"], data["current_policy_version"]),
-                             (False, 1, 2))
-            self.assertEqual(self.give(1).status_code, 400)
-            self.assertTrue(self.give(2).data["granted"])
+                             (False, VERSION, VERSION + 1))
+            self.assertEqual(self.give(VERSION).status_code, 400)
+            self.assertTrue(self.give(VERSION + 1).data["granted"])
         self.assertEqual(CommuteConsent.objects.filter(withdrawn_at=None).count(), 1)
 
     def test_only_the_worker_can_change_it(self):
@@ -92,12 +96,12 @@ class CommuteConsentAPITests(APITestCase):
             self.client.force_authenticate(user)
             for method in ("get", "post", "delete"):
                 with self.subTest(user=str(user), method=method):
-                    body = {"policy_version": 1, "worker": self.profile.pk}
+                    body = {"policy_version": VERSION, "worker": self.profile.pk}
                     self.assertEqual(getattr(self.client, method)(URL, body, format="json").status_code, status)
         self.assertFalse(CommuteConsent.objects.exists())
         # Another worker can only ever change their own.
         self.client.force_authenticate(other)
-        self.client.post(URL, {"policy_version": 1, "worker": self.profile.pk, "user": self.user.pk}, format="json")
+        self.client.post(URL, {"policy_version": VERSION, "worker": self.profile.pk, "user": self.user.pk}, format="json")
         self.assertEqual(CommuteConsent.objects.get().worker, other.worker_profile)
 
     def test_saving_an_old_copy_of_the_profile_does_not_restore_it(self):
@@ -109,9 +113,9 @@ class CommuteConsentAPITests(APITestCase):
         self.assertFalse(self.client.get(URL).data["granted"])
 
     def test_one_active_permission(self):
-        commute_consent.grant(self.profile, 1)
+        commute_consent.grant(self.profile, VERSION)
         with self.assertRaises(IntegrityError), transaction.atomic():
-            CommuteConsent.objects.create(worker=self.profile, policy_version=1)
+            CommuteConsent.objects.create(worker=self.profile, policy_version=VERSION)
 
 
 class TransportPreferenceTests(APITestCase):

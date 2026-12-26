@@ -363,18 +363,22 @@ def _apply_reliability_history(base_score, *, user, completed_job_count):
     }
 
 
-def _worker_profile_completeness(worker_profile):
+def _worker_profile_completeness(worker_profile, for_employer=False):
     signals = [
         bool(worker_profile.address),
-        worker_profile.latitude is not None and worker_profile.longitude is not None,
         worker_profile.expected_wage is not None,
-        worker_profile.preferred_travel_radius_km is not None,
         worker_profile.skills.exists(),
     ]
+    if not for_employer:
+        # An employer must not learn, even from a score, whether these are set.
+        signals += [
+            worker_profile.latitude is not None and worker_profile.longitude is not None,
+            worker_profile.preferred_travel_radius_km is not None,
+        ]
     return round(sum(signals) / len(signals) * 100, 2)
 
 
-def calculate_worker_reliability_score(worker_profile):
+def calculate_worker_reliability_score(worker_profile, *, for_employer=False):
     """Cold-start-safe worker reliability with transparent history.
 
     Contact verification and profile completeness form the base score.
@@ -385,7 +389,7 @@ def calculate_worker_reliability_score(worker_profile):
     from applications.models import Application
 
     contact_verified = worker_profile.user.is_contact_verified
-    completeness = _worker_profile_completeness(worker_profile)
+    completeness = _worker_profile_completeness(worker_profile, for_employer)
 
     base_score = 0.5 * (100.0 if contact_verified else 0.0) + 0.5 * completeness
     completed_job_count = worker_profile.applications.filter(
@@ -778,7 +782,7 @@ def evaluate_match(worker_profile, job, *, direction, use_places=True):
     worker's own reliability feeds into reliability_verification_score).
 
     With ``use_places=False`` nothing is measured and no text is about the way. The
-    neutral values then stand in for it; ranking.py replaces them.
+    neutral values then stand in for it; ranking.py and candidates.py replace them.
     """
 
     worker_skills = list(worker_profile.skills.all())
@@ -792,7 +796,8 @@ def evaluate_match(worker_profile, job, *, direction, use_places=True):
         worker_profile, job, distance_km
     )
 
-    worker_reliability_score, worker_reliability_sub_scores = calculate_worker_reliability_score(worker_profile)
+    worker_reliability_score, worker_reliability_sub_scores = calculate_worker_reliability_score(
+        worker_profile, for_employer=direction == "job_to_worker" and not use_places)
     employer_reliability_score, employer_reliability_sub_scores = calculate_employer_reliability_score(job.employer)
 
     if direction == "worker_to_job":

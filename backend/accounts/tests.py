@@ -1173,7 +1173,7 @@ class SeedDemoRecommendationEndpointTests(APITestCase):
             reverse("recommendations:job_worker_recommendations", args=[job.id])
         )
 
-        scores = [result["final_score"] for result in response.data]
+        scores = [result["non_commute_compatibility"] for result in response.data]
         self.assertEqual(scores, sorted(scores, reverse=True))
 
     def test_opportunity_advisory_endpoint_has_near_miss_and_missing_skill_demo_data(self):

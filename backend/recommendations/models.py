@@ -1,13 +1,15 @@
 """Storage of road routing (route_service.py and commute_service.py).
 
-No table holds a coordinate, an address, a request or an answer of the provider.
-Points and pairs are keyed fingerprints (HMAC). Nothing here is shown in the admin.
+No table holds the place of a worker, an address, a request or an answer of the provider.
+Only ``EmployerCommuteLabel`` holds a coordinate, that of a job. All other points and pairs are keyed fingerprints (HMAC). Nothing here is shown in the admin.
 """
 
 import uuid
 
 from django.db import models
 from django.db.models import Q
+
+from .geoapify_routing import Coordinates
 
 
 class CachedRoute(models.Model):
@@ -127,3 +129,31 @@ class CommuteUse(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["worker", "job", "context"], name="one_use_for_each_commute"),
         ]
+
+
+class EmployerCommuteLabel(models.Model):
+    """The one answer that an employer gets about the commute of a worker.
+
+    The place is that of the first job it was asked for and never changes, whatever
+    happens to the job, the permission or the cache. Otherwise an employer could find a
+    home by moving jobs. See commute_labels.py, which is the only user.
+    """
+
+    employer = models.ForeignKey("profiles.EmployerProfile", on_delete=models.CASCADE, related_name="+")
+    worker = models.ForeignKey("profiles.WorkerProfile", on_delete=models.CASCADE, related_name="+")
+    # Of the job, rounded as for routing. Nothing here tells the place of the worker.
+    latitude = models.DecimalField(max_digits=6, decimal_places=3)
+    longitude = models.DecimalField(max_digits=6, decimal_places=3)
+    # A keyed fingerprint of what the answer was based on; empty until there is one. The
+    # answer counts only while the worker is still in this state.
+    worker_state = models.CharField(max_length=64, blank=True)
+    workable = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["employer", "worker"], name="one_commute_label_for_each_employer"),
+        ]
+
+    @property
+    def place(self):
+        return Coordinates(float(self.latitude), float(self.longitude))

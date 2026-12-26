@@ -139,6 +139,9 @@ same one in CI, and update both for Python security releases.
    enough. Candidate membership, filtering, ranking, bands, scores and
    explanations must be protected together, during road-network routing and
    recommendation integration.
+   Phase 3E.3 built this on the routing branch (`ROAD_MATCHING_INTEGRATION.md`,
+   section 5). It stays a blocker until that is reviewed and released together with
+   the changed employer pages.
 
 ### Photos stored before uploads were re-encoded
 

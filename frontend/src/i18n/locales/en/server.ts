@@ -65,7 +65,7 @@ export const server = {
   commute_consent_outdated:
     'The notice about commute routing has changed. Read the current one and try again.',
   commute_consent_notice:
-    'If you agree, approximate locations of your home and of jobs are sent to Geoapify, an outside company, to work out road distances and travel times. Your home is first rounded to a grid of about 100 metres, or about 1 kilometre when this is done for an employer. It can still show roughly where you live. You can withdraw at any time, but what was already sent cannot be taken back. Your saved location stays in your profile. Not agreeing does not lower your matches.',
+    'If you agree, approximate locations of your home and of jobs are sent to Geoapify, an outside company, to work out road distances and travel times. Your home is first rounded to a grid of about 100 metres, or about 1 kilometre when this is done for an employer. It can still show roughly where you live. You can withdraw at any time, but what was already sent cannot be taken back. Employers never see your location, a distance or a travel time. They can see whether your commute to one of their workplaces looks workable. Your saved location stays in your profile. Not agreeing does not lower your matches.',
   cv_language_unsupported: 'Choose English or Nepali for the CV.',
   cv_pdf_nepali_unavailable:
     "The CV can't be downloaded in Nepali right now. You can still view it on this page, or download it in English.",
@@ -118,6 +118,7 @@ export const server = {
   query_too_large: '{{name}} must be at most {{max_value}}.',
   query_out_of_range: '{{name}} must be between {{min_value}} and {{max_value}}.',
   query_not_a_choice: '{{name}} is not a valid choice.',
+  query_not_supported: '{{name}} is not supported here.',
   query_coordinates_incomplete: 'latitude and longitude must be supplied together.',
   query_distance_needs_location:
     'max_distance_km requires latitude and longitude query parameters or a worker profile with both coordinates.',

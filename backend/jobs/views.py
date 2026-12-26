@@ -283,7 +283,7 @@ class ActiveJobBrowseView(APIView):
 
 class JobCandidatesView(APIView):
     """Available workers filtered for one of the requesting employer's own
-    job posts, by subcategory, availability, and distance."""
+    job posts, by subcategory and availability. Never by distance."""
 
     permission_classes = [IsAuthenticated, IsEmployer, IsVerifiedEmployer]
 
@@ -296,11 +296,9 @@ class JobCandidatesView(APIView):
         if job.employer.user_id != request.user.id:
             return coded_error("job_candidates_owner_only", status.HTTP_403_FORBIDDEN)
 
-        max_distance_km, error_response = _parse_optional_float(request, "max_distance_km", min_value=0)
+        if "max_distance_km" in request.query_params:
+            return coded_error("query_not_supported", status.HTTP_400_BAD_REQUEST, name="max_distance_km")
 
-        if error_response is not None:
-            return error_response
-
-        candidates = filter_candidate_workers_for_job(job, max_distance_km=max_distance_km)
+        candidates = filter_candidate_workers_for_job(job)
         serializer = WorkerCandidateSerializer(candidates, many=True)
         return Response(serializer.data)

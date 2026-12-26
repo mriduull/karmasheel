@@ -841,7 +841,7 @@ class JobCandidatesFilterTests(JobPostAPITestsBase):
 
         self.candidates_url = reverse("jobs:candidates", args=[self.job.id])
 
-    def test_owner_sees_available_matching_nearby_workers_only(self):
+    def test_owner_sees_available_matching_workers_wherever_they_live(self):
         self.authenticate_as(self.verified_employer_user, "EmployerPassword123!")
         response = self.client.get(self.candidates_url)
 
@@ -851,7 +851,8 @@ class JobCandidatesFilterTests(JobPostAPITestsBase):
         self.assertIn(self.worker_profile.id, worker_ids)
         self.assertNotIn(self.unavailable_worker.id, worker_ids)
         self.assertNotIn(self.wrong_skill_worker.id, worker_ids)
-        self.assertNotIn(self.far_worker.id, worker_ids)
+        # Leaving this worker out would tell something about their home.
+        self.assertIn(self.far_worker.id, worker_ids)
 
     def test_candidate_response_does_not_expose_precise_worker_location(self):
         self.worker_profile.address = "Exact private home address"
@@ -870,6 +871,7 @@ class JobCandidatesFilterTests(JobPostAPITestsBase):
         self.assertNotIn("address", candidate)
         self.assertNotIn("latitude", candidate)
         self.assertNotIn("longitude", candidate)
+        self.assertNotIn("preferred_travel_radius_km", candidate)
         self.assertNotIn("Exact private home address", str(candidate))
 
     def test_owner_loses_candidate_access_when_verification_is_revoked(self):
@@ -886,7 +888,7 @@ class JobCandidatesFilterTests(JobPostAPITestsBase):
 
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
-    def test_explicit_distance_filter_excludes_worker_without_coordinates(self):
+    def test_distance_filter_is_refused(self):
         no_location_user = User.objects.create_user(
             username="worker-without-location",
             phone_number="9800000007",
@@ -906,9 +908,10 @@ class JobCandidatesFilterTests(JobPostAPITestsBase):
             self.candidates_url, {"max_distance_km": 20}
         )
 
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        worker_ids = {worker["id"] for worker in response.data}
-        self.assertNotIn(no_location_worker.id, worker_ids)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertNotIn("worker-without-location", response.content.decode())
+        response = self.client.get(self.candidates_url)
+        self.assertIn(no_location_worker.id, {worker["id"] for worker in response.data})
 
     def test_non_owner_employer_cannot_view_candidates(self):
         # Keep this account verified so the request reaches the ownership

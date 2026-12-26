@@ -210,8 +210,10 @@ a band changes finds the edge, and three edges find the home.
 - `not_confirmed`: everything else. Too far, a radius below 5 km, no consent, withdrawn,
   no location, no mode, transit, no route, imprecise, budget, failure and not looked up
   are **not told apart**.
-- **One label for each employer and worker, for the first job place it was answered for**
-  (its 0.01 degree cell). All other places of this employer get `not_confirmed` for this
+- **One label for each employer and worker, for the first job place it was asked for**
+  (shown for jobs in its 0.01 degree cell, calculated only for exactly that place). The place
+  is stored before anything is sent, so a failure or a second request at the same time does
+  not free it. All other places of this employer get `not_confirmed` for this
   worker. Moving or adding jobs gives no second answer.
 - The label is calculated again only if the worker changes their home, way, radius or
   permission. The place stays the same, also after a withdrawal and a new agreement.
@@ -232,7 +234,7 @@ of one place". With roads 1.4 times as long as the straight line, that is some 4
 | `match_distance`, `match_distance_unknown`, `match_outside_travel_radius` | `match_commute_workable`, `match_commute_not_confirmed` |
 | Order | `non_commute_compatibility`, then ID. Never the label |
 | `max_distance_km` | refused with a coded error. There is no filter by the label |
-| `ranking` | depends only on the number of candidates and our budget, never on one worker |
+| Format | still a plain list. It is always complete, because the commute has no part in the order |
 
 An employer response has its own result type and serializer with a fixed list of fields,
 so a new field cannot appear there by accident. Names, skills, experience, wage and
@@ -246,7 +248,11 @@ for each request, with at most one matrix for each way of travelling.
 
 - Several cooperating employers, each approved by an administrator, get one answer each.
 - When a label changes, the employer learns that the worker changed something.
-- The time of a response can show that something was looked up.
+- The time of a response can show that something was looked up. Therefore a job that must be
+  outside the radius (`low > p`) is looked up as well: skipping it would show, by the time,
+  who lives far away. Only pairs with `box > 70` are not looked up.
+- An employer whose profile is deleted and who is verified again by an administrator is a
+  new employer, with a new first place.
 - The worker is not shown who received a label.
 
 The alternative without any remaining inference is to give employers no label at all.
@@ -373,6 +379,14 @@ Not decided here: the final weights (after BGE) and whether E5 can be deployed.
 
 ## 10. Progress
 
+**3E.3, employers:** `candidates.py` ranks without places and `commute_labels.py` adds the label.
+The removal of places from both employer endpoints is **always active**; labels need
+`ROAD_MATCHING_ENABLED` and are `not_confirmed` without it. The pages for employers still expect the
+old fields (`final_score`, `distance_km`) and the old filter, so this must not be released
+before Phase 3F. For a closed job, workers are still listed, but nothing is looked up.
+The consent notice now mentions the label (`POLICY_VERSION` 2). `prepare_defense_demo`, a local
+tool for administrators, still calculates straight lines until 3E.5.
+
 **3E.2, recommendations for workers:** built behind `ROAD_MATCHING_ENABLED`, which must stay off
 until the frontend (Phase 3F) reads the new format. The rules for employers and
 applications (section 3) are always active. **Advice (section 6) was postponed** and still
@@ -385,7 +399,8 @@ fields are in `RoadRecommendationsSerializer`. Until there are texts for the sta
 Approved on 2026-12-27: all proposals of section 9, except for these amendments. The
 sections above already contain them.
 
-- **1:** The fixed label is provisional, until the inference tests of 3E.3 have passed.
+- **1:** The fixed label is provisional, until the inference tests of 3E.3 have passed and
+  have been reviewed.
 - **2:** Employer results are ordered by compatibility without commute only. The label is
   information. There is no `commute=workable` filter: the label belongs to one place, so
   it could hide suitable workers at the other places of an employer.

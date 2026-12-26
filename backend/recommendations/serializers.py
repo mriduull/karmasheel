@@ -54,8 +54,7 @@ class RecommendedJobSerializer(serializers.Serializer):
 class RecommendedWorkerSerializer(serializers.Serializer):
     """Restricted worker summary for an employer's candidate view - no
     phone number, exact address, coordinates, or other private contact
-    details. Proximity is represented by the recommendation's top-level
-    ``distance_km`` field."""
+    details, and nothing about places at all."""
 
     id = serializers.IntegerField()
     username = serializers.CharField(source="user.get_public_username")
@@ -63,7 +62,6 @@ class RecommendedWorkerSerializer(serializers.Serializer):
     experience_years = serializers.IntegerField()
     is_available = serializers.BooleanField()
     expected_wage = serializers.DecimalField(max_digits=10, decimal_places=2, allow_null=True)
-    preferred_travel_radius_km = serializers.IntegerField(allow_null=True)
     skills = SkillTagSummarySerializer(many=True)
 
 
@@ -150,10 +148,40 @@ class RoadRecommendationsSerializer(serializers.Serializer):
     not_verified = RoadJobRecommendationSerializer(many=True)
 
 
-class WorkerRecommendationSerializer(_BaseRecommendationSerializer):
-    """One ranked worker candidate recommendation for an employer's job."""
+class CandidateReliabilitySerializer(serializers.Serializer):
+    contact_verified = serializers.BooleanField()
+    profile_completeness = serializers.FloatField()  # without the place and the radius
+    base_reliability_score = serializers.FloatField()
+    average_rating = serializers.FloatField(allow_null=True)
+    rating_count = serializers.IntegerField()
+    rating_score = serializers.FloatField(allow_null=True)
+    rating_history_weight = serializers.FloatField()
+    completed_job_count = serializers.IntegerField()
+    completed_job_bonus = serializers.FloatField()
 
-    worker = RecommendedWorkerSerializer()
+
+class CandidateRecommendationSerializer(serializers.Serializer):
+    """One worker for an employer. A fixed list of fields on purpose: nothing here may
+    depend on a place, except ``commute`` (commute_labels.py). There is no
+    ``final_score``, which only the worker sees."""
+
+    worker = RecommendedWorkerSerializer(source="match.worker")
+    non_commute_compatibility = serializers.FloatField()
+    commute = serializers.CharField()  # workable or not_confirmed; information only
+    skill = SkillScoreSerializer(source="match.skill")
+    experience_score = serializers.FloatField(source="match.experience_score")
+    wage_compatibility_score = serializers.FloatField(
+        source="match.availability_sub_scores.wage_compatibility_score")
+    reliability_verification_score = serializers.FloatField(source="match.reliability_verification_score")
+    reliability_sub_scores = CandidateReliabilitySerializer(source="match.reliability_sub_scores")
+    # Mutual fit, all without the commute.
+    employer_side_suitability = serializers.FloatField(source="match.employer_side_suitability")
+    worker_side_suitability = serializers.FloatField()
+    reciprocal_preference_score = serializers.FloatField()
+    reasons = serializers.ListField(source="match.reasons", child=serializers.CharField())
+    warnings = serializers.ListField(source="match.warnings", child=serializers.CharField())
+    reason_codes = serializers.ListField(source="match.reasons", child=MessageReferenceField())
+    warning_codes = serializers.ListField(source="match.warnings", child=MessageReferenceField())
 
 
 class NearMissJobSerializer(_BaseRecommendationSerializer):

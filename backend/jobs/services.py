@@ -117,41 +117,19 @@ def filter_active_jobs_for_worker(worker_profile, *, category_id=None, subcatego
     )
 
 
-def filter_candidate_workers_for_job(job, *, max_distance_km=None):
-    """Available workers who plausibly match a job's category/subcategory.
+def filter_candidate_workers_for_job(job):
+    """Available workers with a skill in the subcategory of a job, whose account is active.
 
-    Distance filtering uses `max_distance_km` if given (an employer-chosen
-    search radius), otherwise each worker's own
-    `preferred_travel_radius_km`. Workers without coordinates, or without
-    any applicable radius, are not excluded by distance.
+    No place, radius or distance has any influence: an employer could otherwise find
+    out where somebody lives from who is listed (docs/ROAD_MATCHING_INTEGRATION.md).
     """
 
-    queryset = (
-        WorkerProfile.objects.filter(is_available=True, skills__subcategory=job.subcategory)
+    return list(
+        WorkerProfile.objects.filter(
+            is_available=True, user__is_active=True, user__role=User.Role.WORKER,
+            skills__subcategory=job.subcategory,
+        )
         .select_related("user")
+        .order_by("pk")
         .distinct()
     )
-
-    candidates = []
-
-    for worker in queryset:
-        if worker.latitude is None or worker.longitude is None:
-            # When the caller explicitly asks for a distance filter, workers
-            # with no usable coordinates cannot be established to be inside
-            # that radius and must not leak into the filtered result.
-            if max_distance_km is None:
-                candidates.append(worker)
-            continue
-
-        radius = max_distance_km if max_distance_km is not None else worker.preferred_travel_radius_km
-
-        if radius is None:
-            candidates.append(worker)
-            continue
-
-        distance = haversine_distance_km(job.latitude, job.longitude, worker.latitude, worker.longitude)
-
-        if distance <= radius:
-            candidates.append(worker)
-
-    return candidates

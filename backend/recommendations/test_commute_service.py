@@ -139,7 +139,7 @@ class CommuteTests(Fixture, TestCase):
 
     def test_an_older_version_is_no_permission(self):
         self.commutes()
-        with patch.object(commute_service, "POLICY_VERSION", 2):
+        with patch.object(commute_service, "POLICY_VERSION", commute_consent.POLICY_VERSION + 1):
             self.assertRefused(self.commutes(), CommuteStatus.NO_CONSENT)
 
     def test_the_cache_does_not_replace_a_permission(self):
@@ -149,7 +149,7 @@ class CommuteTests(Fixture, TestCase):
         self.assertTrue(CachedRoute.objects.exists())
         self.assertRefused(self.commutes(), CommuteStatus.NO_CONSENT)
         self.assertFalse(is_current(kept))
-        commute_consent.grant(self.worker, 1)
+        commute_consent.grant(self.worker, commute_consent.POLICY_VERSION)
         self.assertFalse(is_current(kept))  # a new permission is another one
         self.assertTrue(self.commutes()[0].from_cache)
 
@@ -257,7 +257,8 @@ class CommuteTests(Fixture, TestCase):
         self.assertEqual(response.status_code, 200)
         text = response.content.decode()
         self.assertEqual(len(response.data), 1)
-        for word in ("transport", "consent", "commute", "duration_seconds", "27.71", "metres"):
+        self.assertEqual(response.data[0]["commute"], "not_confirmed")
+        for word in ("transport", "consent", "duration", "distance", "radius", "27.71", "metres"):
             self.assertNotIn(word, text)
 
     # Revisions
@@ -378,7 +379,7 @@ class CommuteTests(Fixture, TestCase):
 
         def renew():
             self.withdraw()
-            commute_consent.grant(self.worker, 1)
+            commute_consent.grant(self.worker, commute_consent.POLICY_VERSION)
 
         yield "permission given again", renew, CommuteStatus.CHANGED
 
@@ -479,7 +480,7 @@ class CommuteTests(Fixture, TestCase):
 
         def renew():
             self.withdraw()
-            commute_consent.grant(self.worker, 1)
+            commute_consent.grant(self.worker, commute_consent.POLICY_VERSION)
 
         for context in ("worker", "employer"):
             for change in (move, renew, self.nudge, self.nudge_job):
@@ -748,7 +749,7 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
         call_command("seed_demo", force=True, stdout=StringIO())
         worker = WorkerProfile.objects.get(user__username="demo_worker_electrician")
         WorkerProfile.objects.filter(pk=worker.pk).update(transport_preference="walk")
-        commute_consent.grant(worker, 1)
+        commute_consent.grant(worker, commute_consent.POLICY_VERSION)
         return worker, JobPost.objects.get(title="House Wiring for New Apartment Block")
 
     def demo_rows(self):
@@ -894,7 +895,7 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
 
     def test_simultaneous_permissions_make_one_row(self):
         worker = self.person("new", agrees=False)
-        ids = self.run_together(8, lambda n: commute_consent.grant(worker, 1).pk)
+        ids = self.run_together(8, lambda n: commute_consent.grant(worker, commute_consent.POLICY_VERSION).pk)
         self.assertEqual((len(set(ids)), CommuteConsent.objects.filter(worker=worker).count()), (1, 1))
 
     def test_withdrawal_during_many_lookups_leaves_nothing_behind(self):

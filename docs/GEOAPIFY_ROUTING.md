@@ -3,7 +3,7 @@
 Two backend adapters return road distance and travel time, and a guarded service in
 front of them adds a cache, a credit budget and protection against duplicate
 requests. All of it is disabled by default (`GEOAPIFY_ROUTING_ENABLED`). Only the
-recommendations for workers use it, and only with `ROAD_MATCHING_ENABLED`, which is off
+recommendations use it, and only with `ROAD_MATCHING_ENABLED`, which is off
 by default as well (`ROAD_MATCHING_INTEGRATION.md`).
 
 **For the home of a worker, use only `recommendations/commute_service.py`**, which
@@ -163,8 +163,9 @@ In all of these nothing was sent, and every number is null.
 
 `worker_commutes(user, job_ids)` and `employer_commutes(user, job_id, worker_ids)` in
 `recommendations/commute_service.py` take a user and record IDs, never coordinates.
-`worker_commutes` is used by `recommendations/ranking.py`; nothing uses
-`employer_commutes` yet. Both refuse jobs of employers who are inactive or not verified.
+`worker_commutes` is used by `recommendations/ranking.py` and
+`employer_commutes` by `recommendations/commute_labels.py`, which shows an employer no more than one
+word. Both refuse jobs of employers who are inactive or not verified.
 
 ### Permission
 
@@ -177,7 +178,7 @@ the browser is not an agreement.
 | Request | Effect |
 |---|---|
 | `GET` | State, dates, the current version and the notice to show |
-| `POST {"policy_version": 1}` | Agrees to that version. Refused with `commute_consent_outdated` if it is not the current one |
+| `POST {"policy_version": 2}` | Agrees to that version. Refused with `commute_consent_outdated` if it is not the current one |
 | `DELETE` | Withdraws. The saved location stays |
 
 All three answer with `granted`, `granted_policy_version`, `granted_at`,

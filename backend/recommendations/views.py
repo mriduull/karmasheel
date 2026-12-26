@@ -8,16 +8,16 @@ from accounts.permissions import IsEmployer, IsWorker
 from config.api_errors import coded_error
 from jobs.models import JobPost
 from jobs.permissions import IsVerifiedEmployer
-from jobs.services import filter_candidate_workers_for_job
 from profiles.models import WorkerProfile
 
 from .advisory import build_opportunity_advisory
+from .candidates import recommend_candidates
 from .ranking import recommend_jobs
 from .serializers import (
+    CandidateRecommendationSerializer,
     JobRecommendationSerializer,
     OpportunityAdvisorySerializer,
     RoadRecommendationsSerializer,
-    WorkerRecommendationSerializer,
 )
 from .services import evaluate_match, filter_candidate_jobs_for_worker
 
@@ -96,6 +96,9 @@ class JobWorkerRecommendationsView(APIView):
     Ranked, explainable worker-candidate recommendations for one of the
     requesting employer's own job posts. Only the verified, owning
     employer may request recommendations for a given job.
+
+    Compatibility without the commute decides alone. The commute is at most one word
+    beside it, and places have no other influence (commute_labels.py).
     """
 
     permission_classes = [IsAuthenticated, IsEmployer, IsVerifiedEmployer]
@@ -116,14 +119,7 @@ class JobWorkerRecommendationsView(APIView):
         if error_response is not None:
             return error_response
 
-        workers = filter_candidate_workers_for_job(job)
-
-        results = [evaluate_match(worker, job, direction="job_to_worker") for worker in workers]
-        results.sort(key=lambda result: (-result.final_score, result.worker.id))
-        results = results[:limit]
-
-        serializer = WorkerRecommendationSerializer(results, many=True)
-        return Response(serializer.data)
+        return Response(CandidateRecommendationSerializer(recommend_candidates(job, limit), many=True).data)
 
 
 class OpportunityAdvisoryView(APIView):

@@ -32,7 +32,7 @@ from profiles.models import CommuteConsent, EmployerProfile, WorkerProfile
 
 from . import route_service
 from .geoapify_routing import Coordinates, RouteStatus, TravelMode
-from .models import CommuteUse, RoutingRevision
+from .models import CommuteUse, EmployerCommuteLabel, RoutingRevision
 
 logger = logging.getLogger(__name__)
 
@@ -180,6 +180,8 @@ def forget(instance):
     with transaction.atomic():
         # Until the deletion is complete, no new commute can be stored.
         list(type(instance)._base_manager.select_for_update().filter(pk=instance.pk).values_list("pk"))
+        if isinstance(instance, WorkerProfile):
+            EmployerCommuteLabel.objects.filter(worker=instance).delete()
         _end_uses({"worker_id" if isinstance(instance, WorkerProfile) else "job_id": instance.pk})
 
 

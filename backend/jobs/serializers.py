@@ -383,7 +383,8 @@ class WorkerCandidateSerializer(serializers.ModelSerializer):
 
     Exact worker address and coordinates are matching inputs, not candidate
     directory fields. They are deliberately omitted so browsing candidates
-    cannot be used to collect workers' precise locations.
+    cannot be used to collect workers' precise locations. The travel radius is
+    left out as well, because it tells something about them.
     """
 
     username = serializers.CharField(source="user.get_public_username", read_only=True)
@@ -399,7 +400,6 @@ class WorkerCandidateSerializer(serializers.ModelSerializer):
             "experience_years",
             "is_available",
             "expected_wage",
-            "preferred_travel_radius_km",
             "skills",
         )
         read_only_fields = fields
