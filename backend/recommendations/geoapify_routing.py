@@ -8,6 +8,7 @@ Contract: https://apidocs.geoapify.com/docs/routing/ and, for the error messages
 https://apidocs.geoapify.com/how-to/routing/handle-unreachable-waypoints/
 """
 
+import asyncio
 import json
 import logging
 import math
@@ -91,7 +92,10 @@ logging.getLogger("httpx").addFilter(_HideRoutingRequests())
 
 
 def find_route(origin, destination, mode, *, transport=None):
-    """Look up one route. ``transport`` replaces the network in tests."""
+    """Look up one route. ``transport`` replaces the network in tests.
+
+    Blocks until the answer or the deadline, so async code must call it in a thread.
+    """
 
     config = settings.GEOAPIFY_ROUTING
     if not config["ENABLED"]:
@@ -114,8 +118,8 @@ def find_route(origin, destination, mode, *, transport=None):
         "apiKey": config["API_KEY"],
     }
     try:
-        status_code, body = _get(params, config["TIMEOUT_SECONDS"], transport)
-    except httpx.TimeoutException:
+        status_code, body = asyncio.run(_get(params, config["TIMEOUT_SECONDS"], transport))
+    except (TimeoutError, httpx.TimeoutException):
         result = RouteResult(RouteStatus.TIMEOUT)
     except httpx.DecodingError:
         result = RouteResult(RouteStatus.INVALID_RESPONSE)
@@ -150,22 +154,32 @@ def _format(point):
     return f"{point.latitude:.{COORDINATE_DECIMALS}f},{point.longitude:.{COORDINATE_DECIMALS}f}"
 
 
-def _get(params, timeout, transport):
-    """Return the status code and the body, or ``None`` for a body that is too large."""
+async def _get(params, timeout, transport):
+    """Return the status code and the body, or ``None`` for a body that is too large.
 
-    # httpx limits each step, so a slow trickle of data needs a deadline as well.
-    deadline = time.monotonic() + timeout
-    body = bytearray()
+    httpx limits each wait separately, so many short ones could add up to any length.
+    The deadline here covers the connection, the headers and the body together. When
+    it passes, the request is cancelled and its connection closed.
+    """
+
     # A redirect would send the key to another address; httpx does not follow it.
-    with httpx.Client(timeout=timeout, transport=transport, follow_redirects=False) as client:
-        with client.stream("GET", URL, params=params) as response:
-            for chunk in response.iter_bytes():
-                body += chunk
-                if len(body) > MAX_RESPONSE_BYTES:
-                    return response.status_code, None
-                if time.monotonic() > deadline:
-                    raise httpx.ReadTimeout("The response took too long.")
-            return response.status_code, bytes(body)
+    async with httpx.AsyncClient(
+        timeout=timeout, transport=transport, follow_redirects=False
+    ) as client:
+        # Starts here: loading the certificates above is local work.
+        deadline = time.monotonic() + timeout
+        async with asyncio.timeout(timeout):
+            async with client.stream("GET", URL, params=params) as response:
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    body += chunk
+                    if len(body) > MAX_RESPONSE_BYTES:
+                        body = None
+                        break
+    # The cancellation needs a wait to interrupt; there may not have been one.
+    if time.monotonic() > deadline:
+        raise TimeoutError
+    return response.status_code, body
 
 
 def _load(body):
@@ -233,10 +247,12 @@ def _number(value):
 
 
 def _snapped(geometry, origin, destination):
+    """See ``RouteResult``; ``None`` unless both ends of the line are valid points."""
+
     try:
         ends = (geometry[0][0], origin), (geometry[-1][-1], destination)
         return max(
-            _metres_between(Coordinates(float(end["lat"]), float(end["lon"])), point)
+            _metres_between(Coordinates(end["lat"], end["lon"]), point)
             for end, point in ends
         )
     except (TypeError, ValueError, KeyError, IndexError, OverflowError):

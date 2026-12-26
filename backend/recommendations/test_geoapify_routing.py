@@ -4,8 +4,11 @@ import io
 import json
 import logging
 import os
+import socket
 import subprocess
 import sys
+import threading
+import time
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -193,17 +196,6 @@ class RoutingTests(SimpleTestCase):
                 self.assertNothingLeaked(repr(result))
         self.assertEqual(len(self.requests), 4)  # no retries
 
-    def test_timeout_covers_the_whole_response(self):
-        clock = iter(range(0, 100, 3))
-
-        def trickle():
-            for _ in range(20):
-                yield b" "
-
-        with patch.object(geoapify_routing.time, "monotonic", lambda: next(clock)):
-            self.assertFailed(self.route(httpx.Response(200, content=trickle())), RouteStatus.TIMEOUT)
-        self.assertEqual(self.requests[0].extensions["timeout"]["read"], 5.0)
-
     def test_key_and_places_are_not_logged(self):
         self.route(body())
         self.route(error(500, f"Failed for 27.71234,85.32456 with {KEY}"))
@@ -221,14 +213,122 @@ class RoutingTests(SimpleTestCase):
         result = self.route(body(geometry=[[point(moved), point(JOB)]]))
         self.assertTrue(result.ok)
         self.assertAlmostEqual(result.snapped_metres, 1112, delta=1)
-        for geometry in (..., None, [], [[]], [[[85.3, 27.7]]], [[{"lat": 95, "lon": 0}]], "x"):
-            with self.subTest(str(geometry)):
-                result = self.route(body(geometry=geometry))
-                self.assertEqual((result.distance_metres, result.snapped_metres), (14210, None))
+
+    def test_malformed_geometry_gives_no_snapping_distance(self):
+        good, nan, infinite = point(HOME), float("nan"), float("inf")
+        bad_points = [
+            {"lat": True, "lon": False}, {"lat": True, "lon": 85.3}, {"lat": 27.7, "lon": False},
+            {"lat": nan, "lon": 85.3}, {"lat": 27.7, "lon": infinite}, {"lat": 27.7, "lon": -infinite},
+            {"lat": 90.01, "lon": 85.3}, {"lat": 27.7, "lon": -180.01}, {"lat": 10**400, "lon": 85.3},
+            {"lat": "27.7", "lon": "85.3"}, {"lat": None, "lon": 85.3}, {"lat": 27.7}, {}, [85.3, 27.7], None,
+        ]
+        geometries = [[[bad, good]] for bad in bad_points] + [[[good, bad]] for bad in bad_points]
+        for geometry in (*geometries, ..., None, [], [[]], [[good], []], [None], {}, "x", 5, True):
+            with self.subTest(str(geometry)[:80]):
+                # Not json=...: httpx refuses to write NaN, but json.loads reads it.
+                result = self.route(httpx.Response(200, text=json.dumps(body(geometry=geometry))))
+                self.assertEqual(result, RouteResult(RouteStatus.OK, 14210, 9904.11, None))
+
+    def test_whole_numbers_and_several_lines_are_valid_geometry(self):
+        middle = {"lat": 27.7, "lon": 85.4}
+        result = self.route(
+            body(geometry=[[{"lat": 27, "lon": 85}, middle], [middle, {"lat": 28, "lon": 85}]]),
+            Coordinates(27, 85), Coordinates(28, 85),
+        )
+        self.assertEqual(result.snapped_metres, 0)
 
     def test_the_real_client_is_blocked_in_tests(self):
         with self.assertRaises(LiveRequestBlocked):
             find_route(HOME, JOB, "walk")
+
+
+class DeadlineTests(SimpleTestCase):
+    """Slow answers from a server on this machine, over real connections."""
+
+    TIMEOUT = 0.5
+    OK = json.dumps(body()).encode()
+    HEADERS = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(OK)
+
+    def ask(self, *parts):
+        """Send ``(delay, bytes)`` parts; return the result, the time and the server's view."""
+
+        seen = {"requests": 0, "closed": False}
+
+        def serve():
+            connection, _ = server.accept()
+            with connection:
+                connection.settimeout(3)
+                seen["requests"] += connection.recv(65536).startswith(b"GET ")
+                try:
+                    for delay, data in parts:
+                        time.sleep(delay)
+                        connection.sendall(data)
+                    seen["closed"] = connection.recv(1) == b""
+                except ConnectionError:
+                    seen["closed"] = True
+            server.settimeout(0.1)
+            try:
+                server.accept()[0].close()
+                seen["requests"] += 1
+            except TimeoutError:
+                pass
+
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            thread = threading.Thread(target=serve)
+            before = threading.active_count()
+            thread.start()
+            config = {"ENABLED": True, "API_KEY": KEY, "TIMEOUT_SECONDS": self.TIMEOUT}
+            url = "http://127.0.0.1:%d/" % server.getsockname()[1]
+            with override_settings(GEOAPIFY_ROUTING=config), patch.object(geoapify_routing, "URL", url):
+                start = time.monotonic()
+                result = find_route(HOME, JOB, "walk")
+                elapsed = time.monotonic() - start
+            thread.join()
+        self.assertEqual(threading.active_count(), before)
+        self.assertEqual(seen, {"requests": 1, "closed": True})  # no retry, connection closed
+        return result, elapsed
+
+    def assertTimesOut(self, *parts):
+        result, elapsed = self.ask(*parts)
+        self.assertEqual(result, RouteResult(RouteStatus.TIMEOUT))
+        self.assertGreaterEqual(elapsed, self.TIMEOUT)
+        # Generous for a busy machine, but well before the slow answers below end.
+        self.assertLess(elapsed, self.TIMEOUT + 1)
+
+    # No single wait below reaches the limit, except in the first test.
+
+    def test_no_answer(self):
+        self.assertTimesOut((2.5, self.HEADERS + self.OK))
+
+    def test_slow_headers(self):
+        slow = [(0.2, b"X-Slow: 1\r\n")] * 15
+        self.assertTimesOut((0, b"HTTP/1.1 200 OK\r\n"), *slow, (0, b"Content-Length: 0\r\n\r\n"))
+
+    def test_late_empty_error(self):
+        self.assertTimesOut(
+            (0.35, b"HTTP/1.1 503 Service Unavailable\r\n"), (0.35, b"Content-Length: 0\r\n\r\n")
+        )
+
+    def test_slow_body(self):
+        self.assertTimesOut((0, self.HEADERS), *[(0.2, self.OK[i:i + 15]) for i in range(0, len(self.OK), 15)])
+
+    def test_answers_in_time_keep_their_status(self):
+        for parts, status in (
+            ([(0.1, self.HEADERS), (0.1, self.OK)], RouteStatus.OK),
+            ([(0.2, b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n")],
+             RouteStatus.PROVIDER_ERROR),
+        ):
+            with self.subTest(status):
+                self.assertEqual(self.ask(*parts)[0].status, status)
+
+    @override_settings(GEOAPIFY_ROUTING={"ENABLED": True, "API_KEY": KEY, "TIMEOUT_SECONDS": 0.1})
+    def test_late_answer_that_never_yields(self):
+        def handle(request):
+            time.sleep(0.15)
+            return httpx.Response(503)
+
+        result = find_route(HOME, JOB, "walk", transport=httpx.MockTransport(handle))
+        self.assertEqual(result, RouteResult(RouteStatus.TIMEOUT))
 
 
 class RoutingSettingsTests(SimpleTestCase):
