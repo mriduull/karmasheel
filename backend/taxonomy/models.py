@@ -12,7 +12,7 @@ class TaxonomyLabelField(models.CharField):
 
 
 def nepali_name_field():
-    """A display name only: never matched, searched or embedded."""
+    """A display name only: people can search by it, but it never assigns a skill or is embedded."""
     return TaxonomyLabelField(
         "Nepali name",
         max_length=150,
@@ -103,12 +103,13 @@ class SkillTag(models.Model):
 
 
 class SkillAlias(models.Model):
-    """Alternative English or Romanized Nepali phrase for a skill."""
+    """Alternative English, Romanized Nepali or Nepali phrase that means the same skill."""
 
     class Language(models.TextChoices):
         UNSPECIFIED = "UNSPECIFIED", "Unspecified"
         ENGLISH = "EN", "English"
         NE_ROMANIZED = "NE_ROMANIZED", "Romanized Nepali"
+        NEPALI = "NE", "Nepali (Devanagari)"
 
     skill = models.ForeignKey(
         SkillTag,

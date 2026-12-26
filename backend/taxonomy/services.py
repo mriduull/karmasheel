@@ -4,7 +4,7 @@ import re
 import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, lru_cache
 
 from django.conf import settings
 from django.db.models import F
@@ -19,16 +19,24 @@ DEFAULT_SKILL_MATCH_MIN_MARGIN = 5.0
 EXACT_ACTION_PREFIXES = ("install ",)
 # Only ignore linking words when comparing complete multi-word labels.
 # Never discard negation, trade-specific words or the number of occurrences.
-CONNECTORS = frozenset({"at", "in", "of", "the", "a", "an", "for", "ko", "ma"})
+# "गर्ने" only turns a noun into a verb: "घर सफा" and "घर सफा गर्ने" are one task.
+CONNECTORS = frozenset({"at", "in", "of", "the", "a", "an", "for", "ko", "ma", "गर्ने", "गर्नु", "गर्न"})
 # Punctuation removal splits English contractions before the shared negation check.
 EXTRA_NEGATION = re.compile(r"\b(?:without|can ?t|don ?t|doesn ?t|won ?t|didn ?t|sakdina|सक्दिन)\b")
 MIN_REVIEW_SIMILARITY = 80.0
+DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+# Invisible hints for drawing a conjunct. "भर्‍याङ" is one word with or without them.
+JOINERS = dict.fromkeys(map(ord, "\u200c\u200d"))
+# "लुगा धुने मेसिन" is a machine that washes clothes, not the task of washing them.
+THING_AFTER_TASK = re.compile(
+    r" (?:मेसिन|मेशिन|मिसिन|औजार|उपकरण|सामान|साबुन|पाउडर|धागो)(?:हरू|हरु)?(?:को|का|की|मा|ले|लाई)? "
+)
 
 
 def preprocess_skill_phrase(phrase: str) -> str:
     """Lowercase and treat punctuation, underscores and whitespace as separators."""
     # Python's regex word class drops vowel signs in Devanagari.
-    text = unicodedata.normalize("NFC", (phrase or "").lower())
+    text = unicodedata.normalize("NFC", (phrase or "").lower().translate(JOINERS))
     words = "".join(
         ch if ch.isalnum() or unicodedata.category(ch).startswith("M") else " "
         for ch in text
@@ -54,11 +62,29 @@ class _Label:
     text: str
     normalized: str
     tokens: tuple[str, ...]
+    nepali: bool = False
 
     @classmethod
+    @lru_cache(maxsize=8192)
     def from_text(cls, text):
+        """Cached by its text, so an edited name is parsed anew. For taxonomy names only,
+        never for what a person typed."""
         normalized = preprocess_skill_phrase(text)
-        return cls(text, normalized, _tokens(normalized))
+        return cls(text, normalized, _tokens(normalized), bool(DEVANAGARI.search(normalized)))
+
+    def occurs_in(self, normalized_text):
+        """Whether the label stands in the text as whole words, naming the task itself."""
+        if not self.normalized:
+            return False
+        text, words = f" {normalized_text} ", f" {self.normalized} "
+        if not self.nepali:
+            return words in text
+        start = text.find(words)
+        while start >= 0:
+            if not THING_AFTER_TASK.match(text, start + len(words) - 1):
+                return True
+            start = text.find(words, start + 1)
+        return False
 
 
 @dataclass(frozen=True)
@@ -80,19 +106,21 @@ class SkillMatcher:
 
     @cached_property
     def entries(self):
-        aliases = defaultdict(list)
-        for skill_id, phrase in SkillAlias.objects.filter(skill__is_active=True).order_by(
+        aliases, established = defaultdict(list), defaultdict(int)
+        for skill_id, phrase, language in SkillAlias.objects.filter(skill__is_active=True).order_by(
             "id"
-        ).values_list("skill_id", "phrase"):
+        ).values_list("skill_id", "phrase", "language"):
             aliases[skill_id].append(_Label.from_text(phrase))
+            established[skill_id] += language != SkillAlias.Language.NEPALI
 
         skills = SkillTag.objects.filter(is_active=True).select_related(
             "subcategory__category"
         ).order_by("id")
         entries = [(skill, [_Label.from_text(skill.name), *aliases[skill.id]]) for skill in skills]
         # Keep the established canonical preference for duplicate names across
-        # subcategories: most aliases, then oldest ID.
-        entries.sort(key=lambda entry: -len(entry[1]))
+        # subcategories: most aliases, then oldest ID. Nepali aliases do not count,
+        # so adding them cannot change which skill an English name leads to.
+        entries.sort(key=lambda entry: -established[entry[0].id])
         return entries
 
     @cached_property
@@ -105,16 +133,31 @@ class SkillMatcher:
                 lookup.setdefault(alias.normalized, (skill, "exact_alias"))
         return lookup
 
+    @cached_property
+    def _entries_without_nepali(self):
+        return [(skill, [label for label in labels if not label.nepali]) for skill, labels in self.entries]
+
+    def _comparable_entries(self, normalized):
+        """Labels worth comparing by spelling. Text in Latin letters is never like one in Devanagari."""
+        return self.entries if DEVANAGARI.search(normalized) else self._entries_without_nepali
+
     def search(self, phrase, *, subcategory_id=None):
-        """Every search fragment must occur in the same name or alias."""
+        """Every search fragment must occur in the same name or alias.
+
+        For people who choose from the results. Text in Devanagari also finds the
+        Nepali display names, which ``match`` never sees.
+        """
         normalized = preprocess_skill_phrase(phrase)
         parts = _tokens(normalized)
         if not parts:
             return []
+        by_display_name = bool(DEVANAGARI.search(normalized))
         matches = []
         for skill, labels in self.entries:
             if subcategory_id is not None and skill.subcategory_id != subcategory_id:
                 continue
+            if by_display_name and skill.name_ne:
+                labels = [*labels, _Label.from_text(skill.name_ne)]
             if any(
                 normalized in label.normalized
                 or all(any(token.startswith(part) for token in label.tokens) for part in parts)
@@ -125,10 +168,9 @@ class SkillMatcher:
 
     def text_matches(self, normalized_text):
         """Count a skill once, even if both its name and alias appear in a job."""
-        padded = f" {normalized_text} "
         for skill, labels in self.entries:
             for index, label in enumerate(labels):
-                if label.normalized and f" {label.normalized} " in padded:
+                if label.occurs_in(normalized_text):
                     yield skill, label.text, "exact_alias" if index else "exact_name"
                     break
 
@@ -161,6 +203,15 @@ class SkillMatcher:
             elif any(fuzz.ratio(word, token) >= 85 for token in label.tokens):
                 related = 70.0
 
+        if DEVANAGARI.search(normalized):
+            # One sign can change the trade: "कपडा काट्ने" cuts cloth and "कपाल
+            # काट्ने" cuts hair. Similar spelling is only a suggestion here;
+            # accepted spelling variants are aliases. A label with all the words
+            # (75 and up) comes before one that only looks similar.
+            if common < len(tokens):
+                related = min(max(related, score if score >= MIN_REVIEW_SIMILARITY else 0), 74.0)
+            score = min(score, 80.0 if common == len(tokens) else 74.0)
+
         return score, max(score if score >= MIN_REVIEW_SIMILARITY else 0, related)
 
     def _rank(self, normalized, *, for_denial=False):
@@ -176,7 +227,7 @@ class SkillMatcher:
 
         ranked = []
         words = {word for word in tokens if len(word) >= 2}
-        for skill, labels in self.entries:
+        for skill, labels in self._comparable_entries(normalized):
             score = review_score = 0.0
             for label in labels:
                 similarity, related = self._score_label(normalized, tokens, words, label)
@@ -296,7 +347,7 @@ def get_similar_skill_suggestions(phrase, *, limit=5, subcategory_id=None):
         return []
     ranked = [
         (skill, max(fuzz.ratio(normalized, label.normalized) for label in labels))
-        for skill, labels in SkillMatcher().entries
+        for skill, labels in SkillMatcher()._comparable_entries(normalized)
         if subcategory_id is None or skill.subcategory_id == subcategory_id
     ]
     ranked.sort(key=lambda row: (-row[1], row[0].name.casefold(), row[0].pk))

@@ -55,6 +55,8 @@ is its only switch.
    then offered local candidates only; phrases with no match at all take priority.
 2. All queries are encoded in one batch. The provider's normalized English ranks first, then the
    original phrase, then lexical matches: at most 6 local and 5 ESCO candidates per skill.
+   A query without Devanagari ignores local passages in Devanagari, so Nepali aliases do not change
+   the results of English and Romanized queries (see `NEPALI_SKILL_SEARCH.md`).
 3. The candidates join the existing single disambiguation call, capped at 20 requests and 9,000
    characters. Semantic additions are dropped first. An analysis still makes at most two provider
    requests, and answers outside the offered identifiers are ignored.

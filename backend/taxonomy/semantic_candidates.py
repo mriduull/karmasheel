@@ -134,7 +134,7 @@ def _unique(*rankings, limit):
 
 
 def _retrieve(phrases):
-    from .embeddings.index import search
+    from .embeddings.index import search, search_by_script
 
     # A web request must never start a model download.
     config = EmbeddingConfig.from_settings().replace(local_files_only=True)
@@ -153,8 +153,8 @@ def _retrieve(phrases):
     names = {}
     if LOCAL_SKILL in indexes:
         loaded = indexes[LOCAL_SKILL]
-        by_english = search(loaded, english, top_k=ENGLISH_DEPTH)
-        by_original = search(loaded, original, top_k=PHRASE_DEPTH)
+        by_english = search_by_script(loaded, [pair[1] for pair in phrases], english, top_k=ENGLISH_DEPTH)
+        by_original = search_by_script(loaded, [pair[0] for pair in phrases], original, top_k=PHRASE_DEPTH)
         for number, (_, text) in enumerate(phrases):
             names.update({c.source_pk: c.display_name for c in (*by_english[number], *by_original[number])})
             lexical = [skill.pk for skill, _ in get_similar_skill_suggestions(text, limit=LEXICAL_DEPTH)]

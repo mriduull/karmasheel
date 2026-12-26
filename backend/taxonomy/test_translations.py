@@ -216,11 +216,11 @@ class SeededTaxonomyTests(TestCase):
         self.assertNotIn(">", output.getvalue())
         self.assertEqual(self.snapshot(), before)
 
-        # Nepali names are not aliases yet.
+        # A Nepali name is not an alias: people can search by it, but it assigns nothing.
         for name in ("घरमा बिजुलीको तार जडान", "पाइप जडान", "नेपाली खाना पकाउने"):
             self.assertTrue(SkillTag.objects.filter(name_ne=name).exists())
             self.assertIsNone(normalize_skill_phrase(name, record_unmatched=False).skill)
-            self.assertEqual(list(SkillMatcher().search(name)), [])
+            self.assertIn(name, [skill.name_ne for skill in SkillMatcher().search(name)])
 
         # Seeding again keeps them.
         call_command("seed_taxonomy", stdout=StringIO())

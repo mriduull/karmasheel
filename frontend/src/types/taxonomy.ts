@@ -23,6 +23,11 @@ export interface SkillTagTree {
   name_ne?: string
 }
 
+/** taxonomy/serializers.py:SkillTagSerializer — GET /api/taxonomy/skills/ */
+export interface SkillSearchResult extends SkillTagTree {
+  subcategory: number
+}
+
 /** taxonomy/serializers.py:SubcategoryTreeSerializer */
 export interface SubcategoryTree {
   id: number

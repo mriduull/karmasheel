@@ -20,7 +20,7 @@ from taxonomy.embeddings.errors import EmbeddingModelUnavailableError
 from taxonomy.embeddings.index import build_index, load_index
 from taxonomy.groq_provider import GroqProvider
 from taxonomy.models import (
-    Category, EscoDatasetRelease, EscoISCOGroup, EscoOccupation, EscoSkill, SkillTag, Subcategory,
+    Category, EscoDatasetRelease, EscoISCOGroup, EscoOccupation, EscoSkill, SkillAlias, SkillTag, Subcategory,
 )
 from taxonomy.nlp_provider import NLPUnavailableError
 from taxonomy.nlp_schemas import (
@@ -133,6 +133,30 @@ class SemanticIndexTestCase(TestCase):
 
     def names(self, result, key="local_skill_suggestions"):
         return [item["name"] for item in result[key]]
+
+
+class NepaliPassageTests(SemanticIndexTestCase):
+    """An alias in Devanagari may only answer queries in Devanagari."""
+
+    def test_english_queries_do_not_see_nepali_passages(self):
+        phrase, english = "नेपाली खाना पकाउने", "cook Nepali food"
+        before = semantic_candidates.retrieve_skill_candidates([(english, english)])
+        alias = "अर्को काम"
+        other = next(record for name, record in self.skills.items() if name != "Nepali Cuisine Cooking")
+        SkillAlias.objects.create(skill=other, phrase=alias, language=SkillAlias.Language.NEPALI)
+        # The alias passage is the perfect answer to both queries.
+        wanted = self.encoder.embed_queries([english])[0]
+        documents = build_local_skill_corpus()
+        build_index(
+            corpus_type="local_skill", documents=documents, config=EmbeddingConfig.from_settings(),
+            vectors=np.array([wanted if d.text == alias else self.vectors[d.display_name] for d in documents]),
+            taxonomy_or_esco_release="local",
+        )
+        semantic_candidates.reset_cache()
+        self.assertEqual(semantic_candidates.retrieve_skill_candidates([(english, english)]), before)
+        with patch.object(self.encoder, "embed_queries", side_effect=lambda texts: np.array([wanted] * len(texts))):
+            _, [found] = semantic_candidates.retrieve_skill_candidates([(phrase, english)])
+        self.assertIn(other, found.local)
 
 
 class SemanticIntegrationTests(SemanticIndexTestCase):

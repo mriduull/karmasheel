@@ -22,7 +22,7 @@ from .occupational_lexicon import resolve_language
 from .nlp_schemas import ExtractedSkill, MultilingualExtraction
 from . import semantic_candidates
 from .semantic_candidates import SkillCandidates
-from .services import SkillMatcher, SkillMatchResult, normalize_skill_phrase, preprocess_skill_phrase
+from .services import DEVANAGARI, SkillMatcher, SkillMatchResult, normalize_skill_phrase, preprocess_skill_phrase
 
 EMAIL_RE = re.compile(r"\b[^\s@]+@[^\s@]+\.[^\s@]+\b")
 PHONE_RE = re.compile(r"(?<!\d)(?:\+?977[- ]?)?9\d{9}(?!\d)")
@@ -118,10 +118,13 @@ def _deterministic_phrases(text, matcher):
     for skill, labels in matcher.entries:
         for label in labels:
             phrase, candidate = label.text, label.normalized
-            occurrence = re.search(rf"(?<!\w){re.escape(candidate)}(?!\w)", normalized)
-            if not occurrence:
+            if not label.occurs_in(normalized):
                 continue
-            source_occurrence = re.search(re.escape(str(phrase).casefold()), source_folded)
+            pattern = re.escape(str(phrase).casefold())
+            if DEVANAGARI.search(candidate):
+                # Python's "\w" ends a word before a Devanagari vowel sign.
+                pattern = rf"(?<![\w\u0900-\u097F]){pattern}(?![\w\u0900-\u097F])"
+            source_occurrence = re.search(pattern, source_folded)
             if source_occurrence is None:
                 source_occurrence = re.search(re.escape(candidate.casefold()), source_folded)
             if source_occurrence is not None:

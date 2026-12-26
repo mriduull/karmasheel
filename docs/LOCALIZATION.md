@@ -82,10 +82,11 @@ comprehension, not linguistic purity.**
 ## Category and skill names
 
 Categories, subcategories and skills have an optional Nepali name, `name_ne`,
-**for display only**. Skill matching, search, the AI services and the embedding
-indexes use only the English names and aliases, so changing a Nepali name needs
-no index rebuild. Nepali names are not search aliases: typing one does not find
-the skill.
+**for display**. People can also search by it, in the skill picker and in
+`/api/taxonomy/skills/?search=`. It never assigns a skill: matching, the AI
+services and the embedding indexes use only names and aliases, so changing a
+Nepali name needs no index rebuild. Nepali aliases are a separate, stricter list:
+see [NEPALI_SKILL_SEARCH.md](NEPALI_SKILL_SEARCH.md).
 
 The drafts are in `backend/taxonomy/data/taxonomy_ne.json`, nested by category
 and subcategory because a skill name alone need not be unique. Load them from

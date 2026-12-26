@@ -116,7 +116,9 @@ Specialized or ambiguous names that need a decision first:
 
 These came up when the merged taxonomy was tested (INT.4). They concern skill
 names and search aliases, so **nothing has been changed**: an alias change
-affects matching and needs a local embedding index rebuild.
+affects matching and needs a local embedding index rebuild. The Nepali aliases
+(`backend/taxonomy/data/skill_aliases_ne.json`) avoid these phrases: they are in
+its `review` list, with the other phrases that need a decision.
 
 | Term | Today | Question | Decision |
 |---|---|---|---|
