@@ -12,16 +12,17 @@ export type ApplicationStatus =
 
 /**
  * applications/serializers.py:ApplicationSerializer — response shape from
- * `GET /api/applications/` and `POST /api/applications/`. Deliberately
- * has no employer name/contact/job-address fields — only `job` (id) and
- * `job_title` are exposed; anything more about the job requires following
- * `job` to `GET /api/jobs/<id>/`.
+ * `GET /api/applications/` and `POST /api/applications/`. The worker ID
+ * links applications with candidate recommendations. More job details
+ * are available through `GET /api/jobs/<id>/`.
  */
 export interface Application {
   id: number
   job: number
   job_title: string
+  worker_id?: number
   worker_username: string
+  worker_display_name?: string
   status: ApplicationStatus
   worker_note: string
   employer_note: string

@@ -83,6 +83,7 @@ export interface RecommendedJobSummary {
 export interface RecommendedWorkerSummary {
   id: number
   username: string
+  display_name?: string
   experience_years: number
   is_available: boolean
   expected_wage: string | null

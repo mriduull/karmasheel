@@ -164,14 +164,15 @@
             node.hidden = !signedIn || node.dataset.role !== state.user.role;
         });
 
+        const displayName = state.user?.display_name || state.user?.full_name || state.user?.username;
         byId("session-pill").textContent = signedIn
-            ? `${humanize(state.user.role)} · ${state.user.username}`
+            ? `${humanize(state.user.role)} · ${displayName}`
             : "Guest";
 
         if (signedIn) {
             const summary = byId("account-summary");
             summary.replaceChildren();
-            const name = element("strong", "", state.user.username);
+            const name = element("strong", "", displayName);
             const details = element(
                 "span",
                 "",
@@ -601,7 +602,7 @@
             const row = element("div", "item-row");
             const text = element("div");
             text.append(
-                element("h4", "", application.worker_username),
+                element("h4", "", application.worker_display_name || application.worker_username),
                 element("p", "", application.worker_note || "No worker note."),
             );
             row.append(text, element("span", "status-tag", humanize(application.status)));
@@ -698,7 +699,7 @@
             ? "Distance unavailable"
             : `${Number(result.distance_km).toFixed(1)} km from job`;
         heading.append(
-            element("h4", "", type === "job" ? subject.title : subject.username),
+            element("h4", "", type === "job" ? subject.title : (subject.display_name || subject.username)),
             element(
                 "p",
                 "",
@@ -823,7 +824,7 @@
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
-        link.download = `workforce_matching-cv-${state.user.username}.pdf`;
+        link.download = `workforce_matching-cv-${state.user.display_name || state.user.full_name || state.user.id}.pdf`;
         document.body.append(link);
         link.click();
         link.remove();
@@ -835,21 +836,20 @@
             event.preventDefault();
             const form = event.currentTarget;
             await runBusy(form, async () => {
-                const credentials = {
-                    username: form.elements.username.value.trim(),
-                    password: form.elements.password.value,
-                };
+                const phoneNumber = form.elements.phone_number.value.trim();
+                const password = form.elements.password.value;
                 await request("/api/auth/register/", {
                     method: "POST",
                     body: {
-                        ...credentials,
+                        full_name: form.elements.full_name.value.trim(),
+                        password,
                         email: form.elements.email.value.trim(),
-                        phone_number: form.elements.phone_number.value.trim(),
+                        phone_number: phoneNumber,
                         role: form.elements.role.value,
                     },
                     auth: false,
                 });
-                await signIn(credentials.username, credentials.password);
+                await signIn(phoneNumber, password);
                 form.reset();
                 showFlash("Account created. Complete your profile to improve matching.");
                 byId("profile").scrollIntoView({behavior: "smooth"});

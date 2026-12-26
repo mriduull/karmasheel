@@ -10,6 +10,8 @@ export interface Rating {
   direction: RatingDirection
   reviewer_username: string
   reviewed_username: string
+  reviewer_display_name?: string
+  reviewed_display_name?: string
   score: number
   review_text: string
   created_at: string

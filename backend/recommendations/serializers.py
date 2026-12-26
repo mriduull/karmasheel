@@ -45,7 +45,8 @@ class RecommendedWorkerSerializer(serializers.Serializer):
     ``distance_km`` field."""
 
     id = serializers.IntegerField()
-    username = serializers.CharField(source="user.username")
+    username = serializers.CharField(source="user.get_public_username")
+    display_name = serializers.CharField(source="user.get_display_name")
     experience_years = serializers.IntegerField()
     is_available = serializers.BooleanField()
     expected_wage = serializers.DecimalField(max_digits=10, decimal_places=2, allow_null=True)

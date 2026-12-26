@@ -108,6 +108,15 @@ describe('PublicLayout navigation', () => {
     expect(screen.getAllByRole('link', { name: /browse jobs/i }).length).toBeGreaterThan(0)
   })
 
+  it('keeps the full-width dashboard header when a worker visits the landing page', () => {
+    setAuthenticatedUser({ ...WORKER_USER, username: 'demo_worker_sita' })
+    renderPublicLayout('/')
+
+    expect(screen.getByRole('banner').firstElementChild).toHaveClass('w-full', 'max-w-none')
+    expect(screen.getByText(/demo_worker_sita/)).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: /opportunity advisory/i }).length).toBeGreaterThan(0)
+  })
+
   it('uses the marketing header treatment only at the landing page, not on other public routes', () => {
     const { unmount } = renderPublicLayout('/')
     const landingBrowseJobsLinks = screen.getAllByRole('link', { name: /browse jobs/i })

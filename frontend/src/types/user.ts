@@ -7,19 +7,22 @@ export type Role = 'WORKER' | 'EMPLOYER'
 export interface CurrentUser {
   id: number
   username: string
+  full_name?: string
+  display_name?: string
   email: string
   phone_number: string
   role: Role
   is_contact_verified: boolean
 }
 
-/** POST /api/auth/login/ (SimpleJWT TokenObtainPairView, no custom serializer). */
+/** POST /api/auth/login/ returns the SimpleJWT token pair. */
 export interface TokenPair {
   access: string
   refresh: string
 }
 
 export interface LoginPayload {
+  /** The phone number or legacy username is sent as the username field. */
   username: string
   password: string
 }
@@ -27,7 +30,7 @@ export interface LoginPayload {
 /** accounts/serializers.py:RegisterSerializer request fields — `email` is
  * optional (the model field has `blank=True`, so DRF marks it not-required). */
 export interface RegisterPayload {
-  username: string
+  full_name: string
   email?: string
   phone_number: string
   password: string
@@ -42,6 +45,7 @@ export interface RegisterPayload {
 export interface RegisteredAccount {
   id: number
   username: string
+  full_name: string
   email: string
   phone_number: string
   role: Role

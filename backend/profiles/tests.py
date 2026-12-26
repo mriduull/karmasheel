@@ -1406,6 +1406,18 @@ class WorkerCVAPITests(APITestCase):
         self.assertGreater(len(chip[1]), 1)
         self.assertLessEqual(chip[3], available_width)
 
+    def test_downloaded_cv_of_a_nepali_name_has_a_plain_filename(self):
+        self.worker.first_name = "\u0938\u0940\u0924\u093e"
+        self.worker.save(update_fields=["first_name"])
+        self.authenticate_as(self.worker, "WorkerPassword123!")
+
+        with patch("profiles.views.render_worker_cv_pdf", return_value=b"%PDF-1.4"):
+            response = self.client.get(self.pdf_url)
+
+        self.assertEqual(
+            response["Content-Disposition"], f'attachment; filename="cv-{self.worker.id}.pdf"'
+        )
+
     def test_downloaded_cv_uses_full_name_without_a_separate_username_field(self):
         self.worker.first_name = "Ramesh"
         self.worker.last_name = "Shrestha"
@@ -1415,6 +1427,7 @@ class WorkerCVAPITests(APITestCase):
         response = self.client.get(self.pdf_url)
 
         self.assertIn(b"Ramesh Shrestha", response.content)
+        self.assertIn('filename="cv-ramesh-shrestha.pdf"', response["Content-Disposition"])
         self.assertNotIn(self.worker.username.encode("ascii"), response.content)
 
     @override_settings(CV_PDF_ENGINE="weasyprint")

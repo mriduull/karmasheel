@@ -41,8 +41,8 @@ describe('EmployerJobApplications', () => {
       http.get(`${API_ROOT}/jobs/5/`, () => HttpResponse.json(buildEmployerJobFixture({ id: 5 }))),
       http.get(`${API_ROOT}/jobs/5/applications/`, () =>
         HttpResponse.json([
-          buildApplicationFixture({ id: 1, worker_username: 'demo_worker_electrician' }),
-          buildApplicationFixture({ id: 2, worker_username: 'demo_worker_sita' }),
+          buildApplicationFixture({ id: 1, worker_id: 3, worker_username: 'account:1', worker_display_name: 'Ramesh Thapa' }),
+          buildApplicationFixture({ id: 2, worker_id: 4, worker_username: 'account:2', worker_display_name: 'Sita Sharma' }),
         ]),
       ),
     )
@@ -50,8 +50,9 @@ describe('EmployerJobApplications', () => {
     renderAt('5')
 
     expect(await screen.findByText('House Wiring for New Apartment Block')).toBeInTheDocument()
-    expect(screen.getByText('demo_worker_electrician')).toBeInTheDocument()
-    expect(screen.getByText('demo_worker_sita')).toBeInTheDocument()
+    expect(screen.getByText('Ramesh Thapa')).toBeInTheDocument()
+    expect(screen.getByText('Sita Sharma')).toBeInTheDocument()
+    expect(screen.queryByText('account:1')).not.toBeInTheDocument()
   })
 
   it('shows worker/employer notes only where present, with the employer-perspective status label', async () => {

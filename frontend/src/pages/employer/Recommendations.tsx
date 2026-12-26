@@ -29,8 +29,8 @@ export function EmployerRecommendations() {
   // application relationship where one exists.
   const applicationsQuery = useJobApplications(id ?? '')
 
-  const statusByUsername = new Map(
-    (applicationsQuery.data ?? []).map((application) => [application.worker_username, application.status]),
+  const statusByWorker = new Map(
+    (applicationsQuery.data ?? []).map((application) => [application.worker_id ?? application.worker_username, application.status]),
   )
 
   return (
@@ -77,7 +77,7 @@ export function EmployerRecommendations() {
         {recommendationsQuery.isSuccess && recommendationsQuery.data.length > 0 && (
           <div className="flex flex-col gap-4">
             {recommendationsQuery.data.map((recommendation, index) => {
-              const existingStatus = statusByUsername.get(recommendation.worker.username)
+              const existingStatus = statusByWorker.get(recommendation.worker.id) ?? statusByWorker.get(recommendation.worker.username)
 
               return (
                 <RecommendationCard
@@ -87,7 +87,7 @@ export function EmployerRecommendations() {
                   header={
                     <div>
                       <p className="text-lg font-semibold text-text-primary">
-                        {recommendation.worker.username}
+                        {recommendation.worker.display_name || recommendation.worker.username}
                       </p>
                       <p className="text-sm text-text-secondary">
                         {recommendation.worker.experience_years} year

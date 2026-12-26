@@ -13,9 +13,12 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from applications.models import Application, Rating
+from applications.serializers import ApplicationSerializer, RatingSerializer
 from jobs.models import JobPost
+from jobs.serializers import WorkerCandidateSerializer
 from profiles.models import EmployerProfile, WorkerProfile
-from taxonomy.models import SkillAlias, UnmatchedSkillTerm
+from recommendations.serializers import RecommendedWorkerSerializer
+from taxonomy.models import Category, SkillAlias, Subcategory, UnmatchedSkillTerm
 
 
 User = get_user_model()
@@ -29,7 +32,7 @@ class RegistrationAPITests(APITestCase):
 
     def test_worker_registration_creates_worker_profile(self):
         payload = {
-            "username": "newworker",
+            "full_name": "New Worker",
             "email": "newworker@example.com",
             "phone_number": "9811111111",
             "password": "SecurePassword123!",
@@ -47,8 +50,12 @@ class RegistrationAPITests(APITestCase):
             status.HTTP_201_CREATED,
         )
 
-        worker = User.objects.get(username="newworker")
+        worker = User.objects.get(phone_number="9811111111")
 
+        self.assertEqual(worker.get_full_name(), "New Worker")
+        self.assertRegex(worker.username, r"^account-[0-9a-f]{32}$")
+        self.assertNotIn(worker.phone_number, worker.username)
+        self.assertEqual(response.data["username"], worker.username)
         self.assertEqual(worker.role, User.Role.WORKER)
         self.assertFalse(worker.is_contact_verified)
         self.assertFalse(worker.is_staff)
@@ -66,9 +73,16 @@ class RegistrationAPITests(APITestCase):
 
         self.assertNotIn("password", response.data)
 
+        login_response = self.client.post(
+            reverse("accounts:login"),
+            {"username": worker.phone_number, "password": "SecurePassword123!"},
+            format="json",
+        )
+        self.assertEqual(login_response.status_code, status.HTTP_200_OK)
+
     def test_employer_registration_creates_employer_profile(self):
         payload = {
-            "username": "newemployer",
+            "full_name": "New Employer",
             "email": "newemployer@example.com",
             "phone_number": "9822222222",
             "password": "SecurePassword123!",
@@ -86,8 +100,9 @@ class RegistrationAPITests(APITestCase):
             status.HTTP_201_CREATED,
         )
 
-        employer = User.objects.get(username="newemployer")
+        employer = User.objects.get(phone_number="9822222222")
 
+        self.assertEqual(employer.get_full_name(), "New Employer")
         self.assertEqual(employer.role, User.Role.EMPLOYER)
         self.assertFalse(employer.is_contact_verified)
 
@@ -101,7 +116,7 @@ class RegistrationAPITests(APITestCase):
 
     def test_registration_rejects_admin_role(self):
         payload = {
-            "username": "fakeadmin",
+            "full_name": "Fake Admin",
             "phone_number": "9833333333",
             "password": "SecurePassword123!",
             "role": "ADMIN",
@@ -119,7 +134,7 @@ class RegistrationAPITests(APITestCase):
         )
 
         self.assertFalse(
-            User.objects.filter(username="fakeadmin").exists()
+            User.objects.filter(phone_number="9833333333").exists()
         )
 
     def test_registration_rejects_duplicate_phone_number(self):
@@ -131,7 +146,7 @@ class RegistrationAPITests(APITestCase):
         )
 
         payload = {
-            "username": "anotheruser",
+            "full_name": "Another User",
             "phone_number": "9844444444",
             "password": "SecurePassword123!",
             "role": User.Role.WORKER,
@@ -159,7 +174,7 @@ class RegistrationAPITests(APITestCase):
                 response = self.client.post(
                     self.register_url,
                     {
-                        "username": f"invalidphone{index}",
+                        "full_name": "Invalid Phone",
                         "phone_number": phone_number,
                         "password": "SecurePassword123!",
                         "role": User.Role.WORKER,
@@ -170,19 +185,24 @@ class RegistrationAPITests(APITestCase):
                 self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
                 self.assertIn("phone_number", response.data)
 
-    def test_registration_rejects_numeric_only_or_too_long_username(self):
+    def test_registration_rejects_invalid_full_name(self):
         cases = (
-            ("1234567890", "Username must include at least one letter."),
-            ("workername123456789012345678901", "Username must be 30 characters or fewer."),
+            ("1234567890", "Name can only contain letters, spaces, hyphens, apostrophes and full stops."),
+            ("Ram 123", "Name can only contain letters, spaces, hyphens, apostrophes and full stops."),
+            ("Ram_Bahadur", "Name can only contain letters, spaces, hyphens, apostrophes and full stops."),
+            ("- . '", "Name can only contain letters, spaces, hyphens, apostrophes and full stops."),
+            ("\u093e\u0930", "Name can only contain letters, spaces, hyphens, apostrophes and full stops."),  # begins with a vowel sign
+            ("Ram \U0001f600", "Name can only contain letters, spaces, hyphens, apostrophes and full stops."),
+            ("Ram\u202eThapa", "Name can only contain letters, spaces, hyphens, apostrophes and full stops."),  # text direction override
         )
 
-        for index, (username, expected_message) in enumerate(cases, start=1):
-            with self.subTest(username=username):
+        for index, (full_name, expected_message) in enumerate(cases, start=1):
+            with self.subTest(full_name=full_name):
                 response = self.client.post(
                     self.register_url,
                     {
-                        "username": username,
-                        "phone_number": f"981111111{index}",
+                        "full_name": full_name,
+                        "phone_number": f"98111111{index:02}",
                         "password": "SecurePassword123!",
                         "role": User.Role.WORKER,
                     },
@@ -190,8 +210,147 @@ class RegistrationAPITests(APITestCase):
                 )
 
                 self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-                self.assertIn("username", response.data)
-                self.assertIn(expected_message, response.data["username"])
+                self.assertIn("full_name", response.data)
+                self.assertIn(expected_message, response.data["full_name"])
+
+    def register(self, full_name, phone_number):
+        return self.client.post(
+            self.register_url,
+            {
+                "full_name": full_name,
+                "phone_number": phone_number,
+                "password": "SecurePassword123!",
+                "role": User.Role.WORKER,
+            },
+            format="json",
+        )
+
+    def test_registration_accepts_names_in_any_script(self):
+        cases = (
+            "\u0938\u0940\u0924\u093e \u0936\u094d\u0930\u0947\u0937\u094d\u0920",  # Nepali, with combining marks
+            "\u0930\u0915\u094d\u200d\u0937\u093e",  # with a zero-width joiner
+            "Jos\u00e9 Nu\u00f1ez",
+            "Anne-Marie O'Neil",
+            "D\u2019Souza",
+            "Ram B. Thapa",
+        )
+
+        for index, full_name in enumerate(cases):
+            with self.subTest(full_name=full_name):
+                response = self.register(full_name, f"98122222{index:02}")
+
+                self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+                self.assertEqual(response.data["full_name"], full_name)
+                user = User.objects.get(phone_number=f"98122222{index:02}")
+                self.assertEqual(user.get_display_name(), full_name)
+
+    def test_full_name_is_stored_composed_with_single_spaces(self):
+        response = self.register("  Jose\u0301   Thapa ", "9812222299")
+
+        self.assertEqual(response.data["full_name"], "Jos\u00e9 Thapa")
+
+    def test_full_name_length_is_checked_after_normalizing(self):
+        self.assertEqual(
+            self.register("a" * 150, "9812222201").status_code, status.HTTP_201_CREATED
+        )
+        # U+0958 becomes two characters, so 100 of them do not fit in 150.
+        for index, full_name in enumerate(("a" * 151, "\u0958" * 100), start=2):
+            with self.subTest(length=len(full_name)):
+                response = self.register(full_name, f"98122222{index:02}")
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("full_name", response.data)
+
+    def test_people_with_the_same_name_get_different_usernames(self):
+        first = self.register("Sita Thapa", "9812222201")
+        second = self.register("Sita Thapa", "9812222202")
+
+        self.assertEqual(second.status_code, status.HTTP_201_CREATED)
+        self.assertNotEqual(first.data["username"], second.data["username"])
+
+    def test_a_submitted_username_is_ignored(self):
+        response = self.client.post(
+            self.register_url,
+            {
+                "username": "chosen-name",
+                "full_name": "Sita Thapa",
+                "phone_number": "9812222201",
+                "password": "SecurePassword123!",
+                "role": User.Role.WORKER,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertFalse(User.objects.filter(username="chosen-name").exists())
+
+
+class AccountDisplayNameTests(TestCase):
+    def test_legacy_phone_based_usernames_are_hidden_from_other_participants(self):
+        worker_user = User.objects.create_user(
+            username="user-9811111111-2",
+            phone_number="9811111111",
+            first_name="Ramesh",
+            last_name="Thapa",
+            role=User.Role.WORKER,
+        )
+        employer_user = User.objects.create_user(
+            username="user-9822222222",
+            phone_number="9822222222",
+            first_name="Anita Sharma",
+            role=User.Role.EMPLOYER,
+        )
+        worker = WorkerProfile.objects.create(user=worker_user)
+        employer = EmployerProfile.objects.create(user=employer_user)
+        category = Category.objects.create(name="Repair")
+        subcategory = Subcategory.objects.create(category=category, name="Electrical")
+        job = JobPost.objects.create(
+            employer=employer,
+            title="House wiring",
+            description="Electrical repairs",
+            category=category,
+            subcategory=subcategory,
+            address="Kathmandu",
+            latitude=Decimal("27.7"),
+            longitude=Decimal("85.3"),
+            wage_amount=Decimal("1000.00"),
+        )
+        application = Application.objects.create(
+            worker=worker, job=job, status=Application.Status.COMPLETED
+        )
+        rating = Rating.objects.create(
+            application=application,
+            reviewer=worker_user,
+            reviewed_user=employer_user,
+            direction=Rating.Direction.WORKER_TO_EMPLOYER,
+            score=5,
+        )
+
+        candidate = WorkerCandidateSerializer(worker).data
+        recommendation = RecommendedWorkerSerializer(worker).data
+        applicant = ApplicationSerializer(application).data
+        review = RatingSerializer(rating).data
+
+        self.assertEqual(candidate["display_name"], "Ramesh Thapa")
+        self.assertEqual(recommendation["display_name"], "Ramesh Thapa")
+        self.assertEqual(applicant["worker_display_name"], "Ramesh Thapa")
+        self.assertEqual(applicant["worker_id"], worker.id)
+        self.assertEqual(candidate["username"], applicant["worker_username"])
+        self.assertEqual(candidate["username"], recommendation["username"])
+        self.assertEqual(review["reviewer_display_name"], "Ramesh Thapa")
+        self.assertEqual(review["reviewed_display_name"], "Anita Sharma")
+
+        for payload in (candidate, recommendation, applicant, review):
+            self.assertNotIn(worker_user.phone_number, str(payload))
+            self.assertNotIn(employer_user.phone_number, str(payload))
+
+    def test_name_fallback_does_not_expose_an_older_phone_number(self):
+        user = User.objects.create_user(
+            username="user-9811111111",
+            phone_number="9822222222",
+            role=User.Role.WORKER,
+        )
+        self.assertEqual(user.get_public_username(), f"account:{user.pk}")
+        self.assertEqual(user.get_display_name(), f"Worker {user.pk}")
 
 
 class AuthenticationAPITests(APITestCase):
@@ -263,6 +422,66 @@ class AuthenticationAPITests(APITestCase):
 
         self.assertIn("access", response.data)
         self.assertIn("refresh", response.data)
+
+    def test_phone_number_login_returns_access_and_refresh_tokens(self):
+        response = self.login(
+            self.worker.phone_number,
+            self.worker_password,
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertIn("access", response.data)
+        self.assertIn("refresh", response.data)
+
+    def test_existing_phone_based_username_remains_a_valid_login(self):
+        self.worker.username = f"user-{self.worker.phone_number}"
+        self.worker.first_name = "Test Worker"
+        self.worker.save(update_fields=["username", "first_name"])
+
+        for identifier in (self.worker.username, self.worker.phone_number):
+            with self.subTest(identifier=identifier):
+                response = self.login(identifier, self.worker_password)
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.authenticate_with(response.data["access"])
+        me = self.client.get(self.me_url)
+        self.assertEqual(me.data["display_name"], "Test Worker")
+        self.assertEqual(me.data["username"], self.worker.username)
+
+    def test_a_username_takes_precedence_over_another_accounts_phone_number(self):
+        self.employer.username = self.worker.phone_number
+        self.employer.save(update_fields=["username"])
+
+        response = self.login(self.worker.phone_number, self.employer_password)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.authenticate_with(response.data["access"])
+        self.assertEqual(self.client.get(self.me_url).data["id"], self.employer.id)
+
+    def test_invalid_credentials_get_the_same_answer_for_every_identifier(self):
+        disabled = User.objects.create_user(
+            username="disabled", phone_number="9877777777", password=self.worker_password,
+            role=User.Role.WORKER, is_active=False,
+        )
+        cases = (
+            (self.worker.username, "IncorrectPassword123!"),
+            (self.worker.phone_number, "IncorrectPassword123!"),
+            (self.worker.phone_number, self.employer_password),
+            ("9800000000", self.worker_password),
+            (disabled.phone_number, self.worker_password),
+        )
+        answers = set()
+        for identifier, password in cases:
+            with self.subTest(identifier=identifier):
+                response = self.login(identifier, password)
+                self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+                self.assertNotIn("access", response.data)
+                answers.add(str(response.data))
+        self.assertEqual(len(answers), 1)
 
     def test_incorrect_password_is_rejected(self):
         response = self.login(

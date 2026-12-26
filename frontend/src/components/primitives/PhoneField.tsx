@@ -7,9 +7,7 @@ interface PhoneFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 't
   hint?: string
 }
 
-/** `type="tel"` + a numeric-friendly `inputMode` — the backend itself has
- * no digits-only format rule (see validation/common.ts), so this only
- * shapes the on-screen keyboard/UX, not validation. */
+/** Shapes the on-screen keyboard. Registration validates the phone format. */
 export const PhoneField = forwardRef<HTMLInputElement, PhoneFieldProps>(function PhoneField(
   props,
   ref,

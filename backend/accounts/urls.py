@@ -1,12 +1,12 @@
 from django.urls import path
 from rest_framework_simplejwt.views import (
-    TokenObtainPairView,
     TokenRefreshView,
 )
 
 from .serializers import RefreshSerializer
 from .views import (
     EmployerOnlyView,
+    LoginView,
     LogoutView,
     MeView,
     RegisterView,
@@ -25,7 +25,7 @@ urlpatterns = [
     ),
     path(
         "login/",
-        TokenObtainPairView.as_view(),
+        LoginView.as_view(),
         name="login",
     ),
     path(

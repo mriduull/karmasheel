@@ -98,7 +98,7 @@ export function ApplicationTransitionActions({ application, jobId }: Application
         title={`${pendingLabel ?? 'Confirm'} this application?`}
         description={
           pendingTarget === 'REJECTED'
-            ? `${application.worker_username} will be marked as not selected for this job. This can't be undone.`
+            ? `${application.worker_display_name || application.worker_username} will be marked as not selected for this job. This can't be undone.`
             : "This application will be cancelled. This can't be undone."
         }
         confirmLabel={pendingLabel ?? 'Confirm'}
