@@ -1,12 +1,10 @@
-from django.db import IntegrityError, transaction
-from django.utils import timezone
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from config.api_messages import message
-from jobs.models import JobPost
-from jobs.services import is_accepting_employer
 
 from .models import Application, Rating
+from .services import check_open_for_applications, create_application
 
 
 class ApplicationSerializer(serializers.ModelSerializer):
@@ -117,12 +115,10 @@ class ApplicationCreateSerializer(serializers.ModelSerializer):
         read_only_fields = ("id", "status", "created_at")
 
     def validate_job(self, job):
-        # Not told apart. Applications that exist already are not affected.
-        if job.status != JobPost.Status.ACTIVE or not is_accepting_employer(job.employer):
-            raise serializers.ValidationError(message("application_job_closed"))
-
-        if job.application_deadline is not None and job.application_deadline <= timezone.now():
-            raise serializers.ValidationError(message("application_deadline_passed"))
+        try:
+            check_open_for_applications(job)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(error.error_list[0].message)
 
         return job
 
@@ -136,18 +132,13 @@ class ApplicationCreateSerializer(serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
-        validated_data["worker"] = self.context["worker_profile"]
+        job = validated_data.pop("job")
 
         try:
-            with transaction.atomic():
-                return super().create(validated_data)
-        except IntegrityError:
-            # The database constraint is authoritative under concurrent
-            # requests; convert its race-path failure into the same stable API
-            # error as the friendly pre-check above.
-            raise serializers.ValidationError(
-                {"job": message("application_duplicate")}
-            )
+            # Checks everything again: it may have changed since the validation.
+            return create_application(self.context["worker_profile"].pk, job.pk, **validated_data)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError({"job": error.error_list[0].message})
 
 
 class ApplicationStatusUpdateSerializer(serializers.Serializer):

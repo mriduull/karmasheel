@@ -372,8 +372,9 @@ class RankingTests(Fixture, TestCase):
         with self.during("_authorize", lambda: EmployerProfile.objects.filter(
                 pk=self.company.pk).update(verification_status="REJECTED")):
             result = self.ask()
-        self.assertEqual((self.provider.requests, result.verified, result.ranking), ([], [], "interrupted"))
-        self.assertEqual(self.ids(result.not_verified), [kept.pk])
+        # Made again without that job, of which nothing was sent.
+        self.assertEqual((self.ids(result.verified), result.not_verified, result.ranking), ([kept.pk], [], "complete"))
+        self.assertEqual([len(request["targets"]) for request in self.provider.requests], [1])
 
     def test_withdrawal_after_the_first_matrix(self):
         for _ in range(30):
@@ -386,7 +387,7 @@ class RankingTests(Fixture, TestCase):
 
         with patch.object(ranking, "recheck", recheck):
             result = self.ask(limit=50)
-        self.assertEqual((result.verified, result.ranking), ([], "interrupted"))
+        self.assertEqual((result.verified, result.ranking), ([], "without_commute"))
         self.assertEqual({road.commute.state for road in result.not_verified}, {"no_consent"})
         for road in result.not_verified:
             self.assertNoCommute(road)

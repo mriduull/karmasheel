@@ -750,7 +750,10 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
         worker = WorkerProfile.objects.get(user__username="demo_worker_electrician")
         WorkerProfile.objects.filter(pk=worker.pk).update(transport_preference="walk")
         commute_consent.grant(worker, commute_consent.POLICY_VERSION)
-        return worker, JobPost.objects.get(title="House Wiring for New Apartment Block")
+        # One that this worker has not applied to; the others are never looked up for them.
+        return worker, JobPost.objects.filter(
+            status="ACTIVE", employer__verification_status="VERIFIED", employer__user__username__startswith="demo_",
+        ).exclude(applications__worker=worker).earliest("pk")
 
     def demo_rows(self):
         """Everything seeded, without what every run renews."""

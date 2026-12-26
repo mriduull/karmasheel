@@ -1,18 +1,23 @@
 """Recommended jobs for a worker, by road. See docs/ROAD_MATCHING_INTEGRATION.md.
 
-Routes are asked for only through ``commute_service.worker_commutes``, which checks the
-worker's permission, and only for jobs that could still change the result. Jobs whose
+Routes are asked for only through ``commute_service``, which checks the
+worker's permission and that nothing used here has changed, and only for jobs that could still change the result. Jobs whose
 commute is unknown are never mixed with the others and get no final score.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 from django.conf import settings
 
+from profiles.models import WorkerProfile
+
 from . import commute_scoring as scoring
+from . import route_service
 from .commute_scoring import CommuteState, CommuteView
-from .commute_service import CommuteStatus, recheck, worker_commutes
+from .commute_service import (
+    CommuteStatus, cached_commutes, look_up_commutes, plan_commutes, recheck, snapshot,
+)
 from .geoapify_routing import RouteStatus
 from .services import (
     RecommendationResult, calculate_availability_preference_score, calculate_distance_score,
@@ -21,21 +26,16 @@ from .services import (
 )
 
 BATCH_SIZE = 25
-MAX_REQUESTS = 2
+MAX_REQUESTS = 2  # sent for one call, whatever becomes of the results
+MAX_ATTEMPTS = 3  # to get a result during which nothing changed
 
 ANSWERS = {RouteStatus.OK, RouteStatus.NO_ROUTE}
-# The same for every job, so that nothing has to be looked up.
-ALWAYS_UNKNOWN = {
-    CommuteStatus.NO_CONSENT, CommuteStatus.NO_LOCATION, CommuteStatus.MODE_UNSPECIFIED,
-    CommuteStatus.MODE_UNSUPPORTED, RouteStatus.DISABLED, RouteStatus.NOT_CONFIGURED,
-    RouteStatus.INVALID_API_KEY,
-}
 
 
 class Ranking(StrEnum):
     COMPLETE = "complete"  # certainly the best verified jobs
     LIMITED = "limited"  # stopped at our own limit; there may be better ones
-    INTERRUPTED = "interrupted"  # a lookup failed; there may be better ones
+    INTERRUPTED = "interrupted"  # a lookup failed or data kept changing; there may be better ones
     WITHOUT_COMMUTE = "without_commute"  # nothing could be looked up
 
 
@@ -67,7 +67,7 @@ class RoadRecommendations:
 class _Candidate:
     match: RecommendationResult
     points: float  # without the commute
-    upper: float = 0.0  # no verified final score can be higher
+    upper: float  # no verified final score can be higher
     commute: object = None  # of commute_service, once answered
     view: CommuteView | None = None
 
@@ -79,74 +79,148 @@ class _Candidate:
 def recommend_jobs(worker, limit, *, transport=None):
     """The best ``limit`` jobs with a verified commute, and the best of the others.
 
+    Everything is read again here, at one moment. If any of it has changed at the end, the
+    ranking is made again from the start: measurements are then found in the cache, and
+    all attempts together may send only ``MAX_REQUESTS`` requests.
+
     Must not be called inside a transaction. ``transport`` replaces the network in tests.
     """
 
-    mode, radius_km = worker.transport_preference, worker.preferred_travel_radius_km
-    waiting, done = [], []
-    for job in filter_eligible_jobs_for_worker(worker):
-        box = scoring.box_km(worker, job)
-        lowest = scoring.lowest_road_km(box)
-        if radius_km is not None and lowest > radius_km:
-            continue  # outside the radius on any road
-        match = evaluate_match(worker, job, direction="worker_to_job", use_places=False)
-        candidate = _Candidate(match, scoring.other_points(match))
-        candidate.upper = candidate.points + scoring.commute_points(lowest, radius_km) + scoring.ROUNDING
-        if box > scoring.LOOKUP_BOX_KM:
-            candidate.view = CommuteView(CommuteState.TOO_FAR, mode)
-            done.append(candidate)
-        else:
-            waiting.append(candidate)
-    waiting.sort(key=lambda candidate: (-candidate.upper, candidate.id))
+    lookups = _Lookups(transport)
+    for last in [False] * (MAX_ATTEMPTS - 1) + [True]:
+        result = _recommend(worker.pk, limit, lookups, last)
+        if result is not None:
+            return result
 
-    ranking, requests, unresolved = Ranking.COMPLETE, 0, []
+
+@dataclass(slots=True)
+class _Lookups:
+    """What all attempts of one call share."""
+
+    transport: object
+    sent: list = field(default_factory=list)  # the status of every request, also if its result was lost
+    failure: object = None  # nothing is asked for after it
+
+
+def _recommend(worker_id, limit, lookups, last):
+    """One attempt. ``None`` if something changed meanwhile and it is not the last one."""
+
+    with snapshot():
+        worker = WorkerProfile.objects.select_related("user").filter(pk=worker_id).first()
+        if worker is None:
+            return RoadRecommendations(Ranking.COMPLETE, 0, [], [])
+        jobs = filter_eligible_jobs_for_worker(worker)
+        plan = plan_commutes(worker, [job.id for job in jobs])
+        done, waiting, unknown = _candidates(worker, jobs, plan)
+
+    ranking = Ranking.WITHOUT_COMMUTE if unknown and not waiting else Ranking.COMPLETE
+    changed = _add_answers(waiting, done, cached_commutes(plan, _ids(waiting)), lookups) if waiting else False
+    waiting = [candidate for candidate in waiting if candidate.commute is None]
     size = min(BATCH_SIZE, settings.GEOAPIFY_ROUTING["MATRIX_MAX_PAIRS"])
-    while waiting and not _is_certain(done, limit, waiting[0].upper):
-        if requests == MAX_REQUESTS:
-            ranking, unresolved, waiting = Ranking.LIMITED, waiting, []
-            _set_state(unresolved, CommuteState.NOT_CHECKED, mode)
+    state = CommuteState.NOT_CHECKED
+    while waiting and not changed and not _is_certain(done, limit, waiting[0].upper):
+        if lookups.failure:
+            # The others would fail for the same reason.
+            ranking, state = Ranking.INTERRUPTED, scoring.state_of(lookups.failure)
             break
-        batch, waiting = waiting[:size], waiting[size:]
-        commutes = worker_commutes(worker.user, [candidate.id for candidate in batch], transport=transport)
-        failure, missing = None, []
-        for candidate, commute in zip(batch, commutes):
-            if commute.status is CommuteStatus.NOT_ALLOWED:
-                continue  # closed, or no longer of an accepted employer
-            candidate.view = scoring.view(commute, mode, radius_km)
-            if commute.status in ANSWERS:
-                candidate.commute = commute
-                done.append(candidate)
-            else:
-                failure = failure or commute.status
-                missing.append(candidate)
-        # Answers from the cache cost nothing, so they do not count towards the limit.
-        requests += any(commute.status in ANSWERS and not commute.from_cache for commute in commutes)
-        if failure:
-            ranking = Ranking.INTERRUPTED
-            if failure in ALWAYS_UNKNOWN and not any(candidate.commute for candidate in done):
-                ranking = Ranking.WITHOUT_COMMUTE
-            # Never asked again in this call. The others would fail for the same reason.
-            _set_state(waiting, scoring.state_of(failure), mode)
-            unresolved, waiting = missing + waiting, []
+        if len(lookups.sent) >= MAX_REQUESTS:
+            ranking = Ranking.LIMITED
+            break
+        batch = waiting[:size]
+        changed = _add_answers(batch, done, look_up_commutes(
+            plan, _ids(batch), transport=lookups.transport, sent=lookups.sent), lookups)
+        waiting = [candidate for candidate in waiting if candidate.commute is None]
+    if changed and not last:
+        return None
 
-    done, changed = _still_valid(done, mode)
-    if changed:
+    # The last look at everything, also at jobs that were skipped or left out.
+    reasons = recheck(plan)
+    if reasons and not last and RouteStatus.UNAVAILABLE not in reasons.values():
+        return None
+    outdated = {pk: reason for pk, reason in reasons.items() if reason is not CommuteStatus.NOT_ALLOWED}
+    unresolved = [candidate for candidate in done + waiting + unknown if candidate.id in outdated]
+    for candidate in unresolved:
+        candidate.view = CommuteView(scoring.state_of(outdated[candidate.id]), candidate.view.mode)
+    done, waiting, unknown = (
+        [candidate for candidate in group if candidate.id not in reasons] for group in (done, waiting, unknown))
+    if changed or outdated or (
+        ranking is Ranking.COMPLETE and waiting and not _is_certain(done, limit, waiting[0].upper)
+    ):
         ranking = Ranking.INTERRUPTED
-        unresolved = unresolved + changed
+    if ranking in (Ranking.LIMITED, Ranking.INTERRUPTED):
+        for candidate in waiting:
+            candidate.view = CommuteView(state, candidate.view.mode)
+        unresolved += waiting
 
     verified = sorted(
         (_road_match(candidate) for candidate in done if _is_recommended(candidate)),
         key=lambda road: (-road.final_score, road.match.job.id))
     others = sorted(
-        (_road_match(candidate) for candidate in done + unresolved
+        (_road_match(candidate) for candidate in done + unknown + unresolved
          if candidate.view.state is not CommuteState.VERIFIED),
         key=lambda road: (-road.score_without_commute, road.match.job.id))
-    return RoadRecommendations(
-        ranking,
-        0 if ranking is Ranking.WITHOUT_COMMUTE else sum(
-            len(verified) < limit or candidate.upper >= verified[limit - 1].final_score for candidate in unresolved),
-        verified[:limit], others[:limit],
-    )
+    # The bound of an outdated job says nothing any more, so all of them count.
+    not_checked = len(outdated) + sum(
+        len(verified) < limit or candidate.upper >= verified[limit - 1].final_score
+        for candidate in unresolved if candidate.id not in outdated)
+    return RoadRecommendations(ranking, not_checked, verified[:limit], others[:limit])
+
+
+def _candidates(worker, jobs, plan):
+    """All jobs that may be inside the radius: ``(never looked up, to look up, unknown)``."""
+
+    mode, radius_km = worker.transport_preference, worker.preferred_travel_radius_km
+    off = route_service.unavailable()
+    too_far, waiting, unknown = [], [], []
+    for job in jobs:
+        box = scoring.box_km(worker, job)
+        lowest = scoring.lowest_road_km(box)
+        reason = plan.reason(job.id)
+        if reason is CommuteStatus.NOT_ALLOWED or (radius_km is not None and lowest > radius_km):
+            continue  # outside the radius on any road
+        match = evaluate_match(worker, job, direction="worker_to_job", use_places=False)
+        points = scoring.other_points(match)
+        candidate = _Candidate(match, points, points + scoring.commute_points(lowest, radius_km) + scoring.ROUNDING)
+        if box > scoring.LOOKUP_BOX_KM:
+            state, group = CommuteState.TOO_FAR, too_far
+        elif reason or off:
+            state, group = scoring.state_of(reason or off), unknown
+        else:
+            state, group = CommuteState.NOT_CHECKED, waiting
+        candidate.view = CommuteView(state, mode)
+        group.append(candidate)
+    waiting.sort(key=lambda candidate: (-candidate.upper, candidate.id))
+    return too_far, waiting, unknown
+
+
+def _add_answers(candidates, done, commutes, lookups):
+    """Move the answered candidates to ``done``. Return whether anything has changed meanwhile."""
+
+    changed, failure = False, None
+    for candidate in candidates:
+        commute = commutes.get(candidate.id)
+        if commute is None:
+            continue  # not in the cache
+        if commute.status in ANSWERS:
+            candidate.commute = commute
+            worker = candidate.match.worker
+            candidate.view = scoring.view(commute, worker.transport_preference, worker.preferred_travel_radius_km)
+            done.append(candidate)
+        elif isinstance(commute.status, CommuteStatus):
+            changed = True
+        else:
+            failure = failure or commute.status
+    # A request that failed must not be repeated, even if all its jobs have changed.
+    if lookups.sent and lookups.sent[-1] is not RouteStatus.OK:
+        lookups.failure = lookups.sent[-1]
+    # A reservation that was given up because of a change is no failure.
+    elif failure and not (changed and failure is RouteStatus.RESERVATION_LOST):
+        lookups.failure = failure
+    return changed
+
+
+def _ids(candidates):
+    return [candidate.id for candidate in candidates]
 
 
 def _is_certain(done, limit, upper):
@@ -158,25 +232,6 @@ def _is_certain(done, limit, upper):
 
 def _is_recommended(candidate):
     return candidate.view.state is CommuteState.VERIFIED and candidate.view.radius != "outside"
-
-
-def _set_state(candidates, state, mode):
-    for candidate in candidates:
-        candidate.view = CommuteView(state, mode)
-
-
-def _still_valid(done, mode):
-    """Check all answers once more. Return the valid candidates and those that changed meanwhile."""
-
-    answered = [candidate for candidate in done if candidate.commute]
-    valid, changed = [candidate for candidate in done if not candidate.commute], []
-    for candidate, reason in zip(answered, recheck([candidate.commute for candidate in answered])):
-        if reason is None:
-            valid.append(candidate)
-        elif reason is not CommuteStatus.NOT_ALLOWED:
-            candidate.view = CommuteView(scoring.state_of(reason), mode)
-            changed.append(candidate)
-    return valid, changed
 
 
 def _by_road(candidate):

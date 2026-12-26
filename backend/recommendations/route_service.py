@@ -114,7 +114,7 @@ def guarded_route(origin, destination, mode, *, transport=None):
     return _look_up([pair], TravelMode(mode), send)[1][pair]
 
 
-def guarded_matrix(sources, destinations, mode, *, transport=None, scope="", check=None):
+def guarded_matrix(sources, destinations, mode, *, transport=None, scope="", check=None, sent=None):
     """Return every route between the points, asking Geoapify only for unknown ones.
 
     At most one request is sent: the smallest matrix that covers all unknown pairs.
@@ -122,7 +122,8 @@ def guarded_matrix(sources, destinations, mode, *, transport=None, scope="", che
     result. The rules of ``guarded_route`` apply.
 
     Lookups with another ``scope`` never share results. ``check`` is called in the
-    transaction that allows the request; if it returns false, nothing is sent.
+    transaction that allows the request; if it returns false, nothing is sent. ``sent`` is
+    a list that gets the status of a request that was sent, whatever becomes of its result.
     """
 
     sources, destinations = tuple(sources), tuple(destinations)
@@ -132,6 +133,8 @@ def guarded_matrix(sources, destinations, mode, *, transport=None, scope="", che
 
     def send(origins, targets, not_after):
         result = find_matrix(origins, targets, mode, transport=transport, not_after=not_after)
+        if sent is not None:
+            sent.append(result.status)
         return result.status, {
             (origins[pair.source_index], targets[pair.destination_index]): pair for pair in result.pairs
         }
@@ -422,6 +425,12 @@ def _now():
     with connection.cursor() as cursor:
         cursor.execute("SELECT clock_timestamp()")  # now() is when the transaction began
         return cursor.fetchone()[0]
+
+
+def unavailable():
+    """Why no lookup is possible at all, not even in the cache, or ``None``."""
+
+    return _unavailable(settings.GEOAPIFY_ROUTING) or _unavailable_cache()
 
 
 def _unavailable_cache():

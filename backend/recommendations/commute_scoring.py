@@ -18,8 +18,8 @@ NORMAL_SNAP_METRES = 100
 MAX_SNAP_METRES = 250
 
 KM_PER_DEGREE = 111.19
-# Rounding (0.075 km) and accepted snapping (0.25 km) at both ends.
-WORKER_MARGIN_KM = 0.65
+# Rounding (at most 0.079 km, at the equator) and accepted snapping (0.25 km) at both ends.
+WORKER_MARGIN_KM = 0.66
 # A box of this size is less than 100 km across, the limit of Geoapify for walking.
 LOOKUP_BOX_KM = 70
 # Scores are rounded; no score is above its bound by more than this.
@@ -94,12 +94,19 @@ def view(commute, mode, radius_km):
 
 
 def box_km(worker, job):
-    """At most the straight line between both places, 0 if one is unknown. Never a distance to show."""
+    """At most the straight line between both places, 0 if one is unknown. Never a distance to show.
+
+    On a sphere, sin2(d/2) >= cos(lat1) cos(lat2) sin2(difference of longitudes / 2), and an
+    angle is at least its sine. So this holds everywhere, also across 180 degrees and near
+    the poles, where ``cos(latitude) * difference`` would be too much.
+    """
 
     if None in (worker.latitude, worker.longitude, job.latitude, job.longitude):
         return 0.0
     north, south = float(worker.latitude), float(job.latitude)
-    width = math.cos(math.radians(max(abs(north), abs(south)))) * abs(float(worker.longitude) - float(job.longitude))
+    narrowest = math.cos(math.radians(max(abs(north), abs(south))))
+    half = math.radians(float(worker.longitude) - float(job.longitude)) / 2
+    width = math.degrees(2 * narrowest * abs(math.sin(half)))
     return KM_PER_DEGREE * max(abs(north - south), width)
 
 

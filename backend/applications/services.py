@@ -9,8 +9,13 @@ employer who owns the job.
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Avg, Count
+from django.utils import timezone
 
+from accounts.models import User
 from config.api_messages import message
+from jobs.models import JobPost
+from jobs.services import is_accepting_employer
+from profiles.models import EmployerProfile, WorkerProfile
 
 from .models import Application, Rating
 
@@ -40,6 +45,48 @@ EMPLOYER_ALLOWED_TRANSITIONS = {
         Application.Status.CANCELLED,
     },
 }
+
+
+def check_open_for_applications(job):
+    """Raise ``ValidationError`` unless workers may apply to this job now."""
+
+    # Not told apart. Applications that exist already are not affected.
+    if job.status != JobPost.Status.ACTIVE or not is_accepting_employer(job.employer):
+        raise ValidationError(message("application_job_closed"))
+    if job.application_deadline is not None and job.application_deadline <= timezone.now():
+        raise ValidationError(message("application_deadline_passed"))
+
+
+def create_application(worker_id, job_id, **values):
+    """Apply to a job, if that is allowed at the moment when the application is stored.
+
+    A change of the job or its employer either is finished before, and is then seen here,
+    or waits until the application exists. The rows are locked in the order that
+    ``recommendations.commute_service._locked_bases`` describes.
+    """
+
+    def lock(model, **where):
+        # no_key: the application itself refers to these rows.
+        return {row.pk: row for row in model.objects.select_for_update(no_key=True).filter(**where).order_by("pk")}
+
+    try:
+        with transaction.atomic():
+            worker = lock(WorkerProfile, pk=worker_id).get(worker_id)
+            job = lock(JobPost, pk=job_id).get(job_id)
+            if worker is None:
+                raise ValidationError(message("worker_profile_required"))
+            if job is None:
+                raise ValidationError(message("application_job_closed"))
+            employer = lock(EmployerProfile, pk=job.employer_id)[job.employer_id]
+            users = lock(User, pk__in={worker.user_id, employer.user_id})
+            worker.user, employer.user, job.employer = users[worker.user_id], users[employer.user_id], employer
+            if not worker.user.is_active or worker.user.role != User.Role.WORKER:
+                raise ValidationError(message("worker_profile_required"))
+            check_open_for_applications(job)
+            return Application.objects.create(worker=worker, job=job, **values)
+    except IntegrityError:
+        # The constraint decides between simultaneous requests.
+        raise ValidationError(message("application_duplicate"))
 
 
 @transaction.atomic

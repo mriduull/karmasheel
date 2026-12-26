@@ -74,7 +74,7 @@ score_without_commute = N / 0.725                 0 to 100, for every pair
 
 These limits are provisional. A missing `s` is never read as 0. All 22 pairs of the live
 evaluation had one, so this should be rare. `s` is the larger of both ends, measured from
-the rounded points. If `r` is within 0.65 km of `p` (section 4), the result says
+the rounded points. If `r` is within 0.66 km of `p` (section 4), the result says
 `radius: borderline`, but `r` decides.
 
 ### Examples
@@ -139,24 +139,27 @@ mode), nothing is looked up. The second list then has all other jobs, by
 ### A lower bound for the road
 
 A road is never shorter than the straight line between its ends. Those ends differ from
-the real places by rounding and snapping. The largest rounding errors in Nepal are 75 m
-on the 0.001 degree grid and 747 m on the 0.01 degree grid. Accepted ends are at most
+the real places by rounding and snapping. The largest rounding errors are 79 m (at the
+equator; 75 m in Nepal) on the 0.001 degree grid and 747 m in Nepal on the 0.01 degree grid. Accepted ends are at most
 250 m from the rounded point.
 
 ```
 box = max( 111.19 x |difference of latitude|,
-           111.19 x cos(larger latitude) x |difference of longitude| )   in km
+           111.19 x cos(larger latitude) x |2 sin(difference of longitude / 2)| )   in km
+           (the sine is that of the angle, and its result is turned back into degrees)
 low = max(0, 0.99 x box - margin)
 
-margin, worker side   = 0.075 + 0.075 + 0.25 + 0.25 = 0.65 km
+margin, worker side   = 0.079 + 0.079 + 0.25 + 0.25 = 0.66 km
 margin, employer side = 0.747 + 0.075 + 0.25 + 0.25 = 1.33 km
 ```
 
-`box` is at most the straight line, and 0.99 covers the shape of the earth. Therefore
+`box` is at most the straight line everywhere, also across 180 degrees of longitude and near
+the poles, and 0.99 covers the shape of the earth. Therefore
 **every verified commute has `r >= low`.** A pair with `low > p` is outside the radius, or
 its route would be `imprecise`. In both cases it cannot be in the verified list. `low` is
 only for skipping and ordering: it is never shown, scored or called a distance. (Checked with
-120,000 random pairs in Nepal on the WGS84 ellipsoid: `low` was always at least 22 m shorter.) The box
+120,000 random pairs in Nepal on the WGS84 ellipsoid, and since the review by tests with pairs
+from everywhere.) The box
 is also what the database query uses, so no straight-line distance is calculated.
 
 ### Ranking
@@ -164,16 +167,24 @@ is also what the database query uses, so no straight-line distance is calculated
 `D` and `R` never grow with `r`, so `upper = N + C(low) + 0.02` is at least the final score
 (0.02 for rounding). For the worker side:
 
-1. Take the eligible jobs with `low <= p`. Read the cache and score what is there.
+1. Read the worker and all eligible jobs again, at one moment. Take the jobs with `low <= p`.
+   Read **all** their stored commutes, with the usual checks, and score them.
 2. Sort the others by `upper`, then ID. Look up the next 25 in one matrix, 1 x 25.
 3. **Stop, complete:** `K` verified results exist, and the `K`th `final_score` is above the
    next `upper`. Or no job is left.
-4. **Stop, incomplete:** after 2 matrices, or at the first result that is not an answer.
+4. **Stop, incomplete:** after 2 requests, or at the first result that is not an answer.
    Never retry within the request. The remaining jobs go to the second list, with the
    state `not_checked` or that of the failure.
 
-Matrices that are answered completely from the cache cost nothing and do not count
-towards the 2. Pairs with `box > 70` are never looked up: they can be 100 km apart, the
+5. **Check everything once more,** also skipped jobs. If the worker, a job, its employer's
+   profile, skills or an application has changed, start again at 1, at most twice. Before
+   a request is sent and before a result is accepted, the same is compared under locks.
+   After the third attempt the result is `interrupted`, and every changed job counts in
+   `not_checked`.
+
+The 2 requests are for all attempts together. Every request that was sent counts, also if it
+failed or its result could not be used; the cache does not. After a failure nothing more is
+sent, also not in a new attempt. Pairs with `box > 70` are never looked up: they can be 100 km apart, the
 limit of Geoapify for walking, and one such pair makes it refuse the whole matrix.
 
 Example: `K=2`, verified scores 85.25 and 81.5. The next job has `N=60`, no `p`, and is 18 km
@@ -386,6 +397,12 @@ old fields (`final_score`, `distance_km`) and the old filter, so this must not b
 before Phase 3F. For a closed job, workers are still listed, but nothing is looked up.
 The consent notice now mentions the label (`POLICY_VERSION` 2). `prepare_defense_demo`, a local
 tool for administrators, still calculates straight lines until 3E.5.
+
+**3E.2-R1, corrections after an independent review:** steps 1, 4 and 5 of the ranking (section
+4), the lower bound outside Nepal, the full eligibility of section 3 before sending, and
+applications (`applications.services.create_application`), which check the job and its
+employer again under locks. Not compared during a ranking: ratings, completed jobs and the
+contact verification of accounts. They are from the one moment at which the ranking was read.
 
 **3E.2, recommendations for workers:** built behind `ROAD_MATCHING_ENABLED`, which must stay off
 until the frontend (Phase 3F) reads the new format. The rules for employers and

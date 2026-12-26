@@ -163,9 +163,11 @@ In all of these nothing was sent, and every number is null.
 
 `worker_commutes(user, job_ids)` and `employer_commutes(user, job_id, worker_ids)` in
 `recommendations/commute_service.py` take a user and record IDs, never coordinates.
-`worker_commutes` is used by `recommendations/ranking.py` and
-`employer_commutes` by `recommendations/commute_labels.py`, which shows an employer no more than one
-word. Both refuse jobs of employers who are inactive or not verified.
+`recommendations/ranking.py` uses `plan_commutes`, `cached_commutes` and `look_up_commutes`, which
+work like `worker_commutes` and also stop if anything else that a ranking uses has changed.
+`employer_commutes` is used by `recommendations/commute_labels.py`, which shows an employer no more than one
+word. All refuse jobs of employers who are inactive or not verified, and workers who are not
+available. For workers they also refuse jobs whose deadline has passed or that they have applied to.
 
 ### Permission
 
@@ -229,7 +231,8 @@ Rows are locked in one order: workers, permissions, jobs, the profiles of the em
 (for the employer side, only the one who asks), then the accounts of everybody involved, then the gate of the ledger;
 rows of one kind in the order of their IDs. A withdrawal, or the end of an account or of
 an employer's verification, therefore either ends before the permission to send, and nothing is sent, or
-waits until it has been given. Nothing is locked while the request is running.
+waits until it has been given. An application locks its worker, job, employer and accounts in
+the same order (`applications/services.py`). Nothing is locked while the request is running.
 
 `is_current(commute)` checks a result that was kept, just before it is used.
 
