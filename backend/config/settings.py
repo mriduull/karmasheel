@@ -489,6 +489,25 @@ if not 0 < GEOAPIFY_ROUTING["TIMEOUT_SECONDS"] <= 60:
 if not 1 <= GEOAPIFY_ROUTING["MATRIX_MAX_PAIRS"] <= 1000:
     raise ImproperlyConfigured("GEOAPIFY_MATRIX_MAX_PAIRS must be from 1 to 1000.")
 
+# Phase 3C.2: cache and internal limits in front of Geoapify
+# (recommendations/route_service.py). The limits are ours, not those of Geoapify.
+ROUTE_SERVICE = {
+    # Makes the cache keys, so that stored rows do not reveal places. Used only here.
+    "HMAC_KEY": os.getenv("ROUTE_CACHE_HMAC_KEY", ""),
+    "ROUTE_TTL_SECONDS": int(os.getenv("ROUTE_CACHE_TTL_SECONDS", str(7 * 24 * 3600))),
+    "NO_ROUTE_TTL_SECONDS": int(os.getenv("ROUTE_CACHE_NO_ROUTE_TTL_SECONDS", "3600")),
+    "CREDITS_PER_DAY": int(os.getenv("ROUTE_CREDITS_PER_DAY", "2000")),
+    "REQUESTS_PER_SECOND": int(os.getenv("ROUTE_REQUESTS_PER_SECOND", "2")),
+    "MAX_CONCURRENT_REQUESTS": int(os.getenv("ROUTE_MAX_CONCURRENT_REQUESTS", "2")),
+}
+if ROUTE_SERVICE["HMAC_KEY"] and (
+    len(ROUTE_SERVICE["HMAC_KEY"]) < 32
+    or ROUTE_SERVICE["HMAC_KEY"] in (SECRET_KEY, GEOAPIFY_ROUTING["API_KEY"])
+):
+    raise ImproperlyConfigured("ROUTE_CACHE_HMAC_KEY must be a separate secret of at least 32 characters.")
+if min(value for name, value in ROUTE_SERVICE.items() if name != "HMAC_KEY") < 1:
+    raise ImproperlyConfigured("The ROUTE_* limits and cache times must be at least 1.")
+
 # Read only by "manage.py test": keeps tests away from live AI providers and the
 # internet whatever .env enables. See config/offline_tests.py.
 TEST_RUNNER = "config.offline_tests.OfflineTestRunner"

@@ -77,23 +77,9 @@ def find_matrix(sources, destinations, mode, *, transport=None):
     def failed(status):
         return MatrixResult(status, len(sources), len(destinations))
 
-    if unavailable := _unavailable(config):
-        return failed(unavailable)
-    try:
-        mode = TravelMode(mode)
-    except ValueError:
-        return failed(RouteStatus.UNSUPPORTED_MODE)
-    if not (sources and destinations):
-        return failed(RouteStatus.EMPTY_MATRIX)
-    if len(sources) * len(destinations) > min(config["MATRIX_MAX_PAIRS"], PROVIDER_MAX_PAIRS):
-        return failed(RouteStatus.MATRIX_TOO_LARGE)
-    if not all(map(_is_valid, sources + destinations)):
-        return failed(RouteStatus.INVALID_COORDINATES)
-    # A road is never shorter than the straight line, so Geoapify would refuse these.
-    straight = [_metres_between(a, b) for a in sources for b in destinations]
-    if max(straight) > MAX_PAIR_METRES.get(mode, MAX_SUM_METRES) or sum(straight) > MAX_SUM_METRES:
-        return failed(RouteStatus.DISTANCE_LIMIT_EXCEEDED)
-
+    if refusal := _refusal(sources, destinations, mode, config):
+        return failed(refusal)
+    mode = TravelMode(mode)
     sent_sources, sent_destinations = _locations(sources), _locations(destinations)
     error, body = _send(
         "POST", URL, config["TIMEOUT_SECONDS"], transport, MATRIX_ERRORS,
@@ -114,6 +100,28 @@ def find_matrix(sources, destinations, mode, *, transport=None):
     # Only the category: exceptions and error messages may quote the request.
     logger.warning("Geoapify matrix failed: %s", error.value)
     return failed(error)
+
+
+def _refusal(sources, destinations, mode, config):
+    """Return why this matrix must not be sent, or ``None``."""
+
+    if unavailable := _unavailable(config):
+        return unavailable
+    try:
+        mode = TravelMode(mode)
+    except ValueError:
+        return RouteStatus.UNSUPPORTED_MODE
+    if not (sources and destinations):
+        return RouteStatus.EMPTY_MATRIX
+    if len(sources) * len(destinations) > min(config["MATRIX_MAX_PAIRS"], PROVIDER_MAX_PAIRS):
+        return RouteStatus.MATRIX_TOO_LARGE
+    if not all(map(_is_valid, sources + destinations)):
+        return RouteStatus.INVALID_COORDINATES
+    # A road is never shorter than the straight line, so Geoapify would refuse these.
+    straight = [_metres_between(a, b) for a in sources for b in destinations]
+    if max(straight) > MAX_PAIR_METRES.get(mode, MAX_SUM_METRES) or sum(straight) > MAX_SUM_METRES:
+        return RouteStatus.DISTANCE_LIMIT_EXCEEDED
+    return None
 
 
 def _locations(points):

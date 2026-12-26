@@ -1,0 +1,382 @@
+"""Guarded road routing: cache, credit budget and duplicate protection for Geoapify.
+
+The only intended way to the adapters ``geoapify_routing`` and ``geoapify_matrix``.
+Not used by the recommendation engine or by any endpoint yet, and it knows nothing
+about consent: callers must not pass real homes before Phase 3C.3.
+
+A lookup has three steps. ``_begin`` reads the cache, claims the missing pairs and
+reserves credits in one short transaction. The request is then sent outside any
+transaction. ``_finish`` stores the result and corrects the credits. Every failure
+of the database before the request means that nothing is sent. The policy is
+explained in docs/GEOAPIFY_ROUTING.md.
+"""
+
+import hashlib
+import hmac
+import logging
+from dataclasses import dataclass
+from datetime import timedelta
+
+from django.conf import settings
+from django.db import Error, connection, transaction
+from django.db.models import F, Q, Sum
+from django.db.models.functions import Coalesce
+from django.utils import timezone
+
+from .geoapify_matrix import _refusal, find_matrix
+from .geoapify_routing import (
+    COORDINATE_DECIMALS, Coordinates, RouteStatus, TravelMode, _is_valid, _metres_between,
+    _unavailable, find_route,
+)
+from .models import CachedRoute, RouteClaim, RouteGate, RouteRequest
+
+logger = logging.getLogger(__name__)
+
+# Part of every cache key. Change it whenever the adapters ask for something else.
+PROFILE = f"geoapify|1|balanced|free_flow|metric|{COORDINATE_DECIMALS}"
+WINDOW = timedelta(hours=24)
+KEEP_REQUESTS = timedelta(hours=48)
+# Added to the timeout: loading certificates and looking up the name take longer.
+LEASE_MARGIN_SECONDS = 30
+LOCK_TIMEOUT_MILLISECONDS = 3000
+
+SURCHARGE_METRES = 500_000
+# Roads are longer than the straight line, without any limit that could be proved.
+ASSUMED_DETOUR = 3
+
+# The adapter returns these only if it did not send anything. Others that sound
+# alike, such as MATRIX_TOO_LARGE, may also be an answer of the provider.
+NOT_SENT = {
+    RouteStatus.DISABLED, RouteStatus.NOT_CONFIGURED, RouteStatus.INVALID_API_KEY,
+    RouteStatus.UNSUPPORTED_MODE, RouteStatus.EMPTY_MATRIX,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class GuardedRoute:
+    """``OK`` and ``NO_ROUTE`` are answers; with any other status nothing is known."""
+
+    status: RouteStatus
+    distance_metres: float | None = None
+    duration_seconds: float | None = None
+    snapped_metres: float | None = None  # as in RouteResult
+    from_cache: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class GuardedMatrix:
+    """``routes[s][d]`` leads from source ``s`` to destination ``d``.
+
+    ``OK`` means that every pair has an answer. Otherwise pairs from the cache are
+    still given, and the others have the status of the matrix. ``routes`` is empty
+    if the request was refused without looking at the cache.
+    """
+
+    status: RouteStatus
+    routes: tuple[tuple[GuardedRoute, ...], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _Plan:
+    request_id: object
+    origins: list
+    destinations: list
+    missing: list
+    base_credits: int
+
+
+def guarded_route(origin, destination, mode, *, transport=None):
+    """Return one route from the cache or from Geoapify. Never estimates or waits.
+
+    Must not be called inside a transaction, which would hold locks during the
+    request and could undo the reservation. ``transport`` replaces the network in tests.
+    """
+
+    refusal = _unavailable(settings.GEOAPIFY_ROUTING) or _unavailable_cache()
+    if refusal is None and mode not in list(TravelMode):
+        refusal = RouteStatus.UNSUPPORTED_MODE
+    if refusal is None and not (_is_valid(origin) and _is_valid(destination)):
+        refusal = RouteStatus.INVALID_COORDINATES
+    if refusal:
+        return GuardedRoute(refusal)
+
+    def send(origins, destinations):
+        result = find_route(origins[0], destinations[0], mode, transport=transport)
+        if result.status not in (RouteStatus.OK, RouteStatus.NO_ROUTE):
+            return result.status, {}
+        return RouteStatus.OK, {(origins[0], destinations[0]): result}
+
+    pair = _rounded(origin), _rounded(destination)
+    return _look_up([pair], TravelMode(mode), send)[1][pair]
+
+
+def guarded_matrix(sources, destinations, mode, *, transport=None):
+    """Return every route between the points, asking Geoapify only for unknown ones.
+
+    At most one request is sent: the smallest matrix that covers all unknown pairs.
+    It may contain known pairs, which are paid for as well but keep their cached
+    result. The rules of ``guarded_route`` apply.
+    """
+
+    sources, destinations = tuple(sources), tuple(destinations)
+    refusal = _refusal(sources, destinations, mode, settings.GEOAPIFY_ROUTING) or _unavailable_cache()
+    if refusal:
+        return GuardedMatrix(refusal)
+
+    def send(origins, targets):
+        result = find_matrix(origins, targets, mode, transport=transport)
+        return result.status, {
+            (origins[pair.source_index], targets[pair.destination_index]): pair for pair in result.pairs
+        }
+
+    sources, destinations = list(map(_rounded, sources)), list(map(_rounded, destinations))
+    pairs = [(origin, destination) for origin in sources for destination in destinations]
+    status, routes = _look_up(list(dict.fromkeys(pairs)), TravelMode(mode), send)
+    return GuardedMatrix(status, tuple(
+        tuple(routes[origin, destination] for destination in destinations) for origin in sources
+    ))
+
+
+def forget_location(point):
+    """Delete every cached route from or to a point, and return how many there were.
+
+    A lookup that is still running will not store its result. For Phase 3C.3, when
+    a location changes or consent is withdrawn; it needs the old coordinates.
+    """
+
+    key = _point_key(_rounded(point))
+    here = Q(origin_key=key) | Q(destination_key=key)
+    with _gate():
+        RouteClaim.objects.filter(here).delete()
+        return CachedRoute.objects.filter(here).delete()[0]
+
+
+def prune(limit=1000):
+    """Delete at most ``limit`` expired routes and as many old requests."""
+
+    with _gate():
+        now = _now()
+        # A claim ends with its request, which is deleted much later or taken over.
+        deleted = []
+        for expired in (
+            CachedRoute.objects.filter(expires_at__lte=now).order_by("expires_at"),
+            RouteRequest.objects.annotate(ended=Coalesce("finished_at", "lease_expires_at"))
+            .filter(ended__lte=now - KEEP_REQUESTS, lease_expires_at__lte=now - KEEP_REQUESTS)
+            .order_by("reserved_at"),
+        ):
+            chosen = list(expired.values_list("pk", flat=True)[:limit])
+            expired.model.objects.filter(pk__in=chosen).delete()
+            deleted.append(len(chosen))
+        return tuple(deleted)
+
+
+def _look_up(pairs, mode, send):
+    keys = {pair: _pair_key(pair, mode) for pair in pairs}
+    known, plan = {}, None
+    try:
+        known = _read(keys, _now())
+        if len(known) == len(keys):
+            return RouteStatus.OK, known
+        status, known, plan = _begin(keys)
+    except Error as error:
+        # Only the type: the message may quote the statement.
+        logger.warning("Route storage failed: %s", type(error).__name__)
+        status = RouteStatus.UNAVAILABLE
+
+    if plan is not None:
+        try:
+            status, answers = send(plan.origins, plan.destinations)
+        except BaseException:
+            _finish(plan, keys, "error", {})
+            raise
+        _finish(plan, keys, status, answers)
+        if status is RouteStatus.OK:
+            for pair in plan.missing:
+                answer = answers[pair]
+                known[pair] = GuardedRoute(
+                    answer.status, answer.distance_metres, answer.duration_seconds, answer.snapped_metres
+                )
+    return status, {pair: known.get(pair) or GuardedRoute(status) for pair in keys}
+
+
+def _begin(keys):
+    """Reserve one request for the unknown pairs: ``(status, known routes, plan or None)``."""
+
+    policy = settings.ROUTE_SERVICE
+    with _gate():
+        now = _now()
+        known = _read(keys, now)  # another request may just have finished
+        missing = [pair for pair in keys if pair not in known]
+        if not missing:
+            return RouteStatus.OK, known, None
+        missing_keys = [keys[pair] for pair in missing]
+        claims = RouteClaim.objects.filter(key__in=missing_keys)
+        if claims.filter(request__lease_expires_at__gt=now).exists():
+            return RouteStatus.IN_PROGRESS, known, None
+
+        # When a request ended, or will have ended at the latest.
+        requests = RouteRequest.objects.annotate(ended=Coalesce("finished_at", "lease_expires_at"))
+        if requests.filter(finished_at=None, ended__gt=now).count() >= policy["MAX_CONCURRENT_REQUESTS"]:
+            return RouteStatus.BUSY, known, None
+        # Requests may be sent some time after they were reserved. Counting them until
+        # a second after their end keeps the rate however they are delayed.
+        if requests.filter(ended__gt=now - timedelta(seconds=1)).count() >= policy["REQUESTS_PER_SECOND"]:
+            return RouteStatus.RATE_LIMITED, known, None
+
+        origins = list(dict.fromkeys(origin for origin, _ in missing))
+        destinations = list(dict.fromkeys(destination for _, destination in missing))
+        sent = [(origin, destination) for origin in origins for destination in destinations]
+        base = max(len(origins), len(destinations)) * min(len(origins), len(destinations), 10)
+        credits = base + sum(map(_surcharge_allowance, sent))
+        used = requests.filter(ended__gt=now - WINDOW).aggregate(total=Sum("credits"))["total"] or 0
+        if used + credits > policy["CREDITS_PER_DAY"]:
+            return RouteStatus.BUDGET_EXHAUSTED, known, None
+
+        lease = settings.GEOAPIFY_ROUTING["TIMEOUT_SECONDS"] + LEASE_MARGIN_SECONDS
+        request = RouteRequest.objects.create(
+            pair_count=len(sent), reserved_credits=credits, credits=credits, reserved_at=now,
+            lease_expires_at=now + timedelta(seconds=lease),
+        )
+        claims.delete()  # left behind by a request whose lease has ended
+        RouteClaim.objects.bulk_create(
+            RouteClaim(key=keys[pair], origin_key=_point_key(pair[0]), destination_key=_point_key(pair[1]),
+                       request=request)
+            for pair in missing
+        )
+    return RouteStatus.OK, known, _Plan(request.pk, origins, destinations, missing, base)
+
+
+def _finish(plan, keys, status, answers):
+    """Store the answers and what the request really cost. Failing is safe.
+
+    Without it, the credits stay reserved and the claims end with the lease.
+    """
+
+    try:
+        with _gate():
+            now = _now()
+            request = RouteRequest.objects.get(pk=plan.request_id)
+            if status in NOT_SENT:
+                request.credits = 0
+            elif answers:
+                # More than reserved is possible, and is then counted in full. A pair
+                # without a route keeps its reservation: billing it is not documented.
+                request.credits = plan.base_credits + sum(
+                    int(answer.distance_metres // SURCHARGE_METRES)
+                    if answer.status is RouteStatus.OK else _surcharge_allowance(pair)
+                    for pair, answer in answers.items()
+                )
+            request.finished_at, request.outcome = now, str(status)
+            request.save(update_fields=["credits", "finished_at", "outcome"])
+
+            # Not the claims that another request took over, or that forget_location deleted.
+            claims = RouteClaim.objects.filter(request=request)
+            owned = {claim.key: claim for claim in claims}
+            CachedRoute.objects.bulk_create(
+                [
+                    _cached(owned[keys[pair]], answers[pair], now)
+                    for pair in plan.missing if pair in answers and keys[pair] in owned
+                ],
+                update_conflicts=True, unique_fields=["key"],
+                update_fields=["status", "distance_metres", "duration_seconds", "snapped_metres",
+                               "created_at", "expires_at"],
+            )
+            claims.delete()
+    except (Error, RouteRequest.DoesNotExist) as error:
+        logger.warning("Route result was not stored: %s", type(error).__name__)
+
+
+def _cached(claim, answer, now):
+    policy = settings.ROUTE_SERVICE
+    found = answer.status is RouteStatus.OK
+    seconds = policy["ROUTE_TTL_SECONDS"] if found else policy["NO_ROUTE_TTL_SECONDS"]
+    return CachedRoute(
+        key=claim.key, origin_key=claim.origin_key, destination_key=claim.destination_key,
+        status=answer.status.value, distance_metres=answer.distance_metres,
+        duration_seconds=answer.duration_seconds, snapped_metres=answer.snapped_metres,
+        created_at=now, expires_at=now + timedelta(seconds=seconds),
+    )
+
+
+def _read(keys, now):
+    rows = CachedRoute.objects.filter(expires_at__gt=now).in_bulk(list(keys.values()))
+    return {
+        pair: GuardedRoute(
+            RouteStatus(rows[key].status), rows[key].distance_metres, rows[key].duration_seconds,
+            rows[key].snapped_metres, from_cache=True,
+        )
+        for pair, key in keys.items() if key in rows
+    }
+
+
+def _surcharge_allowance(pair):
+    """Credits to reserve for the distance of one pair, which is known only later.
+
+    Enough for a road of three times the straight line plus 500 km. That is a wide
+    margin and not a proof; ``_finish`` corrects the ledger in both directions.
+    """
+
+    return 1 + int(ASSUMED_DETOUR * _metres_between(*pair) // SURCHARGE_METRES)
+
+
+class _gate:
+    """A short transaction that only one process at a time can be in."""
+
+    def __enter__(self):
+        # durable: refuses to be part of another transaction.
+        self.atomic = transaction.atomic(durable=True)
+        self.atomic.__enter__()
+        try:
+            if connection.vendor == "postgresql":
+                with connection.cursor() as cursor:
+                    cursor.execute(f"SET LOCAL lock_timeout = {LOCK_TIMEOUT_MILLISECONDS}")
+            gate = RouteGate.objects.filter(pk=1)
+            if not gate.update(uses=F("uses") + 1):
+                RouteGate.objects.get_or_create(pk=1)
+                gate.update(uses=F("uses") + 1)
+        except BaseException as error:
+            self.atomic.__exit__(type(error), error, error.__traceback__)
+            raise
+
+    def __exit__(self, *exc_info):
+        return self.atomic.__exit__(*exc_info)
+
+
+def _now():
+    """The clock of the database, which all processes share."""
+
+    if connection.vendor != "postgresql":
+        return timezone.now()
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT clock_timestamp()")  # now() is when the transaction began
+        return cursor.fetchone()[0]
+
+
+def _unavailable_cache():
+    return None if settings.ROUTE_SERVICE["HMAC_KEY"] else RouteStatus.NOT_CONFIGURED
+
+
+def _rounded(point):
+    """The point as it is sent. Adding zero turns -0.0 into 0.0."""
+
+    return Coordinates(
+        round(float(point.latitude), COORDINATE_DECIMALS) + 0.0,
+        round(float(point.longitude), COORDINATE_DECIMALS) + 0.0,
+    )
+
+
+def _fingerprint(*parts):
+    # A plain hash could be reversed by trying every place in the country.
+    # Without surrogatepass, undecodable bytes in it raise an error that quotes it.
+    secret = settings.ROUTE_SERVICE["HMAC_KEY"].encode("utf-8", "surrogatepass")
+    return hmac.new(secret, "|".join(parts).encode(), hashlib.sha256).hexdigest()
+
+
+def _point_key(point):
+    return _fingerprint(
+        "point", f"{point.latitude:.{COORDINATE_DECIMALS}f}", f"{point.longitude:.{COORDINATE_DECIMALS}f}"
+    )
+
+
+def _pair_key(pair, mode):
+    return _fingerprint("route", PROFILE, mode.value, _point_key(pair[0]), _point_key(pair[1]))

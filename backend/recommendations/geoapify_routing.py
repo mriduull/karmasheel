@@ -59,6 +59,12 @@ class RouteStatus(StrEnum):
     EMPTY_MATRIX = "empty_matrix"
     MATRIX_TOO_LARGE = "matrix_too_large"
     DISTANCE_LIMIT_EXCEEDED = "distance_limit_exceeded"
+    # Only from the guarded service (route_service.py). Nothing was sent.
+    BUDGET_EXHAUSTED = "budget_exhausted"  # ours; QUOTA_EXCEEDED is Geoapify's
+    RATE_LIMITED = "rate_limited"
+    BUSY = "busy"  # too many requests at the same time
+    IN_PROGRESS = "in_progress"  # another process is looking up the same pair
+    UNAVAILABLE = "unavailable"  # the cache and the ledger cannot be used
 
 
 # How the message of an HTTP 400 begins. Nothing else tells "there is no route"
