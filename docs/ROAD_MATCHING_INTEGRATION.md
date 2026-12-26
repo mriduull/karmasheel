@@ -274,7 +274,7 @@ application. Closing a job changes nothing.
 
 **Who may know** is decided only there, from the database: the present employer of the job, while their
 account is active, has the role of an employer and is verified. Otherwise there are no
-recommendations, and applications come **without the field `commute`**. A former employer can still change
+recommendations (403, also if the right is lost while the list is made), and applications come **without the field `commute`**. A former employer can still change
 the status of old applications, as before, and gets the answer without it. Nothing filters or sorts by it, and no status needs or changes it.
 **Workers** never get `commute` in applications: their own state is in the requests above. For 3F, the type
 `Application` needs an optional `commute` field. If it is missing, show nothing; otherwise show `commute_confirmed` or `commute_not_confirmed`,

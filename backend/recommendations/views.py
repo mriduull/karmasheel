@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.exceptions import PermissionDenied
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -122,7 +123,11 @@ class JobWorkerRecommendationsView(APIView):
         if error_response is not None:
             return error_response
 
-        return Response(CandidateRecommendationSerializer(recommend_candidates(job, limit, request.user), many=True).data)
+        try:
+            candidates = recommend_candidates(job, limit, request.user)
+        except PermissionDenied:  # lost since the checks above
+            return coded_error("job_recommendations_owner_only", status.HTTP_403_FORBIDDEN)
+        return Response(CandidateRecommendationSerializer(candidates, many=True).data)
 
 
 class OpportunityAdvisoryView(APIView):

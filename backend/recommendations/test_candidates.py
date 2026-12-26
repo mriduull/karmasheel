@@ -11,8 +11,9 @@ from unittest.mock import patch
 
 import httpx
 from django.conf import settings
+from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
-from django.db import connection
+from django.db import connection, transaction
 from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -25,9 +26,9 @@ from jobs.models import JobPost
 from profiles import commute_consent
 from profiles.models import EmployerProfile, WorkerProfile
 from profiles.test_commute_consent import make_user
-from taxonomy.models import SkillTag
+from taxonomy.models import SkillTag, Subcategory
 
-from . import commute_service, geoapify_matrix, geoapify_routing, route_service, services
+from . import candidates, commute_service, geoapify_matrix, geoapify_routing, route_service, services
 from . import test_commute_service as base
 from .candidates import recommend_candidates
 from .geoapify_routing import Coordinates, _metres_between
@@ -296,6 +297,103 @@ class CandidateTests(Employers, TestCase):
             for word in ("route_service", "commute_service", "geoapify", "commute_consent", "ranking"):
                 self.assertNotIn(word, code)
 
+    # The right to see them is lost after the first checks of the request
+
+    def revocations(self):
+        def give_away():
+            job = JobPost.objects.get(pk=self.site.pk)
+            job.employer = EmployerProfile.objects.create(
+                user=make_user("rival", User.Role.EMPLOYER), verification_status="VERIFIED")
+            job.save()
+
+        user, company = User.objects.filter(pk=self.boss.pk), EmployerProfile.objects.filter(pk=self.company.pk)
+        return {
+            "role": lambda: user.update(role=User.Role.WORKER),
+            "account": lambda: user.update(is_active=False),
+            "verification": lambda: company.update(verification_status="REJECTED"),
+            "owner": give_away,
+        }
+
+    def assertRevoked(self, during):
+        """``during(change)`` makes the change while the request is running."""
+
+        self.confirm(self.candidate("one"))
+        self.candidate("two")
+        for name, change in self.revocations().items():
+            with self.subTest(name), transaction.atomic():
+                made = []
+                with during(lambda: made.append(change())), self.api() as client:
+                    answer = client.get(self.url())
+                self.assertEqual(len(made), 1)
+                self.assertEqual((answer.status_code, answer.json()["localization"][0]["code"]),
+                                 (403, "job_recommendations_owner_only"))
+                for word in ("commute", "confirmed", "worker", "score", "one", "two"):
+                    self.assertNotIn(f'"{word}"', answer.content.decode())
+                transaction.set_rollback(True)
+        # Nothing was changed in the end, and the same request is answered again.
+        self.assertEqual(sorted(self.labels().values()), ["confirmed", "not_confirmed"])
+
+    def test_the_right_is_lost_while_the_list_is_made(self):
+        def during(change):
+            real = candidates.rank_candidates
+
+            def rank(job):
+                ranked = real(job)
+                change()
+                return ranked
+
+            return patch.object(candidates, "rank_candidates", rank)
+
+        self.assertRevoked(during)
+
+    def test_the_right_is_lost_after_the_confirmations_were_read(self):
+        """Then they are thrown away."""
+
+        def during(change):
+            done = []
+
+            def execute(run, sql, *args):
+                result = run(sql, *args)
+                if "applications_commuteconfirmation" in sql and not done:
+                    done.append(True)
+                    change()
+                return result
+
+            return connection.execute_wrapper(execute)
+
+        self.assertRevoked(during)
+
+    def test_nobody_confirmed_is_no_refusal(self):
+        worker = self.candidate("one")
+        for expected in ("not_confirmed", "confirmed"):
+            with self.api() as client:
+                answer = client.get(self.url())
+            self.assertEqual((answer.status_code, [row["commute"] for row in answer.json()]), (200, [expected]))
+            self.confirm(worker)
+        JobPost.objects.update(subcategory=Subcategory.objects.create(category=self.kind["category"], name="Empty"))
+        with self.api() as client:
+            answer = client.get(self.url())
+        self.assertEqual((answer.status_code, answer.json()), (200, []))  # nobody is listed
+
+    def test_the_other_list_never_has_confirmations(self):
+        """/api/jobs/<id>/candidates/ does not read them. It refuses whoever has lost the right."""
+
+        self.confirm(self.candidate("one"))
+        url = reverse("jobs:candidates", args=[self.site.pk])
+        with self.api() as client:
+            with CaptureQueriesContext(connection) as queries:
+                answer = client.get(url)
+            self.assertEqual((answer.status_code, len(answer.json())), (200, 1))
+            self.assertNotIn("commute", answer.content.decode())
+            self.assertNotIn("commuteconfirmation", str(queries.captured_queries))
+        for name in ("role", "verification", "owner"):
+            with self.subTest(name), transaction.atomic():
+                self.revocations()[name]()
+                client = APIClient()
+                client.force_authenticate(User.objects.get(pk=self.boss.pk))
+                self.assertEqual(client.get(url).status_code, 403)
+                transaction.set_rollback(True)
+
     # Finding a home
 
     def test_today_s_distances_find_a_home(self):
@@ -456,7 +554,7 @@ class EmployerApplicationTests(Employers, TestCase):
         self.confirm(self.one)
         cases = {
             "former employer": (lambda: self.account(role=User.Role.WORKER), 403, 403),
-            "inactive": (lambda: self.account(is_active=False), 200, 200),  # past the authentication
+            "inactive": (lambda: self.account(is_active=False), 200, 403),  # past the authentication
             **{status: (verification(status), 200, 403) for status in ("UNVERIFIED", "PENDING", "REJECTED")},
         }
         for name, (change, listed, recommended) in cases.items():
@@ -465,14 +563,13 @@ class EmployerApplicationTests(Employers, TestCase):
                 change()
                 for viewer in (self.boss, stale):
                     self.assertIsNone(commute_confirmations.confirmed_workers(self.site, [self.one.pk], viewer))
-                rows = recommend_candidates(JobPost.objects.get(pk=self.site.pk), 10, self.boss)
-                self.assertEqual({row.commute for row in rows}, {"not_confirmed"})
+                with self.assertRaises(PermissionDenied):
+                    recommend_candidates(JobPost.objects.get(pk=self.site.pk), 10, self.boss)
                 with self.api() as client:
                     answers = [client.get(reverse("jobs:job_applications", args=[self.site.pk])), client.get(self.url())]
                 self.assertEqual([answer.status_code for answer in answers][0], listed)
-                if name != "inactive":
-                    self.assertEqual(answers[1].status_code, recommended)
-                    self.assertNotIn('"commute"', answers[1].content.decode())
+                self.assertEqual(answers[1].status_code, recommended)
+                self.assertNotIn('"commute"', answers[1].content.decode())
                 if listed == 200:
                     self.assertEqual([set(row) for row in answers[0].json()], [self.FIELDS - {"commute"}] * 2)
                 answer = self.patch("SHORTLISTED")

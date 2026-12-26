@@ -7,6 +7,8 @@ this job. No commute is looked up here, and nothing about routing is read.
 
 from dataclasses import dataclass
 
+from django.core.exceptions import PermissionDenied
+
 from applications.commute_confirmations import confirmed_workers
 from jobs.services import filter_candidate_workers_for_job
 
@@ -31,10 +33,16 @@ class CandidateMatch:
 
 
 def recommend_candidates(job, limit, viewer):
-    """The best ``limit`` workers for this job, for the user of its verified employer."""
+    """The best ``limit`` workers for this job, for the user of its verified employer.
+
+    ``PermissionDenied`` if ``viewer`` is not that any more when the list is ready. That is not
+    the same as an empty set of confirmations, and then nobody may be listed.
+    """
 
     ranked = rank_candidates(job)[:limit]
-    confirmed = confirmed_workers(job, [candidate.match.worker.pk for candidate in ranked], viewer) or ()
+    confirmed = confirmed_workers(job, [candidate.match.worker.pk for candidate in ranked], viewer)
+    if confirmed is None:
+        raise PermissionDenied
     return [
         CandidateMatch(
             candidate.match, candidate.non_commute_compatibility, candidate.worker_side_suitability,

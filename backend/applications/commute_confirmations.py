@@ -47,16 +47,16 @@ def confirmed_workers(job, worker_ids, viewer):
     Why the others are missing must not be told.
     """
 
-    allowed = {
-        "employer__user_id": viewer.pk,
-        "employer__user__is_active": True,
-        "employer__user__role": User.Role.EMPLOYER,
-        "employer__verification_status": EmployerProfile.VerificationStatus.VERIFIED,
-    }
-    if not JobPost.objects.filter(pk=job.pk, **allowed).exists():
-        return None
-    # The same once more, because something may have changed since.
-    return set(_valid().filter(job_id=job.pk, worker_id__in=worker_ids, **allowed).values_list("worker_id", flat=True))
+    # Only what was confirmed to this very employer. Read before the check, so that a loss of
+    # the right meanwhile is a refusal and never looks like "nobody has confirmed".
+    confirmed = set(_valid().filter(
+        job_id=job.pk, worker_id__in=worker_ids, employer__user_id=viewer.pk).values_list("worker_id", flat=True))
+    allowed = JobPost.objects.filter(
+        pk=job.pk, employer__user_id=viewer.pk, employer__user__is_active=True,
+        employer__user__role=User.Role.EMPLOYER,
+        employer__verification_status=EmployerProfile.VerificationStatus.VERIFIED,
+    ).exists()
+    return confirmed if allowed else None
 
 
 def confirm(worker_id, job_id, workplace):
