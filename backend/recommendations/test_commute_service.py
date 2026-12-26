@@ -8,8 +8,10 @@ import multiprocessing
 import os
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from io import StringIO
 from unittest import skipUnless
 from unittest.mock import patch
 
@@ -22,6 +24,7 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from accounts.models import User
+from applications.models import Application, Rating
 from jobs.models import JobPost
 from profiles import commute_consent
 from profiles.models import CommuteConsent, EmployerProfile, WorkerProfile
@@ -739,6 +742,110 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
             for statuses in answers:
                 self.assertLessEqual(statuses, {"ok", "in_progress"})
         self.assertEqual({commute.status for commute in self.candidates(*workers)}, {RouteStatus.OK})
+
+    def demo(self):
+        """The demo data with one permission: the worker, a job and its employer."""
+
+        call_command("seed_demo", force=True, stdout=StringIO())
+        worker = WorkerProfile.objects.get(user__username="demo_worker_electrician")
+        WorkerProfile.objects.filter(pk=worker.pk).update(transport_preference="walk")
+        commute_consent.grant(worker, 1)
+        return worker, JobPost.objects.get(title="House Wiring for New Apartment Block")
+
+    def demo_rows(self):
+        """Everything seeded, without what every run renews."""
+
+        renewed = {"password", "updated_at", "application_deadline"}
+        return {
+            model.__name__: [
+                {name: value for name, value in row.items() if name not in renewed}
+                for row in model.objects.order_by("pk").values()
+            ]
+            for model in (User, WorkerProfile, EmployerProfile, JobPost, CommuteConsent, RoutingRevision,
+                          Application, Rating)
+        }
+
+    def seed_again(self, saved=None):
+        """A process that seeds once more: ``(go, done, errors)``. ``saved`` follows each saved account."""
+
+        errors, real = self.context.Queue(), User.save
+
+        def save(user, *args, **kwargs):
+            real(user, *args, **kwargs)
+            if saved:
+                saved(user)
+
+        def work():
+            try:
+                with patch.object(User, "save", save):
+                    call_command("seed_demo", force=True, skip_taxonomy=True, stdout=StringIO())
+                errors.put(None)
+            except Exception as error:
+                errors.put(repr(error))
+            errors.close()
+            errors.join_thread()
+
+        return *self.process(work), errors
+
+    @contextmanager
+    def noting(self, messages):
+        """Collects database errors. Waits for the whole command, so that only a deadlock is one."""
+
+        def query(execute, *args):
+            try:
+                return execute(*args)
+            except Exception as error:
+                messages.append(str(error).splitlines()[0])
+                raise
+
+        with patch.object(route_service, "LOCK_TIMEOUT_MILLISECONDS", 60_000), connection.execute_wrapper(query):
+            yield
+
+    def test_seeding_the_demo_again_and_routing_do_not_block_each_other(self):
+        """The seed command writes accounts before profiles, and routing locks them the other way round."""
+
+        worker, job = self.demo()
+        before = self.demo_rows()
+        ask = {
+            "worker": lambda: worker_commutes(worker.user, [job.pk], transport=self.provider.transport),
+            "employer": lambda: employer_commutes(
+                job.employer.user, job.pk, [worker.pk], transport=self.provider.transport),
+        }
+        for context, commutes in ask.items():
+            with self.subTest(context=context):
+                reached, messages = self.context.Event(), []
+
+                def saved(user):
+                    if user.pk == worker.user_id:
+                        reached.set()
+                        time.sleep(0.5)  # routing gets as far as it can
+
+                go, done, errors = self.seed_again(saved)
+                go.set()
+                self.assertTrue(reached.wait(20))
+                with self.noting(messages):
+                    commute, = commutes()
+                self.assertEqual((errors.get(timeout=30), messages, commute.status), (None, [], RouteStatus.OK))
+                self.assertTrue(done.wait(10))
+                self.assertEqual(self.demo_rows(), before)
+
+    def test_routing_all_the_time_while_the_demo_is_seeded_again(self):
+        worker, job = self.demo()
+        before = self.demo_rows()
+        go, done, errors = self.seed_again()
+        go.set()
+        seen, messages = set(), []
+        with self.noting(messages):
+            while not done.is_set():
+                CachedRoute.objects.all().delete()  # so that a permission is needed each time
+                for commute in (
+                    *worker_commutes(worker.user, [job.pk], transport=self.provider.transport),
+                    *employer_commutes(job.employer.user, job.pk, [worker.pk], transport=self.provider.transport),
+                ):
+                    seen.add(str(commute.status))
+        self.assertIsNone(errors.get(timeout=30))
+        self.assertEqual((seen, messages), ({"ok"}, []))
+        self.assertEqual(self.demo_rows(), before)
 
     def test_simultaneous_permissions_make_one_row(self):
         worker = self.person("new", agrees=False)

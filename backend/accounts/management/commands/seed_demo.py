@@ -41,6 +41,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from applications.models import Application, Rating
@@ -94,6 +95,7 @@ class Command(BaseCommand):
                 self.stdout.write("Seeding taxonomy...")
                 call_command("seed_taxonomy")
 
+            self._lock_existing_rows()
             self._seed_superuser()
             self._seed_employers()
             self._seed_workers()
@@ -102,6 +104,29 @@ class Command(BaseCommand):
             self._seed_unmatched_skill_term()
 
         self._print_summary()
+
+    def _lock_existing_rows(self):
+        """Lock what a rerun will write, before it writes anything.
+
+        The accounts are written first, but recommendations/commute_service.py locks
+        them last. Without its order here (workers, jobs, employers, accounts), the two
+        could wait for each other, and PostgreSQL would end one of them.
+        """
+
+        users = User.objects.filter(
+            Q(username="demo_admin")
+            | Q(username__startswith="demo_employer_")
+            | Q(username__startswith="demo_worker_")
+        )
+        for rows in (
+            WorkerProfile.objects.filter(user__in=users),
+            JobPost.objects.filter(employer__user__in=users),
+            EmployerProfile.objects.filter(user__in=users),
+            users,
+        ):
+            # Only the rows themselves, not those of joined tables.
+            locked = rows.select_for_update(of=("self",), no_key=True)
+            list(locked.order_by("pk").values_list("pk"))
 
     # ------------------------------------------------------------------
     # Users
