@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 from zoneinfo import ZoneInfo
@@ -8,13 +8,14 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from applications.models import Application, Rating
 from jobs.models import JobPost
 from profiles.models import EmployerProfile, WorkerProfile
-from taxonomy.models import UnmatchedSkillTerm
+from taxonomy.models import SkillAlias, UnmatchedSkillTerm
 
 
 User = get_user_model()
@@ -709,16 +710,52 @@ class SeedDemoCommandTests(TestCase):
         self.assertEqual(job.work_type, JobPost.WorkType.ONE_TIME)
         self.assertEqual(job.number_of_workers_required, 1)
         self.assertEqual(job.duration_days, 1)
-        nepal_time_zone = ZoneInfo("Asia/Kathmandu")
-        self.assertEqual(
-            job.scheduled_datetime,
-            datetime(2026, 8, 27, 15, 0, tzinfo=nepal_time_zone),
-        )
-        self.assertEqual(
-            job.application_deadline,
-            datetime(2026, 8, 26, 15, 0, tzinfo=nepal_time_zone),
-        )
+        start = job.scheduled_datetime.astimezone(ZoneInfo("Asia/Kathmandu"))
+        self.assertEqual((start.hour, start.minute), (15, 0))
+        self.assertEqual(job.scheduled_datetime - job.application_deadline, timedelta(days=1))
+        self.assertGreater(job.application_deadline, timezone.now())
         self.assertEqual(job.status, JobPost.Status.ACTIVE)
+
+    def test_rerun_renews_expired_deadlines_of_active_jobs(self):
+        call_command("seed_demo", stdout=StringIO())
+        jobs = JobPost.objects.filter(status=JobPost.Status.ACTIVE)
+        count = jobs.count()
+        jobs.update(application_deadline=timezone.now() - timedelta(days=60), scheduled_datetime=None)
+
+        call_command("seed_demo", stdout=StringIO())
+
+        self.assertEqual(jobs.filter(application_deadline__gt=timezone.now()).count(), count)
+
+    def test_older_dataset_with_the_electricians_phone_on_another_account_is_repaired(self):
+        old = User.objects.create_user(
+            username="demo_worker_ramesh", password="old-password", phone_number="9811100011",
+            role=User.Role.WORKER,
+        )
+
+        call_command("seed_demo", stdout=StringIO())
+
+        old.refresh_from_db()
+        self.assertFalse(WorkerProfile.objects.filter(user=old).exists())  # still ready for onboarding
+        electrician = User.objects.get(phone_number="9811100011")
+        self.assertEqual(electrician.username, "demo_worker_electrician")
+        self.assertTrue(electrician.check_password("DemoPass123!"))
+
+    def test_skip_taxonomy_leaves_the_taxonomy_as_it_is(self):
+        call_command("seed_demo", stdout=StringIO())
+        SkillAlias.objects.filter(phrase="ghar wiring").delete()
+
+        call_command("seed_demo", "--skip-taxonomy", stdout=StringIO())
+
+        self.assertFalse(SkillAlias.objects.filter(phrase="ghar wiring").exists())
+
+    def test_rerun_keeps_a_profile_created_during_the_onboarding_demo(self):
+        call_command("seed_demo", stdout=StringIO())
+        user = User.objects.get(username="demo_worker_ramesh")
+        WorkerProfile.objects.create(user=user, address="Patan, Lalitpur", experience_years=1)
+
+        call_command("seed_demo", stdout=StringIO())
+
+        self.assertEqual(WorkerProfile.objects.get(user=user).address, "Patan, Lalitpur")
 
     def test_job_with_several_applicants_in_different_states(self):
         call_command("seed_demo", stdout=StringIO())
@@ -884,6 +921,19 @@ class SeedDemoRecommendationEndpointTests(APITestCase):
             if entry["skill"]["name"] == "Tile Installation"
         )
         self.assertGreaterEqual(len(tile_installation["job_ids"]), 2)
+
+    def test_worker_without_a_location_still_gets_an_actionable_near_miss(self):
+        self.client.force_authenticate(user=User.objects.get(username="demo_worker_gita"))
+
+        response = self.client.get(reverse("recommendations:opportunity_advisory"))
+
+        self.assertEqual(
+            [entry["job"]["title"] for entry in response.data["near_miss_jobs"]],
+            ["Cook and Kitchen Helper for Community Lunch"],
+        )
+        self.assertEqual(
+            [entry["skill"]["name"] for entry in response.data["missing_skills"]], ["Kitchen Helper"]
+        )
 
     def test_pending_employer_cannot_request_worker_recommendations(self):
         pending_user = User.objects.get(username="demo_employer_pending")

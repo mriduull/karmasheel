@@ -24,6 +24,7 @@ Password for **every** account below is `DemoPass123!`.
 | `demo_worker_maya` | Worker - Waitstaff/table service, strong match |
 | `demo_worker_sunita` | Worker - Elderly-care skills, strong match |
 | `demo_worker_deepak` | Worker - Two-wheeler delivery skills, strong match |
+| `demo_worker_ramesh` | Worker - no profile yet, for first-time onboarding |
 | `demo_worker_suresh` | Worker - Same electrical skills as Lead electrician, but far away (distance demo) |
 
 ## Recovery note (read first)
@@ -31,7 +32,12 @@ Password for **every** account below is `DemoPass123!`.
 Every step below is safe to repeat. If you've already run through this
 script once, or partway through, `python manage.py seed_demo` is
 idempotent and will report `already up to date` for everything it finds
-unchanged - you do not need to reset the database between demo runs. The
+unchanged - you do not need to reset the database between demo runs. Each
+run also resets the demo passwords and moves the deadlines of the active demo
+jobs to about 30 days ahead, so rerun it if those jobs have expired. Add
+`--skip-taxonomy` to refresh the demo records without running
+`seed_taxonomy`, for a database whose taxonomy must stay as it is. A profile
+created for `demo_worker_ramesh` during a demo is kept. The
 one exception: if a live demo audience manually transitions an application
 further than its seeded state (e.g. rejects Sita's shortlisted
 application), that change sticks - rerunning `seed_demo` will not revert it
@@ -80,8 +86,8 @@ Log in at `http://127.0.0.1:8000/admin/` as `demo_admin` / `DemoPass123!`.
   **"Resolve using best candidate and create alias"** or **"Reject
   selected unmatched terms"**.
 - Open **Taxonomy > Skill tags** to browse the seeded 12 categories,
-  53 subcategories, and 330 standardized skills with 436 English/Romanized-
-  Nepali aliases (e.g. search "ghar wiring" to find it aliased to
+  53 subcategories, and more than 300 standardized skills with English and
+  Romanized-Nepali aliases (e.g. search "ghar wiring" to find it aliased to
   "House Wiring").
 
 **Expected result:** admin list/filter/search all work; both actions show
@@ -147,11 +153,12 @@ curl http://127.0.0.1:8000/api/recommendations/opportunities/ -H "Authorization:
 **Expected result:** for Hari, his existing Bathroom application is excluded;
 the Floor Tiling guest-house job and Kitchen Wall Tiling job remain actionable
 near misses. `missing_skills` lists "Tile Installation" with `job_ids`
-covering both. For Gita, `near_miss_jobs` contains "Home Cooking for
-Family Event" (`final_score` around **65**) and `missing_skills` lists
-"Kitchen Helper" - her `warnings` also note her location is unavailable,
-since her profile has no coordinates on file (a deliberate cold-start
-demonstration).
+covering both. For Gita, the withdrawn "Home Cooking for Family Event"
+application is excluded; `near_miss_jobs` contains "Cook and Kitchen Helper
+for Community Lunch" (`final_score` around **70**) and `missing_skills` lists
+"Kitchen Helper". The `warnings` also note that the worker location is
+unavailable, since the profile has no coordinates on file (a deliberate
+cold-start demonstration).
 
 ---
 
@@ -173,6 +180,7 @@ then:
 
 ```bash
 curl http://127.0.0.1:8000/api/jobs/<job_id>/candidates/ -H "Authorization: Bearer $EMPLOYER_TOKEN"
+curl http://127.0.0.1:8000/api/jobs/<job_id>/applications/ -H "Authorization: Bearer $EMPLOYER_TOKEN"
 curl http://127.0.0.1:8000/api/recommendations/jobs/<job_id>/workers/ -H "Authorization: Bearer $EMPLOYER_TOKEN"
 ```
 
@@ -182,7 +190,7 @@ match), `demo_worker_kamal` and `demo_worker_suresh` ranked lower
 (Kamal is missing a required skill and has less experience; Suresh has
 the same skills and experience as Lead electrician but is based in Pokhara, so
 distance alone pushes him down the ranking) - each with a full score
-breakdown. The candidates endpoint shows three applicants in different
+breakdown. The applications endpoint shows three applicants in different
 states: Lead electrician (`COMPLETED`), Suresh (`SHORTLISTED`), Kamal (`REJECTED`).
 
 Optionally, also try the other two verified employers:
