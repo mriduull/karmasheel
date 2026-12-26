@@ -150,7 +150,7 @@ class RoadRecommendationsSerializer(serializers.Serializer):
 
 class CandidateReliabilitySerializer(serializers.Serializer):
     contact_verified = serializers.BooleanField()
-    profile_completeness = serializers.FloatField()  # without the place and the radius
+    profile_completeness = serializers.FloatField()  # without address, place and radius
     base_reliability_score = serializers.FloatField()
     average_rating = serializers.FloatField(allow_null=True)
     rating_count = serializers.IntegerField()

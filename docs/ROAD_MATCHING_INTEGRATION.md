@@ -212,6 +212,36 @@ in the median, so two take about 1.5 s. Measurements are kept for 7 days.
 yes-or-no label for each worker, which is information only.** Rounding and bands are not enough: moving a job until
 a band changes finds the edge, and three edges find the home.
 
+### The label is off: a conflict in this design
+
+`EMPLOYER_COMMUTE_LABELS` in `config/settings.py` is `False` and not an environment variable.
+Everybody is then `not_confirmed`, and nothing is sent for an employer. The reason, found in the
+review of 3E.3: **what an employer sees of one worker must not depend on private data of
+another one, and labels that are looked up during the request cannot guarantee that.**
+
+A worker who has agreed causes a real lookup, and one who has not must not cause any. Lookups
+share things that can run out or fail together, and so decide about the others:
+
+- the daily credits, also those that this worker uses for their own recommendations;
+- requests in a second and at a time (2 and 2): with three ways of travelling in a list,
+  the third matrix is refused;
+- one matrix for all workers with the same way: if one of them changes something at the last
+  moment, or the provider refuses it, nobody in it gets an answer;
+- stored routes, which workers in the same cell share.
+
+Fixing the 25 workers (below) removes only the most visible case. Requests or credits for
+nothing, to hide the difference, are ruled out. `test_why_the_label_is_off` shows it. Ways out,
+to be decided:
+
+1. **No label for employers.** Nothing remains to be inferred. The code, the table and the
+   sentence in the notice would go.
+2. **Labels prepared outside the request,** for a fixed number of workers at fixed times, one
+   request for each worker, with credits, request rates and stored routes of their own
+   that workers never use. This changes the approved limits, needs a scheduled job, and
+   failures of the provider itself remain shared.
+
+The rest of this section describes the label as it is built and tested.
+
 ### The label
 
 `commute` is `workable` or `not_confirmed`, and nothing else.
@@ -226,6 +256,10 @@ a band changes finds the edge, and three edges find the home.
   is stored before anything is sent, so a failure or a second request at the same time does
   not free it. All other places of this employer get `not_confirmed` for this
   worker. Moving or adding jobs gives no second answer.
+- Only the first 25 workers of a list are ever looked up. The place is stored for all of
+  them, whether anything can be looked up or not, so that neither depends on private data.
+- In the transaction that allows a request, the job must still be at the stored place.
+  Otherwise nothing is sent.
 - The label is calculated again only if the worker changes their home, way, radius or
   permission. The place stays the same, also after a withdrawal and a new agreement.
 
@@ -240,11 +274,11 @@ of one place". With roads 1.4 times as long as the straight line, that is some 4
 | `final_score` | `non_commute_compatibility`: the same formula as `score_without_commute`, but never called a match score |
 | `availability_preference_score`, its parts | wage part only |
 | `worker_side_suitability`, `reciprocal_preference_score` | without commute (section 2) |
-| `profile_completeness` of the worker | without the two signals for location and radius; the reliability score as well |
+| `profile_completeness` of the worker | only wage and skills, which employers see anyway. Not address, location or radius; the reliability score as well |
 | `preferred_travel_radius_km` | removed |
 | `match_distance`, `match_distance_unknown`, `match_outside_travel_radius` | `match_commute_workable`, `match_commute_not_confirmed` |
 | Order | `non_commute_compatibility`, then ID. Never the label |
-| `max_distance_km` | refused with a coded error. There is no filter by the label |
+| `max_distance_km` | refused with the same coded error by both endpoints. There is no filter by the label |
 | Format | still a plain list. It is always complete, because the commute has no part in the order |
 
 An employer response has its own result type and serializer with a fixed list of fields,
@@ -252,10 +286,12 @@ so a new field cannot appear there by accident. Names, skills, experience, wage 
 ratings stay. The CV is only available to its worker, and applications contain no place.
 Exact and rounded homes never leave `commute_service`. Logs and errors name neither.
 
-Which workers are looked up is decided by `score_without_commute`, at most 25 new labels
-for each request, with at most one matrix for each way of travelling.
+Which workers are looked up is decided by `score_without_commute` alone: the first 25,
+with at most one matrix for each way of travelling.
 
-### What remains
+### What remains, if the label is on
+
+- The conflict described above.
 
 - Several cooperating employers, each approved by an administrator, get one answer each.
 - When a label changes, the employer learns that the worker changed something.
@@ -390,9 +426,14 @@ Not decided here: the final weights (after BGE) and whether E5 can be deployed.
 
 ## 10. Progress
 
+**3E.3-R1, corrections after an independent review:** labels are off (section 5), the first 25
+workers are fixed, the place is checked before sending, the address no longer counts for
+employers, and both endpoints refuse `max_distance_km`. The attack of section 8 runs over 110
+places against 693 homes, one in each cell from 27.60 to 27.80 north and 85.20 to 85.52 east.
+
 **3E.3, employers:** `candidates.py` ranks without places and `commute_labels.py` adds the label.
 The removal of places from both employer endpoints is **always active**; labels need
-`ROAD_MATCHING_ENABLED` and are `not_confirmed` without it. The pages for employers still expect the
+`ROAD_MATCHING_ENABLED` and `EMPLOYER_COMMUTE_LABELS` and are `not_confirmed` without it. The pages for employers still expect the
 old fields (`final_score`, `distance_km`) and the old filter, so this must not be released
 before Phase 3F. For a closed job, workers are still listed, but nothing is looked up.
 The consent notice now mentions the label (`POLICY_VERSION` 2). `prepare_defense_demo`, a local
@@ -416,8 +457,8 @@ fields are in `RoadRecommendationsSerializer`. Until there are texts for the sta
 Approved on 2026-12-27: all proposals of section 9, except for these amendments. The
 sections above already contain them.
 
-- **1:** The fixed label is provisional, until the inference tests of 3E.3 have passed and
-  have been reviewed.
+- **1:** The fixed label is provisional. The review of 3E.3 found that it cannot keep the rule
+  of section 5 as designed, so it is off until this is decided again.
 - **2:** Employer results are ordered by compatibility without commute only. The label is
   information. There is no `commute=workable` filter: the label belongs to one place, so
   it could hide suitable workers at the other places of an employer.

@@ -141,7 +141,8 @@ same one in CI, and update both for Python security releases.
    recommendation integration.
    Phase 3E.3 built this on the routing branch (`ROAD_MATCHING_INTEGRATION.md`,
    section 5). It stays a blocker until that is reviewed and released together with
-   the changed employer pages.
+   the changed employer pages. `EMPLOYER_COMMUTE_LABELS` must stay `False`: with it,
+   private data of one worker can change what is shown of another.
 
 ### Photos stored before uploads were re-encoded
 

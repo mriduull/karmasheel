@@ -166,7 +166,7 @@ In all of these nothing was sent, and every number is null.
 `recommendations/ranking.py` uses `plan_commutes`, `cached_commutes` and `look_up_commutes`, which
 work like `worker_commutes` and also stop if anything else that a ranking uses has changed.
 `employer_commutes` is used by `recommendations/commute_labels.py`, which shows an employer no more than one
-word. All refuse jobs of employers who are inactive or not verified, and workers who are not
+word and is switched off (`EMPLOYER_COMMUTE_LABELS`). All refuse jobs of employers who are inactive or not verified, and workers who are not
 available. For workers they also refuse jobs whose deadline has passed or that they have applied to.
 
 ### Permission

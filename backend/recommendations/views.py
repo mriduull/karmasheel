@@ -114,6 +114,9 @@ class JobWorkerRecommendationsView(APIView):
         if job.employer.user_id != request.user.id:
             return coded_error("job_recommendations_owner_only", status.HTTP_403_FORBIDDEN)
 
+        if "max_distance_km" in request.query_params:
+            return coded_error("query_not_supported", status.HTTP_400_BAD_REQUEST, name="max_distance_km")
+
         limit, error_response = _parse_limit(request)
 
         if error_response is not None:

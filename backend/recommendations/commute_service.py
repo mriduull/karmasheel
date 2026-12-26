@@ -119,15 +119,19 @@ def worker_commutes(user, job_ids, *, transport=None):
     return _commutes(Context.WORKER, user, [(worker_id, job_id) for job_id in job_ids], transport)
 
 
-def employer_commutes(user, job_id, worker_ids, *, transport=None):
+def employer_commutes(user, job_id, worker_ids, *, transport=None, workplace=None):
     """The commutes of these workers to an active job of this verified employer.
 
     The caller must pass only workers whom this employer may see for the job anyway.
     Homes are rounded to about 1 km. Workers who travel in different ways need one
     request for each way, so at most four, each within the usual limits.
+
+    With ``workplace``, nothing is sent unless the job is at this place and it is the one
+    fixed for all these workers (``EmployerCommuteLabel``), at the moment of the permission.
     """
 
-    return _commutes(Context.EMPLOYER, user, [(worker_id, job_id) for worker_id in worker_ids], transport)
+    return _commutes(
+        Context.EMPLOYER, user, [(worker_id, job_id) for worker_id in worker_ids], transport, workplace)
 
 
 def is_current(commute):
@@ -276,7 +280,7 @@ def prune_uses(limit=1000):
         return CommuteUse.objects.filter(pk__in=ids).delete()[0]
 
 
-def _commutes(context, user, pairs, transport):
+def _commutes(context, user, pairs, transport, workplace=None):
     known = {}
     try:
         bases = _bases(context, user.pk, pairs)
@@ -286,12 +290,14 @@ def _commutes(context, user, pairs, transport):
 
     by_mode = {}
     for pair, basis in bases.items():
-        if isinstance(basis, _Basis):
+        if isinstance(basis, _Basis) and workplace not in (None, basis.workplace):
+            known[pair] = Commute(*pair, CommuteStatus.CHANGED)  # the job was moved
+        elif isinstance(basis, _Basis):
             by_mode.setdefault(basis.mode, {})[pair] = basis
         else:
             known[pair] = Commute(*pair, basis)
     for mode, group in by_mode.items():
-        known.update(_look_up(context, user.pk, mode, group, transport))
+        known.update(_look_up(context, user.pk, mode, group, transport, workplace=workplace))
     return [known[pair] for pair in pairs]
 
 
@@ -301,12 +307,14 @@ def _commute(pair, route, basis):
         route.from_cache, basis)
 
 
-def _look_up(context, user_id, mode, bases, transport, inputs=None, sent=None):
+def _look_up(context, user_id, mode, bases, transport, inputs=None, sent=None, workplace=None):
     pairs = list(bases)
 
     def unchanged():
+        # The bases hold the workplace, so the locked job is still there.
         return _locked_bases(context, user_id, pairs) == bases and (
-            inputs is None or _inputs(pairs) == {pair: inputs[pair] for pair in pairs})
+            inputs is None or _inputs(pairs) == {pair: inputs[pair] for pair in pairs}
+        ) and (workplace is None or _is_fixed(user_id, pairs, workplace))
 
     # One side is always a single point.
     homes = list(dict.fromkeys(basis.home for basis in bases.values()))
@@ -321,6 +329,15 @@ def _look_up(context, user_id, mode, bases, transport, inputs=None, sent=None):
         route = result.routes[row_of[basis.home]][column_of[basis.workplace]] if result.routes else None
         found[pair] = Commute(*pair, result.status) if route is None else _commute(pair, route, basis)
     return _accept(context, user_id, bases, found, inputs)
+
+
+def _is_fixed(user_id, pairs, workplace):
+    """Whether this is the only place for which the employer may ask about these workers."""
+
+    # The place of a row never changes, and the workers and the employer are locked.
+    rows = EmployerCommuteLabel.objects.filter(
+        employer__user_id=user_id, worker_id__in={worker_id for worker_id, _ in pairs})
+    return {row.worker_id: row.place for row in rows} == {worker_id: workplace for worker_id, _ in pairs}
 
 
 def _accept(context, user_id, bases, found, inputs=None):

@@ -124,7 +124,7 @@ class Employers(base.Fixture):
         return reverse("recommendations:job_worker_recommendations", args=[(job or self.site).pk])
 
 
-@override_settings(GEOAPIFY_ROUTING=ROUTING, ROUTE_SERVICE=POLICY, ROAD_MATCHING_ENABLED=True)
+@override_settings(GEOAPIFY_ROUTING=ROUTING, ROUTE_SERVICE=POLICY, ROAD_MATCHING_ENABLED=True, EMPLOYER_COMMUTE_LABELS=True)
 class CandidateTests(Employers, TestCase):
     def setUp(self):
         clock = patch.object(route_service, "_now", lambda: datetime(2026, 1, 1, tzinfo=timezone.utc))
@@ -275,7 +275,10 @@ class CandidateTests(Employers, TestCase):
         User.objects.filter(pk=gone.user_id).update(is_active=False)
         self.person("unskilled")
         self.assertEqual(len(self.ask()), 2)
-        self.assertEqual((self.roads.requests, EmployerCommuteLabel.objects.count()), ([], 0))
+        self.assertEqual(self.roads.requests, [])
+        # Only for those who are listed, whether they have agreed or not.
+        self.assertEqual(EmployerCommuteLabel.objects.count(), 2)
+        EmployerCommuteLabel.objects.all().delete()
 
         self.candidate("fine")
         with self.api() as client:
@@ -300,11 +303,11 @@ class CandidateTests(Employers, TestCase):
             self.assertEqual(set(self.labels().values()), {"not_confirmed"})
         self.assertEqual(self.roads.requests, [])
 
-    def test_at_most_25_new_labels(self):
+    def test_only_the_first_25_are_looked_up(self):
         for number in range(28):
             self.candidate(f"worker {number}")
-        self.assertEqual(list(self.labels().values()).count("workable"), 25)
-        self.assertEqual(list(self.labels().values()).count("workable"), 28)
+        for _ in range(2):
+            self.assertEqual(list(self.labels().values()), ["workable"] * 25 + ["not_confirmed"] * 3)
 
     # One place
 
@@ -368,6 +371,7 @@ class CandidateTests(Employers, TestCase):
             self.assertEqual(self.label(worker), "not_confirmed")
         row = EmployerCommuteLabel.objects.get()
         self.assertEqual((row.worker_state, row.workable, row.latitude), ("", False, Decimal("27.7")))
+        self.assertEqual(self.roads.requests, [])
 
     # Changes of the worker
 
@@ -448,45 +452,9 @@ class CandidateTests(Employers, TestCase):
             step /= 2
         return Coordinates(*centre)
 
-    def test_moving_a_job_around_finds_nothing(self):
-        """Homes on a grid, one employer, 40 places. All that is seen must be one yes or no."""
-
-        homes = {}
-        for row in range(5):
-            for column in range(5):
-                home = f"{27.62 + row * 0.04:.6f}", f"{85.22 + column * 0.04:.6f}"
-                homes[self.candidate(f"home {row}{column}", home).pk] = Coordinates(*map(float, home))
-        seen = {pk: [] for pk in homes}
-        copy = self.job("27.700000", "85.300000")
-        with self.api() as client:
-            for step in range(40):
-                angle, reach = step * 2.4, 0.002 * step  # a spiral from the first place outwards
-                latitude, longitude = 27.7 + reach * math.sin(angle), 85.3 + reach * math.cos(angle)
-                job = self.site if step % 2 else copy
-                self.assertEqual(client.patch(reverse("jobs:detail", args=[job.pk]), {
-                    "latitude": f"{latitude:.6f}", "longitude": f"{longitude:.6f}"}, format="json").status_code, 200)
-                if step % 5 == 0:
-                    CachedRoute.objects.all().delete()
-                response = client.get(self.url(job), {"limit": 50 if step % 3 else 25})
-                for rank, row in enumerate(response.json()):
-                    pk = row["worker"].pop("id")
-                    del row["worker"]["username"], row["worker"]["display_name"]
-                    self.assertEqual(rank, list(homes).index(pk))
-                    seen[pk].append(json.dumps(row, sort_keys=True))
-        groups = {}
-        for pk, transcript in seen.items():
-            groups.setdefault(tuple(transcript), set()).add(pk)
-        self.assertEqual(len(groups), 2)
-        self.assertEqual(self.roads.places(), {(85.3, 27.7)})
-        workable = next(group for transcript, group in groups.items() if '"workable"' in transcript[0])
-        first = Coordinates(27.7, 85.3)
-        road = {pk: 1.4 * _metres_between(home, first) / 1000 for pk, home in homes.items()}
-        self.assertEqual(workable, {pk for pk in homes if road[pk] <= 10})
-        self.assertLess({pk for pk in homes if road[pk] <= 5}, workable)
-
 
 @skipUnless(connection.vendor == "postgresql", "needs PostgreSQL")
-@override_settings(GEOAPIFY_ROUTING=ROUTING, ROUTE_SERVICE=POLICY, ROAD_MATCHING_ENABLED=True)
+@override_settings(GEOAPIFY_ROUTING=ROUTING, ROUTE_SERVICE=POLICY, ROAD_MATCHING_ENABLED=True, EMPLOYER_COMMUTE_LABELS=True)
 class ConcurrentLabelTests(Employers, TransactionTestCase):
     """Real processes and transactions."""
 

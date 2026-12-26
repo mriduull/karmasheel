@@ -6,6 +6,11 @@
 rules and what they protect against are in docs/ROAD_MATCHING_INTEGRATION.md, section 5.
 
 The label is information only: it must never change who is listed, or in which order.
+
+**Off** (``settings.EMPLOYER_COMMUTE_LABELS``), so everybody is "not workable" and nothing
+is sent. Who is looked up depends only on the order of the list, but the lookups themselves
+share credits, rate limits, matrices and stored routes. Whether one worker may be looked up
+can then decide if there is an answer for another one.
 """
 
 import logging
@@ -29,7 +34,9 @@ from .models import EmployerCommuteLabel
 
 logger = logging.getLogger(__name__)
 
-MAX_NEW_LABELS = 25
+# Only the first workers of a list are ever looked up. This must not depend on anything
+# private, such as who has agreed: another worker would move up and show it.
+LOOKED_UP = 25
 # With a smaller radius, "workable" alone would say too much about the home.
 SMALLEST_RADIUS_KM = 5
 CELL = Decimal("0.01")
@@ -44,7 +51,7 @@ class _Worker:
 
 
 def commute_labels(job, workers, *, transport=None):
-    """``{worker ID: whether the commute is workable}``, asking for at most 25 new answers.
+    """``{worker ID: whether the commute is workable}``, asking only about the first 25.
 
     ``job`` must belong to the employer who asks, and ``workers`` must be the ones that are
     shown anyway. Must not be called inside a transaction.
@@ -52,12 +59,12 @@ def commute_labels(job, workers, *, transport=None):
 
     ids = [worker.pk for worker in workers]
     labels = dict.fromkeys(ids, False)
-    if not (settings.ROAD_MATCHING_ENABLED and ids):
+    if not (settings.ROAD_MATCHING_ENABLED and settings.EMPLOYER_COMMUTE_LABELS and ids):
         return labels
     place = _on_grid({"latitude": job.latitude, "longitude": job.longitude}, JOB_GRID)
     try:
         if place is not None and _may_look_up(job):
-            _look_up(job, place, ids, transport)
+            _look_up(job, place, ids[:LOOKED_UP], transport)
         # The answers first: a change after that is then seen in the state of the worker.
         rows = _rows(job.employer_id, ids)
         current = _current(ids)
@@ -83,21 +90,16 @@ def _may_look_up(job):
 
 
 def _look_up(job, place, ids, transport):
-    current, rows = _current(ids), _rows(job.employer_id, ids)
-
-    def is_open(worker_id):
-        """Never asked, or asked for this very place and not answered for the current state."""
-
-        row = rows.get(worker_id)
-        return row is None or (row.place == place and row.worker_state != current[worker_id].fingerprint)
-
-    chosen = [worker_id for worker_id in ids if worker_id in current and is_open(worker_id)][:MAX_NEW_LABELS]
-    if not chosen:
-        return
-    _claim(job.employer_id, place, [worker_id for worker_id in chosen if worker_id not in rows])
+    # For everybody, also if nothing can be looked up: a missing row would depend on that.
+    known = _rows(job.employer_id, ids)
+    _claim(job.employer_id, place, [worker_id for worker_id in ids if worker_id not in known])
     # Another request may have been first, for another place.
-    rows = _rows(job.employer_id, chosen)
-    chosen = [worker_id for worker_id in chosen if worker_id in rows and is_open(worker_id)]
+    rows, current = _rows(job.employer_id, ids), _current(ids)
+    # Asked for this very place, and not answered for the current state.
+    chosen = [
+        worker_id for worker_id in ids
+        if worker_id in rows and worker_id in current
+        and rows[worker_id].place == place and rows[worker_id].worker_state != current[worker_id].fingerprint]
 
     asked = []
     for worker_id in chosen:
@@ -109,11 +111,11 @@ def _look_up(job, place, ids, transport):
             asked.append(worker_id)
     if not asked:
         return
-    for commute in employer_commutes(job.employer.user, job.pk, asked, transport=transport):
+    for commute in employer_commutes(
+        job.employer.user, job.pk, asked, transport=transport, workplace=place,
+    ):
         if commute.status not in (RouteStatus.OK, RouteStatus.NO_ROUTE):
             continue  # nothing is known; may be asked again, for the same place
-        if commute.basis.workplace != place:
-            continue  # the job was moved meanwhile
         worker = current[commute.worker_id]
         _answer(job.employer_id, commute.worker_id, place, worker, _is_workable(commute, worker.row))
 

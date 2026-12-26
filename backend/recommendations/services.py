@@ -365,13 +365,14 @@ def _apply_reliability_history(base_score, *, user, completed_job_count):
 
 def _worker_profile_completeness(worker_profile, for_employer=False):
     signals = [
-        bool(worker_profile.address),
         worker_profile.expected_wage is not None,
         worker_profile.skills.exists(),
     ]
     if not for_employer:
-        # An employer must not learn, even from a score, whether these are set.
+        # An employer must not learn, even from a score, whether these are set. The two
+        # above are shown to employers anyway.
         signals += [
+            bool(worker_profile.address),
             worker_profile.latitude is not None and worker_profile.longitude is not None,
             worker_profile.preferred_travel_radius_km is not None,
         ]
