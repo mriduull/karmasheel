@@ -1,17 +1,17 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { updateWorkerProfile } from '@/api/endpoints/profiles'
-import { includesSkill, replaceSkill, skillNameKey, withoutSkills } from '@/lib/skillNames'
-import { inferJobTaxonomy } from '@/api/endpoints/taxonomy'
+import { includesSkill, withoutSkills } from '@/lib/skillNames'
 import { ApiError, toBannerMessage, toFieldErrors } from '@/api/errors'
 import { useWorkerProfile, WORKER_PROFILE_QUERY_KEY } from '@/hooks/useWorkerProfile'
 import { WORKER_JOB_RECOMMENDATIONS_QUERY_KEY } from '@/hooks/useWorkerJobRecommendations'
 import { OPPORTUNITY_ADVISORY_QUERY_KEY } from '@/hooks/useOpportunityAdvisory'
 import {
   workerAvailabilitySchema,
+  skillPhraseKey,
   workerBasicsSchema,
   type WorkerAvailabilityFormValues,
   type WorkerBasicsFormValues,
@@ -22,7 +22,6 @@ import type {
   WorkerSkillMatch,
 } from '@/types/profile'
 import type { SkillTagSummary } from '@/types/skill'
-import type { JobTaxonomyInferenceRequest } from '@/types/taxonomy'
 import type { LocationValue } from '@/types/location'
 import { PageContainer } from '@/components/primitives/PageContainer'
 import { Button } from '@/components/primitives/Button'
@@ -34,7 +33,7 @@ import { SkillChipInput, type SkillChipInputHandle } from '@/components/shared/S
 import { SubmittedReviewNotice, UnmatchedTermNotice } from '@/components/shared/UnmatchedTermNotice'
 import { ManualSkillPicker } from '@/components/shared/ManualSkillPicker'
 import { SkillMatchReview } from '@/components/shared/SkillMatchReview'
-import { JobSkillInferenceResults } from '@/components/shared/JobSkillInferenceResults'
+import { MAX_SKILL_PHRASES, SkillChoices, WorkerSkillSuggestions } from './WorkerSkillSuggestions'
 import { LocationPicker } from '@/components/shared/LocationPicker'
 import { ProfilePhotoUpload } from '@/components/shared/ProfilePhotoUpload'
 import { NaturalLanguageSkillAssistant } from '@/components/shared/NaturalLanguageSkillAssistant'
@@ -246,11 +245,12 @@ function LocationSection({ profile }: { profile: WorkerProfile }) {
 }
 
 interface QueuedSkillReview {
-  match: WorkerSkillMatch
+  term: string
+  match?: WorkerSkillMatch
 }
 
 const skillMatchKey = (match: WorkerSkillMatch) =>
-  `${skillNameKey(match.input_term)}-${match.matched_skill?.id ?? 'unmatched'}`
+  `${skillPhraseKey(match.input_term)}-${match.matched_skill?.id ?? 'unmatched'}`
 
 const protectedSkillIdsFromResponse = (
   skills: SkillTagSummary[],
@@ -300,8 +300,6 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
   const [escoLabels, setEscoLabels] = useState<string[]>([])
   // Suggested labels already recorded by a save on this page.
   const [sentEscoLabels, setSentEscoLabels] = useState<string[]>([])
-  const [skillInferenceInput, setSkillInferenceInput] =
-    useState<JobTaxonomyInferenceRequest | null>(null)
   const [selectedSkills, setSelectedSkills] = useState<SkillTagSummary[]>(profile.skills)
   const [unmatchedTerms, setUnmatchedTerms] = useState<string[]>([])
   const [skillMatches, setSkillMatches] = useState<WorkerSkillMatch[]>(profile.skill_matches)
@@ -313,43 +311,13 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
   const [showManualPicker, setShowManualPicker] = useState(false)
   const [expandedSkillId, setExpandedSkillId] = useState<number | null>(null)
   const [editNotice, setEditNotice] = useState<string | null>(null)
-  const matchableCount = withoutSkills(skillInput, escoLabels).length
+  const matchableSkills = useMemo(() => withoutSkills(skillInput, escoLabels), [escoLabels, skillInput])
+  const matchableCount = matchableSkills.length
   const reviewableMatches = skillMatches.filter(
     (match) =>
       match.matched_skill !== null &&
       match.method !== 'exact_name',
   )
-
-  useEffect(() => {
-    const matchable = withoutSkills(skillInput, escoLabels)
-    if (matchable.length === 0) {
-      setSkillInferenceInput(null)
-      return
-    }
-
-    const timeout = window.setTimeout(() => {
-      setSkillInferenceInput({
-        title: '',
-        description: '',
-        required_skills: matchable,
-        preferred_skills: [],
-      })
-    }, 350)
-
-    return () => window.clearTimeout(timeout)
-  }, [escoLabels, skillInput])
-
-  const skillInferenceQuery = useQuery({
-    queryKey: ['taxonomy', 'infer-worker-skills', skillInferenceInput],
-    queryFn: () => inferJobTaxonomy(skillInferenceInput as JobTaxonomyInferenceRequest),
-    enabled: skillInferenceInput !== null,
-  })
-  const inferredSkillMatches = skillInferenceInput
-    ? [
-        ...(skillInferenceQuery.data?.matched_terms ?? []),
-        ...(skillInferenceQuery.data?.suggested_terms ?? []),
-      ].filter((match) => match.source === 'required_skill')
-    : []
 
   const restoreSkillDecisionFocus = () => skillDecisionFocusRef.current?.focus()
 
@@ -408,7 +376,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
     })
     setSkillMatches((current) => current.filter((candidate) => candidate !== match))
     setQueuedReviews((current) =>
-      current.filter((queued) => skillMatchKey(queued.match) !== skillMatchKey(match)),
+      current.filter((queued) => skillPhraseKey(queued.term) !== skillPhraseKey(match.input_term)),
     )
     setUnmatchedTerms([])
     setSubmittedReviewTerms([])
@@ -439,9 +407,9 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
 
     setSkillMatches((current) => current.filter((candidate) => candidate !== match))
     setQueuedReviews((current) =>
-      current.some((queued) => skillMatchKey(queued.match) === skillMatchKey(match))
+      current.some((queued) => skillPhraseKey(queued.term) === skillPhraseKey(match.input_term))
         ? current
-        : [...current, { match }],
+        : [...current, { term: match.input_term, match }],
     )
     setUnmatchedTerms([])
     setSubmittedReviewTerms([])
@@ -450,26 +418,58 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
     restoreSkillDecisionFocus()
   }
 
-  const cancelQueuedReview = (queued: QueuedSkillReview) => {
-    const matchedSkill = queued.match.matched_skill
-    if (matchedSkill) {
-      setSelectedSkills((current) =>
-        current.some((skill) => skill.id === matchedSkill.id)
-          ? current
-          : [...current, matchedSkill],
-      )
-      setProtectedSkillIds((current) => {
-        const updated = new Set(current)
-        updated.add(matchedSkill.id)
-        return updated
-      })
+  const selectSkill = (skill: SkillTagSummary, term?: string) => {
+    if (term) {
+      setSkillInput((current) => current.filter((phrase) => phrase !== term))
+      const previous = reviewableMatches.find((match) => skillPhraseKey(match.input_term) === skillPhraseKey(term))
+      if (previous) {
+        replaceAutomaticMatch(previous, skill)
+        return
+      }
+      setUnmatchedTerms((current) => current.filter((phrase) => phrase !== term))
+      setQueuedReviews((current) => current.filter((queued) => skillPhraseKey(queued.term) !== skillPhraseKey(term)))
     }
-
-    setQueuedReviews((current) => current.filter((candidate) => candidate !== queued))
-    dismissAcceptedMatch(queued.match)
-    setEditNotice(
-      `Review request for “${queued.match.input_term}” cancelled; the current match is kept.`,
+    setSelectedSkills((current) =>
+      current.some((candidate) => candidate.id === skill.id) ? current : [...current, skill],
     )
+    setProtectedSkillIds((current) => new Set(current).add(skill.id))
+    setIsSaved(false)
+    setSubmittedReviewTerms([])
+    setShowManualPicker(false)
+    setEditNotice(`${skill.name} selected. Save this section to apply the change.`)
+    restoreSkillDecisionFocus()
+  }
+
+  const rejectPreview = (term: string) => {
+    markSkillsEdited(skillInput.filter((phrase) => phrase !== term))
+    const previous = reviewableMatches.find((match) => skillPhraseKey(match.input_term) === skillPhraseKey(term))
+    if (previous) {
+      queueAutomaticMatchForReview(previous)
+      return
+    }
+    setQueuedReviews((current) => current.some((queued) => skillPhraseKey(queued.term) === skillPhraseKey(term))
+      ? current
+      : [...current, { term }])
+    restoreSkillDecisionFocus()
+  }
+
+  const cancelQueuedReview = (queued: QueuedSkillReview) => {
+    setQueuedReviews((current) => current.filter((candidate) => candidate !== queued))
+    const matchedSkill = queued.match?.matched_skill
+    if (queued.match && matchedSkill) {
+      setSelectedSkills((current) =>
+        current.some((skill) => skill.id === matchedSkill.id) ? current : [...current, matchedSkill],
+      )
+      setProtectedSkillIds((current) => new Set(current).add(matchedSkill.id))
+      dismissAcceptedMatch(queued.match)
+      setEditNotice(`Review request for “${queued.term}” cancelled. The current match is kept.`)
+    } else {
+      setSkillInput((current) => current.some((term) => skillPhraseKey(term) === skillPhraseKey(queued.term))
+        ? current
+        : [...current, queued.term])
+      setEditNotice(`Review request for “${queued.term}” cancelled. Choose a match or remove the phrase.`)
+    }
+    setFormError(null)
     restoreSkillDecisionFocus()
   }
 
@@ -478,7 +478,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
     setFormError(null)
     setIsSaved(false)
 
-    const committedSkillInput = skillInputRef.current?.commitDraft() ?? skillInput
+    const committedSkillInput = skillInputRef.current ? skillInputRef.current.commitDraft() : skillInput
     if (committedSkillInput === null) return
 
     // Re-submit undecided matches as their original phrases. Otherwise a
@@ -491,16 +491,27 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
     ].filter(
       (phrase, index, phrases) =>
         phrases.findIndex(
-          (candidate) => skillNameKey(candidate) === skillNameKey(phrase),
+          (candidate) => skillPhraseKey(candidate) === skillPhraseKey(phrase),
         ) === index,
     )
     const explicitSkillIds = selectedSkills
       .filter((skill) => protectedSkillIds.has(skill.id))
       .map((skill) => skill.id)
     const requestedReviewTerms = [
-      ...queuedReviews.map((queued) => queued.match.input_term),
+      ...queuedReviews.map((queued) => queued.term),
       ...committedSkillInput.filter((phrase) => includesSkill(escoLabels, phrase)),
     ]
+    if (skillInputForSave.length > MAX_SKILL_PHRASES || requestedReviewTerms.length > MAX_SKILL_PHRASES) {
+      setFormError(`Save up to ${MAX_SKILL_PHRASES} phrases and ${MAX_SKILL_PHRASES} review requests at once. Choose matches or remove extra entries first.`)
+      return
+    }
+    const conflict = requestedReviewTerms.find((term) =>
+      skillInputForSave.some((phrase) => skillPhraseKey(phrase) === skillPhraseKey(term)),
+    )
+    if (conflict) {
+      setFormError(`“${conflict}” is already queued for review. Cancel that review or remove the duplicate phrase.`)
+      return
+    }
 
     setIsSubmitting(true)
 
@@ -517,9 +528,9 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
         queryClient.invalidateQueries({ queryKey: WORKER_JOB_RECOMMENDATIONS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: OPPORTUNITY_ADVISORY_QUERY_KEY }),
       ])
-      const requestedReviewKeys = new Set(requestedReviewTerms.map(skillNameKey))
+      const requestedReviewKeys = new Set(requestedReviewTerms.map(skillPhraseKey))
       setUnmatchedTerms(
-        updated.unmatched_terms.filter((term) => !requestedReviewKeys.has(skillNameKey(term))),
+        updated.unmatched_terms.filter((term) => !requestedReviewKeys.has(skillPhraseKey(term))),
       )
       setSubmittedReviewTerms(requestedReviewTerms)
       setSkillInput([])
@@ -545,278 +556,260 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
   return (
     <ProfileSection
       title="Skills"
-      description="Add skills as free text — English or Romanized Nepali both work (e.g. &ldquo;ghar wiring&rdquo;)."
+      description="Enter a skill in English or Romanized Nepali, such as &ldquo;wiring ghar&rdquo; or &ldquo;wiring at house&rdquo;."
       onSubmit={handleFormSubmit}
       isSubmitting={isSubmitting}
       isSaved={isSaved}
       error={formError}
     >
-      <NaturalLanguageSkillAssistant
-        context="worker"
-        onAcceptSkill={(name, _requirement, escoOnly) => {
-          markSkillsEdited([...withoutSkills(skillInput, [name]), name])
-          if (escoOnly) setEscoLabels((labels) => [...withoutSkills(labels, [name]), name])
-        }}
-        isPendingReview={(name) => includesSkill(skillInput, name) && includesSkill(escoLabels, name)}
-        isSentForReview={(name) => includesSkill(sentEscoLabels, name)}
-        selectedAs={(name) =>
-          includesSkill([...skillInput, ...selectedSkills.map((skill) => skill.name)], name) ? 'claimed' : null
-        }
-      />
-      <SkillChipInput
-        ref={skillInputRef}
-        label="Your skills"
-        hint="Add each skill to see how it matches, then click Save to update your profile."
-        value={skillInput}
-        onChange={markSkillsEdited}
-        reviewOnly={escoLabels}
-      />
-
-      {skillInferenceQuery.isFetching && skillInferenceInput && (
-        <p role="status" className="text-sm text-text-secondary">Checking skill matches…</p>
-      )}
-
-      {skillInferenceQuery.isError && skillInferenceInput && (
-        <p role="alert" className="text-sm font-medium text-danger-text">
-          Skill matches could not be checked right now. You can still save and try again.
-        </p>
-      )}
-
-      <JobSkillInferenceResults
-        matches={inferredSkillMatches}
-        selectedSubcategoryId={null}
-        onSelectSkill={(match, skillName) => {
-          setSkillInput((current) => replaceSkill(current, match.term, skillName))
-          setIsSaved(false)
-          setUnmatchedTerms([])
-          setSubmittedReviewTerms([])
-          setEditNotice(`${skillName} selected. Save this section to apply the change.`)
-        }}
-      />
-
-      {matchableCount > 0 && (
-        <p role="status" className="text-sm font-medium text-neutral-status-text">
-          {matchableCount} {matchableCount === 1 ? 'skill is' : 'skills are'} ready to save.
-          Review the match {matchableCount === 1 ? 'shown' : 'options'} above, then click Save.
-        </p>
-      )}
-
-      <div>
-        <Button
-          ref={skillDecisionFocusRef}
-          type="button"
-          variant="secondary"
-          aria-expanded={showManualPicker}
-          aria-controls={manualPickerId}
-          onClick={() => setShowManualPicker((current) => !current)}
-        >
-          Choose a skill manually
-        </Button>
-      </div>
-
-      {showManualPicker && (
-        <ManualSkillPicker
-          id={manualPickerId}
-          onSelect={(skill) => {
-            setSelectedSkills((current) =>
-              current.some((candidate) => candidate.id === skill.id)
-                ? current
-                : [...current, skill],
-            )
-            setProtectedSkillIds((current) => {
-              const updated = new Set(current)
-              updated.add(skill.id)
-              return updated
-            })
-            setIsSaved(false)
-            setUnmatchedTerms([])
-            setSubmittedReviewTerms([])
-            setShowManualPicker(false)
-            setEditNotice(`${skill.name} selected. Save this section to apply the change.`)
-            restoreSkillDecisionFocus()
+      <fieldset disabled={isSubmitting} className="flex min-w-0 flex-col gap-4">
+        <NaturalLanguageSkillAssistant
+          context="worker"
+          onAcceptSkill={(name, _requirement, escoOnly) => {
+            markSkillsEdited([...withoutSkills(skillInput, [name]), name])
+            if (escoOnly) setEscoLabels((labels) => [...withoutSkills(labels, [name]), name])
           }}
-          onCancel={() => {
-            setShowManualPicker(false)
-            restoreSkillDecisionFocus()
-          }}
+          isPendingReview={(name) => includesSkill(skillInput, name) && includesSkill(escoLabels, name)}
+          isSentForReview={(name) => includesSkill(sentEscoLabels, name)}
+          selectedAs={(name) =>
+            includesSkill([...skillInput, ...selectedSkills.map((skill) => skill.name)], name) ? 'claimed' : null
+          }
         />
-      )}
+        <SkillChipInput
+          ref={skillInputRef}
+          label="Your skills"
+          hint="Press Add or Enter to compare matches. Choose a skill or leave the phrase for automatic matching when you save."
+          value={skillInput}
+          onChange={markSkillsEdited}
+          reviewOnly={escoLabels}
+        />
 
-      {reviewableMatches.length > 0 && (
-        <div className="flex flex-col gap-3">
-          {reviewableMatches.map((match) => (
-            <SkillMatchReview
-              key={`${match.input_term}-${match.matched_skill?.id ?? 'unmatched'}`}
-              match={match}
-              onAccept={() => {
-                if (match.matched_skill) {
-                  setProtectedSkillIds((current) => {
-                    const next = new Set(current)
-                    next.add(match.matched_skill!.id)
-                    return next
-                  })
-                  setEditNotice(`Automatic match kept: ${match.matched_skill.name}.`)
-                }
-                dismissAcceptedMatch(match)
-                restoreSkillDecisionFocus()
-              }}
-              onChoose={(skill) => replaceAutomaticMatch(match, skill)}
-              onRequestReview={() => queueAutomaticMatchForReview(match)}
-            />
-          ))}
-        </div>
-      )}
+        {matchableCount > 0 && !isSubmitting && (
+          <WorkerSkillSuggestions
+            terms={matchableSkills}
+            onSelect={(term, skill) => selectSkill(skill, term)}
+            onReject={rejectPreview}
+          />
+        )}
 
-      {queuedReviews.length > 0 && (
-        <section
-          role="status"
-          aria-label="Skill reviews waiting to be saved"
-          className="rounded-md bg-warning-bg p-3 text-warning-text"
-        >
-          <p className="text-sm font-semibold">Admin review queued</p>
-          <ul className="mt-2 flex flex-col gap-2">
-            {queuedReviews.map((queued) => (
-              <li
-                key={skillMatchKey(queued.match)}
-                className="flex flex-wrap items-center justify-between gap-2 text-sm"
-              >
-                <span>
-                  &ldquo;{queued.match.input_term}&rdquo; will be sent when you save
-                  {queued.match.matched_skill &&
-                  !selectedSkills.some(
-                    (skill) => skill.id === queued.match.matched_skill!.id,
-                  )
-                    ? `, and ${queued.match.matched_skill.name} will be removed from your profile`
-                    : ''}
-                  .
-                </span>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  aria-label={`Cancel review for ${queued.match.input_term}`}
-                  onClick={() => cancelQueuedReview(queued)}
-                >
-                  Cancel review
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+        {matchableCount > 0 && (
+          <p className="text-sm font-medium text-neutral-status-text">
+            {matchableCount} {matchableCount === 1 ? 'skill is' : 'skills are'} ready to save.
+            Review the matches above, then click Save.
+          </p>
+        )}
 
-      {editNotice && (
-        <p role="status" className="text-sm font-medium text-neutral-status-text">
-          {editNotice}
-        </p>
-      )}
-
-      {selectedSkills.length > 0 && (
         <div>
-          <p className="mb-1 text-sm font-semibold text-text-primary">Selected standardized skills</p>
-          <ul className="flex flex-col gap-2" aria-label="Selected standardized skills">
-            {selectedSkills.map((skill) => {
-              const match = skillMatches.find((candidate) => candidate.matched_skill?.id === skill.id)
-              const alternatives = match?.suggestions.filter((candidate) => candidate.id !== skill.id) ?? []
-              const isExpanded = expandedSkillId === skill.id
-
-              return (
-                <li key={skill.id} className="rounded-md bg-neutral-status-bg text-neutral-status-text">
-                  <div className="flex items-stretch">
-                    <button
-                      type="button"
-                      className="flex min-h-touch flex-1 items-center justify-between gap-3 rounded-l-md px-3 py-2 text-left hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
-                      aria-expanded={isExpanded}
-                      aria-controls={`skill-match-details-${skill.id}`}
-                      onClick={() => setExpandedSkillId(isExpanded ? null : skill.id)}
-                    >
-                      <span>
-                        <span className="block text-sm font-semibold">{skill.name}</span>
-                        <span className="block text-xs font-normal text-text-secondary">
-                          {skill.category ? `${skill.category} → ` : ''}{skill.subcategory}
-                        </span>
-                      </span>
-                      <span className="text-xs font-semibold">
-                        {match ? `${Math.round(match.confidence)}% match` : 'View details'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="flex min-h-touch min-w-touch items-center justify-center rounded-r-md border-l border-text-secondary/20 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
-                      aria-label={`Remove ${skill.name} (${skill.subcategory})`}
-                      onClick={() => {
-                        setSelectedSkills((current) =>
-                          current.filter((candidate) => candidate.id !== skill.id),
-                        )
-                        setProtectedSkillIds((current) => {
-                          const updated = new Set(current)
-                          updated.delete(skill.id)
-                          return updated
-                        })
-                        setSkillMatches((current) =>
-                          current.filter((candidate) => candidate.matched_skill?.id !== skill.id),
-                        )
-                        setExpandedSkillId((current) => current === skill.id ? null : current)
-                        setIsSaved(false)
-                        setUnmatchedTerms([])
-                        setSubmittedReviewTerms([])
-                        setEditNotice(`${skill.name} removed. Save this section to apply the change.`)
-                        restoreSkillDecisionFocus()
-                      }}
-                    >
-                      <X aria-hidden="true" size={18} />
-                    </button>
-                  </div>
-
-                  {isExpanded && (
-                    <div
-                      id={`skill-match-details-${skill.id}`}
-                      role="region"
-                      aria-label={`Match details for ${skill.name}`}
-                      className="border-t border-text-secondary/20 px-3 py-3"
-                    >
-                      {match ? (
-                        <>
-                          <p className="text-sm">
-                            &ldquo;{match.input_term}&rdquo; matched to <strong>{skill.name}</strong> with a{' '}
-                            <strong>{Math.round(match.confidence)}% score</strong>.
-                          </p>
-                          {alternatives.length > 0 ? (
-                            <div className="mt-3">
-                              <p className="text-sm font-semibold">Other match options</p>
-                              <div className="mt-2 flex flex-wrap gap-2">
-                                {alternatives.map((alternative) => (
-                                  <Button
-                                    key={alternative.id}
-                                    type="button"
-                                    variant="secondary"
-                                    onClick={() => replaceAutomaticMatch(match, alternative)}
-                                  >
-                                    {alternative.name} ({Math.round(alternative.confidence)}%)
-                                  </Button>
-                                ))}
-                              </div>
-                            </div>
-                          ) : (
-                            <p className="mt-2 text-sm text-text-secondary">No other close matches were found.</p>
-                          )}
-                        </>
-                      ) : (
-                        <p className="text-sm text-text-secondary">
-                          This saved skill has no match score from the current session. Add the phrase again and save to recalculate it.
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
+          <Button
+            ref={skillDecisionFocusRef}
+            type="button"
+            variant="secondary"
+            aria-expanded={showManualPicker}
+            aria-controls={manualPickerId}
+            onClick={() => setShowManualPicker((current) => !current)}
+          >
+            Choose a skill manually
+          </Button>
         </div>
-      )}
 
-      <UnmatchedTermNotice terms={unmatchedTerms} />
+        {showManualPicker && (
+          <ManualSkillPicker
+            id={manualPickerId}
+            onSelect={(skill) => selectSkill(skill)}
+            onCancel={() => {
+              setShowManualPicker(false)
+              restoreSkillDecisionFocus()
+            }}
+          />
+        )}
 
-      <SubmittedReviewNotice terms={submittedReviewTerms} />
+        {reviewableMatches.length > 0 && (
+          <div className="flex flex-col gap-3">
+            {reviewableMatches.map((match) => (
+              <SkillMatchReview
+                key={`${match.input_term}-${match.matched_skill?.id ?? 'unmatched'}`}
+                match={match}
+                onAccept={() => {
+                  if (match.matched_skill) {
+                    setProtectedSkillIds((current) => {
+                      const next = new Set(current)
+                      next.add(match.matched_skill!.id)
+                      return next
+                    })
+                    setEditNotice(`Automatic match kept: ${match.matched_skill.name}.`)
+                  }
+                  dismissAcceptedMatch(match)
+                  restoreSkillDecisionFocus()
+                }}
+                onChoose={(skill) => replaceAutomaticMatch(match, skill)}
+                reviewLabel="Not the job I was looking for"
+                onRequestReview={() => queueAutomaticMatchForReview(match)}
+              />
+            ))}
+          </div>
+        )}
+
+        {queuedReviews.length > 0 && (
+          <section
+            role="status"
+            aria-label="Skill reviews waiting to be saved"
+            className="rounded-md bg-warning-bg p-3 text-warning-text"
+          >
+            <p className="text-sm font-semibold">Admin review queued</p>
+            <ul className="mt-2 flex flex-col gap-2">
+              {queuedReviews.map((queued) => (
+                <li
+                  key={skillPhraseKey(queued.term)}
+                  className="flex flex-wrap items-center justify-between gap-2 text-sm"
+                >
+                  <span>
+                    &ldquo;{queued.term}&rdquo; will be sent when you save
+                    {queued.match?.matched_skill &&
+                    !selectedSkills.some(
+                      (skill) => skill.id === queued.match?.matched_skill?.id,
+                    )
+                      ? `, and ${queued.match.matched_skill.name} will be removed from your profile`
+                      : ''}
+                    .
+                  </span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    aria-label={`Cancel review for ${queued.term}`}
+                    onClick={() => cancelQueuedReview(queued)}
+                  >
+                    Cancel review
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {editNotice && (
+          <p role="status" className="text-sm font-medium text-neutral-status-text">
+            {editNotice}
+          </p>
+        )}
+
+        {selectedSkills.length > 0 && (
+          <div>
+            <p className="mb-1 text-sm font-semibold text-text-primary">Selected standardized skills</p>
+            <ul className="flex flex-col gap-2" aria-label="Selected standardized skills">
+              {selectedSkills.map((skill) => {
+                const match = skillMatches.find((candidate) => candidate.matched_skill?.id === skill.id)
+                const alternatives = match?.suggestions.filter((candidate) => candidate.id !== skill.id) ?? []
+                const isExpanded = expandedSkillId === skill.id
+
+                return (
+                  <li key={skill.id} className="rounded-md bg-neutral-status-bg text-neutral-status-text">
+                    <div className="flex items-stretch">
+                      <button
+                        type="button"
+                        className="flex min-h-touch flex-1 items-center justify-between gap-3 rounded-l-md px-3 py-2 text-left hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
+                        aria-expanded={isExpanded}
+                        aria-controls={`skill-match-details-${skill.id}`}
+                        onClick={() => setExpandedSkillId(isExpanded ? null : skill.id)}
+                      >
+                        <span>
+                          <span className="block text-sm font-semibold">{skill.name}</span>
+                          <span className="block text-xs font-normal text-text-secondary">
+                            {skill.category ? `${skill.category} → ` : ''}{skill.subcategory}
+                          </span>
+                        </span>
+                        <span className="text-xs font-semibold">
+                          {match ? `${Math.round(match.confidence)}% match` : 'View details'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="flex min-h-touch min-w-touch items-center justify-center rounded-r-md border-l border-text-secondary/20 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
+                        aria-label={`Remove ${skill.name} (${skill.subcategory})`}
+                        onClick={() => {
+                          setSelectedSkills((current) =>
+                            current.filter((candidate) => candidate.id !== skill.id),
+                          )
+                          setProtectedSkillIds((current) => {
+                            const updated = new Set(current)
+                            updated.delete(skill.id)
+                            return updated
+                          })
+                          setSkillMatches((current) =>
+                            current.filter((candidate) => candidate.matched_skill?.id !== skill.id),
+                          )
+                          setExpandedSkillId((current) => current === skill.id ? null : current)
+                          setIsSaved(false)
+                          setUnmatchedTerms([])
+                          setSubmittedReviewTerms([])
+                          setEditNotice(`${skill.name} removed. Save this section to apply the change.`)
+                          restoreSkillDecisionFocus()
+                        }}
+                      >
+                        <X aria-hidden="true" size={18} />
+                      </button>
+                    </div>
+
+                    {isExpanded && (
+                      <div
+                        id={`skill-match-details-${skill.id}`}
+                        role="region"
+                        aria-label={`Match details for ${skill.name}`}
+                        className="border-t border-text-secondary/20 px-3 py-3"
+                      >
+                        {match ? (
+                          <>
+                            <p className="text-sm">
+                              &ldquo;{match.input_term}&rdquo; matched to <strong>{skill.name}</strong> with a{' '}
+                              <strong>{Math.round(match.confidence)}% score</strong>.
+                            </p>
+                            {alternatives.length > 0 ? (
+                              <div className="mt-3">
+                                <p className="text-sm font-semibold">Other match options</p>
+                                <div className="mt-2 flex flex-wrap gap-2">
+                                  {alternatives.map((alternative) => (
+                                    <Button
+                                      key={alternative.id}
+                                      type="button"
+                                      variant="secondary"
+                                      onClick={() => replaceAutomaticMatch(match, alternative)}
+                                    >
+                                      {alternative.name} ({Math.round(alternative.confidence)}%)
+                                    </Button>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="mt-2 text-sm text-text-secondary">No other close matches were found.</p>
+                            )}
+                          </>
+                        ) : (
+                          <p className="text-sm text-text-secondary">
+                            This saved skill has no match score from the current session. Add the phrase again and save to recalculate it.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )}
+
+        <UnmatchedTermNotice terms={unmatchedTerms} />
+        {skillMatches.filter((match) =>
+          !match.matched_skill && match.suggestions.length > 0 && unmatchedTerms.includes(match.input_term),
+        ).map((match) => (
+          <SkillChoices
+            key={skillMatchKey(match)}
+            term={match.input_term}
+            choices={match.suggestions}
+            onSelect={(skill) => selectSkill(skill, match.input_term)}
+          />
+        ))}
+
+        <SubmittedReviewNotice terms={submittedReviewTerms} />
+      </fieldset>
     </ProfileSection>
   )
 }

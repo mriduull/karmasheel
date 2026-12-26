@@ -72,7 +72,7 @@ if not DEBUG:
 # explicitly listed in the environment are permitted.
 CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS")
 CORS_URLS_REGEX = r"^/api/.*$"
-CORS_EXPOSE_HEADERS = ["Content-Disposition"]
+CORS_EXPOSE_HEADERS = ["Content-Disposition", "Retry-After"]
 CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
 
 
@@ -129,6 +129,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'config.middleware.TaxonomyResponseMiddleware',
 ]
 
 if not DEBUG:
@@ -259,16 +260,39 @@ SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 X_FRAME_OPTIONS = "DENY"
 
 
-# Baseline API throttling for production. This is defense in depth; a public
-# deployment should also rate-limit login/register at its edge proxy.
-if not DEBUG and env_bool("DJANGO_API_THROTTLING", True):
-    REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] = (
-        "rest_framework.throttling.AnonRateThrottle",
-        "rest_framework.throttling.UserRateThrottle",
-    )
+# Scoped DRF throttles run after authentication and before expensive matching.
+# Keep the existing production-wide limits in addition to the narrower scopes.
+def env_rate(name, default):
+    value = os.getenv(name, default).strip()
+    count, _, period = value.partition("/")
+    if not count.isdecimal() or int(count) < 1 or period not in {
+        "s", "sec", "second", "m", "min", "minute", "h", "hour", "d", "day",
+    }:
+        raise ImproperlyConfigured(f"{name} must be a positive rate such as 60/min.")
+    return value
+
+
+# Ignore client-supplied X-Forwarded-For unless a trusted proxy count is set.
+proxy_count = os.getenv("API_NUM_PROXIES", "0").strip()
+if not proxy_count.isdecimal():
+    raise ImproperlyConfigured("API_NUM_PROXIES must be a nonnegative integer.")
+REST_FRAMEWORK["NUM_PROXIES"] = int(proxy_count)
+
+if env_bool("DJANGO_API_THROTTLING", True):
+    throttle_classes = ("rest_framework.throttling.ScopedRateThrottle",)
+    if not DEBUG:
+        throttle_classes += (
+            "rest_framework.throttling.AnonRateThrottle",
+            "rest_framework.throttling.UserRateThrottle",
+        )
+    REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] = throttle_classes
     REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
-        "anon": os.getenv("API_ANON_RATE", "60/min"),
-        "user": os.getenv("API_USER_RATE", "600/min"),
+        "anon": env_rate("API_ANON_RATE", "60/min"),
+        "user": env_rate("API_USER_RATE", "600/min"),
+        "skill_search": env_rate("API_SKILL_SEARCH_RATE", "90/min"),
+        "skill_inference": env_rate("API_SKILL_INFERENCE_RATE", "30/min"),
+        "skill_analysis": env_rate("API_SKILL_ANALYSIS_RATE", "6/min"),
+        "skill_review": env_rate("API_SKILL_REVIEW_RATE", "20/min"),
     }
 
 

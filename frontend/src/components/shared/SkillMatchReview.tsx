@@ -9,6 +9,7 @@ interface SkillMatchReviewProps {
   onAccept: () => void
   onChoose: (skill: SkillTagSummary) => void
   onRequestReview: () => void
+  reviewLabel?: string
 }
 
 export function SkillMatchReview({
@@ -16,6 +17,7 @@ export function SkillMatchReview({
   onAccept,
   onChoose,
   onRequestReview,
+  reviewLabel = 'Remove this match and send original for review',
 }: SkillMatchReviewProps) {
   const [showManualPicker, setShowManualPicker] = useState(false)
   const manualPickerId = useId()
@@ -37,7 +39,7 @@ export function SkillMatchReview({
         <p className="mt-1 text-sm">
           &ldquo;{match.input_term}&rdquo; was matched to{' '}
           <strong>{matchedSkill.name}</strong>
-          {match.method === 'fuzzy' ? ` (${confidence}% match)` : ''}.
+          {match.method === 'fuzzy' || match.method === 'token_match' ? ` (${confidence}% match)` : ''}.
         </p>
       </div>
 
@@ -74,7 +76,7 @@ export function SkillMatchReview({
           Choose another skill
         </Button>
         <Button type="button" variant="secondary" onClick={onRequestReview}>
-          Remove this match and send original for review
+          {reviewLabel}
         </Button>
       </div>
 

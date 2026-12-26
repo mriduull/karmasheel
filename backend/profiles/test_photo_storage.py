@@ -177,12 +177,29 @@ class ApiPhotoStorageTests(PhotoStorageTestsBase):
                     else:
                         self.assertEqual(self.stored_name() or "", name)
 
-    def test_failure_after_the_photo_is_committed_keeps_the_new_photo(self):
+    def test_failure_after_the_photo_is_saved_restores_the_old_photo(self):
+        """Profile and skills are saved in one transaction, so all of it rolls back."""
+
         old = self.give_photo()
         with after_saving(fail), self.assertRaises(DatabaseError):
             self.send("red")
-        self.assertNotEqual(self.stored_name(), old)
-        self.assert_only_file(self.stored_name())
+        self.assert_only_file(old)
+
+    def test_failed_skill_update_discards_the_new_photo(self):
+        old = self.give_photo()
+        with (
+            patch("profiles.serializers.record_skill_for_review", side_effect=DatabaseError),
+            self.assertRaises(DatabaseError),
+        ):
+            self.client.patch(
+                self.url,
+                {
+                    "profile_photo": SimpleUploadedFile("a.png", png("red"), "image/png"),
+                    "skill_review_input": ["tile work"],
+                },
+                format="multipart",
+            )
+        self.assert_only_file(old)
 
     def test_a_request_inside_another_transaction_is_refused(self):
         """Such as with ATOMIC_REQUESTS, where a later rollback could not be cleaned up."""

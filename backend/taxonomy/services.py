@@ -1,108 +1,253 @@
-"""Skill-normalization service (Week 2).
-
-Matches free-text skill phrases (English or Romanized Nepali) to
-standardized SkillTag records. Pipeline: text preprocessing, exact
-standardized-name lookup, exact alias lookup, then a RapidFuzz fuzzy
-fallback gated by a configurable confidence threshold. Phrases that
-cannot be confidently matched are recorded in UnmatchedSkillTerm for
-admin review, with occurrence_count incremented on repeat submissions
-of the same normalized phrase.
-"""
+"""Resolve skill names and aliases against one request-local taxonomy snapshot."""
 
 import re
+import unicodedata
+from collections import defaultdict
 from dataclasses import dataclass
-from typing import Optional
+from functools import cached_property
 
 from django.conf import settings
-from django.db.models import Count, F
+from django.db.models import F
 from django.utils import timezone
 from rapidfuzz import fuzz
 
+from .contextual_validation import is_negated
 from .models import SkillAlias, SkillTag, UnmatchedSkillTerm
 
 DEFAULT_SKILL_MATCH_THRESHOLD = 85.0
 DEFAULT_SKILL_MATCH_MIN_MARGIN = 5.0
-# Conservative normalization for a provider's common verb + canonical-skill
-# phrasing. This is an anchored exact fallback, never a substring match.
 EXACT_ACTION_PREFIXES = ("install ",)
+# Only ignore linking words when comparing complete multi-word labels.
+# Never discard negation, trade-specific words or the number of occurrences.
+CONNECTORS = frozenset({"at", "in", "of", "the", "a", "an", "for", "ko", "ma"})
+# Punctuation removal splits English contractions before the shared negation check.
+EXTRA_NEGATION = re.compile(r"\b(?:without|can ?t|don ?t|doesn ?t|won ?t|didn ?t|sakdina|सक्दिन)\b")
+MIN_REVIEW_SIMILARITY = 80.0
 
 
 def preprocess_skill_phrase(phrase: str) -> str:
-    """Lowercase, collapse whitespace, and strip punctuation for matching."""
+    """Lowercase and treat punctuation, underscores and whitespace as separators."""
+    # Python's regex word class drops vowel signs in Devanagari.
+    text = unicodedata.normalize("NFC", (phrase or "").lower())
+    words = "".join(
+        ch if ch.isalnum() or unicodedata.category(ch).startswith("M") else " "
+        for ch in text
+    )
+    return " ".join(words.split())
 
-    text = (phrase or "").strip().lower()
-    text = re.sub(r"[^\w\s]", " ", text)
-    text = re.sub(r"\s+", " ", text).strip()
-    return text
+
+def _tokens(normalized):
+    return tuple(sorted(word for word in normalized.split() if word not in CONNECTORS))
 
 
 @dataclass
 class SkillMatchResult:
-    """Outcome of matching a single free-text phrase to the taxonomy."""
-
-    skill: Optional[SkillTag]
-    method: str  # "exact_name" | "exact_alias" | "exact_action_phrase" | "fuzzy" | "unmatched"
+    skill: SkillTag | None
+    method: str
     confidence: float
     normalized_phrase: str
-    candidate: Optional[SkillTag] = None
+    candidate: SkillTag | None = None
 
 
-def _get_match_threshold(threshold=None):
-    if threshold is not None:
-        return threshold
+@dataclass(frozen=True)
+class _Label:
+    text: str
+    normalized: str
+    tokens: tuple[str, ...]
 
-    return getattr(settings, "SKILL_MATCH_THRESHOLD", DEFAULT_SKILL_MATCH_THRESHOLD)
+    @classmethod
+    def from_text(cls, text):
+        normalized = preprocess_skill_phrase(text)
+        return cls(text, normalized, _tokens(normalized))
 
 
-def _active_skills_by_canonical_preference():
-    """Active SkillTags ordered so the most-established record - the one
-    with the most aliases, tie-broken by lowest id - wins whenever a name
-    collides case-insensitively. The taxonomy is not supposed to contain
-    same-name duplicates, but this keeps matching deterministic and safe
-    if one is ever introduced by mistake (e.g. via the admin) instead of
-    depending on incidental database ordering.
+@dataclass(frozen=True)
+class _Candidate:
+    skill: SkillTag
+    score: float
+    review_score: float
+
+
+class SkillMatcher:
+    """Reuse the same active labels and ranking across a batch of phrases.
+
+    This object lives only for the current request. An admin edit or deactivation
+    is visible on the next request without a cache invalidation protocol.
     """
 
-    return (
-        SkillTag.objects.filter(is_active=True)
-        .annotate(alias_count=Count("aliases"))
-        .order_by("-alias_count", "id")
-    )
+    def __init__(self):
+        self._rankings = {}
 
+    @cached_property
+    def entries(self):
+        aliases = defaultdict(list)
+        for skill_id, phrase in SkillAlias.objects.filter(skill__is_active=True).order_by(
+            "id"
+        ).values_list("skill_id", "phrase"):
+            aliases[skill_id].append(_Label.from_text(phrase))
 
-def _resolve_active_skill_by_name(normalized_phrase):
-    for skill in _active_skills_by_canonical_preference():
-        if preprocess_skill_phrase(skill.name) == normalized_phrase:
-            return skill
-    return None
+        skills = SkillTag.objects.filter(is_active=True).select_related(
+            "subcategory__category"
+        ).order_by("id")
+        entries = [(skill, [_Label.from_text(skill.name), *aliases[skill.id]]) for skill in skills]
+        # Keep the established canonical preference for duplicate names across
+        # subcategories: most aliases, then oldest ID.
+        entries.sort(key=lambda entry: -len(entry[1]))
+        return entries
 
+    @cached_property
+    def _exact(self):
+        lookup = {}
+        for skill, labels in self.entries:
+            lookup.setdefault(labels[0].normalized, (skill, "exact_name"))
+        for skill, labels in self.entries:
+            for alias in labels[1:]:
+                lookup.setdefault(alias.normalized, (skill, "exact_alias"))
+        return lookup
 
-def _resolve_active_skill_by_alias(normalized_phrase):
-    matching_skill_ids = {
-        skill_id
-        for phrase, skill_id in SkillAlias.objects.filter(
-            skill__is_active=True
-        ).values_list("phrase", "skill_id")
-        if preprocess_skill_phrase(phrase) == normalized_phrase
-    }
-    if not matching_skill_ids:
-        return None
+    def search(self, phrase, *, subcategory_id=None):
+        """Every search fragment must occur in the same name or alias."""
+        normalized = preprocess_skill_phrase(phrase)
+        parts = _tokens(normalized)
+        if not parts:
+            return []
+        matches = []
+        for skill, labels in self.entries:
+            if subcategory_id is not None and skill.subcategory_id != subcategory_id:
+                continue
+            if any(
+                normalized in label.normalized
+                or all(any(token.startswith(part) for token in label.tokens) for part in parts)
+                for label in labels
+            ):
+                matches.append(skill)
+        return sorted(matches, key=lambda skill: (skill.name.casefold(), skill.pk))
 
-    return _active_skills_by_canonical_preference().filter(
-        pk__in=matching_skill_ids
-    ).first()
+    def text_matches(self, normalized_text):
+        """Count a skill once, even if both its name and alias appear in a job."""
+        padded = f" {normalized_text} "
+        for skill, labels in self.entries:
+            for index, label in enumerate(labels):
+                if label.normalized and f" {label.normalized} " in padded:
+                    yield skill, label.text, "exact_alias" if index else "exact_name"
+                    break
 
+    @staticmethod
+    def _score_label(normalized, tokens, words, label):
+        """Return separate assignment and manual-review scores for one label."""
+        if normalized == label.normalized or (len(tokens) >= 2 and tokens == label.tokens):
+            return 100.0, 100.0
 
-def _best_fuzzy_candidate(normalized_phrase):
-    """Return the best skill, its score, and its lead over the runner-up."""
+        score = fuzz.ratio(normalized, label.normalized)
+        common = len(words.intersection(label.tokens))
+        related = 0.0
+        if common:
+            # Containment is useful for browsing, but a missing qualifier can
+            # change the trade. "Electrical wiring" need not mean panel wiring.
+            if len(tokens) != len(label.tokens) and common == min(len(tokens), len(label.tokens)):
+                score = min(score, 80.0)
+            coverage = 2 * common / (len(tokens) + len(label.tokens))
+            related = 50 + 25 * coverage
+            if common == len(tokens):
+                related = 75 + 10 * coverage
+            if len(tokens) == len(label.tokens) and len(tokens) >= 2:
+                # Reordered typos are worth showing for review. Do not boost
+                # the automatic score for anything short of token equality.
+                related = max(related, fuzz.ratio(" ".join(tokens), " ".join(label.tokens)))
+        elif len(tokens) == 1 and len(tokens[0]) >= 3:
+            word = tokens[0]
+            if any(token.startswith(word) for token in label.tokens):
+                related = 65.0
+            elif any(fuzz.ratio(word, token) >= 85 for token in label.tokens):
+                related = 70.0
 
-    ranked = get_similar_skill_suggestions(normalized_phrase, limit=2)
-    if not ranked:
-        return None, 0.0, 0.0
+        return score, max(score if score >= MIN_REVIEW_SIMILARITY else 0, related)
 
-    candidate, score = ranked[0]
-    runner_up_score = ranked[1][1] if len(ranked) > 1 else 0.0
-    return candidate, score, score - runner_up_score
+    def _rank(self, normalized, *, for_denial=False):
+        if not for_denial and (EXTRA_NEGATION.search(normalized) or is_negated(normalized)):
+            return []
+        key = normalized, for_denial
+        if key in self._rankings:
+            return self._rankings[key]
+
+        tokens = _tokens(normalized)
+        if not tokens:
+            return []
+
+        ranked = []
+        words = {word for word in tokens if len(word) >= 2}
+        for skill, labels in self.entries:
+            score = review_score = 0.0
+            for label in labels:
+                similarity, related = self._score_label(normalized, tokens, words, label)
+                if for_denial:
+                    similarity = max(similarity, fuzz.ratio(normalized, label.normalized))
+                score = max(score, similarity)
+                review_score = max(review_score, related)
+            ranked.append(_Candidate(skill, score, review_score))
+
+        ranked.sort(key=lambda row: (-row.score, row.skill.name.casefold(), row.skill.pk))
+        self._rankings[key] = ranked
+        return ranked
+
+    def suggestions(self, phrase, *, limit=5, subcategory_id=None):
+        """One row per skill. Review options can include partial token matches."""
+        normalized = preprocess_skill_phrase(phrase)
+        if not normalized or limit <= 0:
+            return []
+        ranked = self._rank(normalized)
+        if subcategory_id is not None:
+            ranked = [row for row in ranked if row.skill.subcategory_id == subcategory_id]
+        matched = self.match(normalized).skill
+        choices = [
+            (row.skill, row.review_score)
+            for row in ranked
+            if row.review_score and (
+                not matched
+                or row.skill.subcategory_id == matched.subcategory_id
+                or row.review_score >= DEFAULT_SKILL_MATCH_THRESHOLD
+            )
+        ]
+        choices.sort(key=lambda item: (item[0] != matched, -item[1]))
+        return choices[:limit]
+
+    def match(self, normalized, *, threshold=None, for_denial=False):
+        """Best skill for a phrase.
+
+        ``for_denial`` asks which skill an already denied phrase is about. It
+        accepts negated and partial wording, because missing the skill would leave
+        it unblocked. Never assign a skill from it.
+        """
+        if not normalized:
+            return SkillMatchResult(None, "unmatched", 0.0, normalized)
+
+        exact = self._exact.get(normalized)
+        if exact:
+            skill, method = exact
+            return SkillMatchResult(skill, method, 100.0, normalized, skill)
+
+        for prefix in EXACT_ACTION_PREFIXES:
+            if normalized.startswith(prefix):
+                action = self._exact.get(normalized.removeprefix(prefix).strip())
+                if action:
+                    return SkillMatchResult(action[0], "exact_action_phrase", 100.0, normalized, action[0])
+
+        ranked = self._rank(normalized, for_denial=for_denial)
+        if not ranked:
+            return SkillMatchResult(None, "unmatched", 0.0, normalized)
+        best = ranked[0]
+        runner_up = ranked[1].score if len(ranked) > 1 else 0.0
+        if threshold is None:
+            threshold = getattr(settings, "SKILL_MATCH_THRESHOLD", DEFAULT_SKILL_MATCH_THRESHOLD)
+        if best.score >= threshold and best.score - runner_up >= DEFAULT_SKILL_MATCH_MIN_MARGIN:
+            method = "token_match" if best.score == 100 else "fuzzy"
+            return SkillMatchResult(best.skill, method, best.score, normalized, best.skill)
+        # Give reviewers the same leading suggestion the worker saw. Keep the
+        # closest lexical candidate for diagnostics when no option was shown.
+        suggestion = max(ranked, key=lambda row: row.review_score)
+        if suggestion.review_score:
+            return SkillMatchResult(None, "unmatched", suggestion.review_score, normalized, suggestion.skill)
+        return SkillMatchResult(None, "unmatched", best.score, normalized, best.skill)
 
 
 def _record_unmatched_term(
@@ -135,208 +280,78 @@ def _record_unmatched_term(
         if reopen_for_review:
             updates["status"] = UnmatchedSkillTerm.Status.PENDING
 
-        UnmatchedSkillTerm.objects.filter(pk=term.pk).update(
-            **updates,
-        )
-
+        UnmatchedSkillTerm.objects.filter(pk=term.pk).update(**updates)
     return term
 
 
-def get_similar_skill_suggestions(
-    phrase,
-    *,
-    limit=5,
-    subcategory_id=None,
-):
-    """Return the closest active standardized skills, deduplicated by skill.
+def get_similar_skill_suggestions(phrase, *, limit=5, subcategory_id=None):
+    """Closest skills by plain spelling similarity, each with its best label.
 
-    Canonical names and aliases both contribute to a skill's score, but each
-    standardized skill appears only once with its best score. This makes the
-    result suitable for a worker-facing "did you mean?" list without exposing
-    duplicate alias rows.
+    Semantic retrieval adds these to the E5 results, and the retrieval evaluations
+    were measured with this ranking. Keep it independent of the rules by which
+    ``SkillMatcher`` assigns skills and suggests matches to people.
     """
-
     normalized = preprocess_skill_phrase(phrase)
     if not normalized or limit <= 0:
         return []
-
-    ranked = []
-    skills = _active_skills_by_canonical_preference()
-    if subcategory_id is not None:
-        skills = skills.filter(subcategory_id=subcategory_id)
-    skills = skills.select_related("subcategory__category").prefetch_related("aliases")
-
-    for skill in skills:
-        candidate_phrases = [skill.name]
-        candidate_phrases.extend(alias.phrase for alias in skill.aliases.all())
-        score = max(
-            fuzz.ratio(normalized, preprocess_skill_phrase(candidate_phrase))
-            for candidate_phrase in candidate_phrases
-        )
-        ranked.append((skill, float(score)))
-
-    ranked.sort(
-        key=lambda item: (
-            -item[1],
-            item[0].name.casefold(),
-            item[0].pk,
-        )
-    )
+    ranked = [
+        (skill, max(fuzz.ratio(normalized, label.normalized) for label in labels))
+        for skill, labels in SkillMatcher().entries
+        if subcategory_id is None or skill.subcategory_id == subcategory_id
+    ]
+    ranked.sort(key=lambda row: (-row[1], row[0].name.casefold(), row[0].pk))
     return ranked[:limit]
 
 
-def record_skill_for_review(phrase, *, user=None):
-    """Record a worker's request for explicit admin review.
-
-    Unlike ordinary normalization, this records exact and high-confidence
-    fuzzy matches too. An existing resolved or rejected term is made pending
-    again so it is visible in the admin queue, while its prior resolution and
-    submitter attribution remain intact as audit history.
-    """
-
+def record_skill_for_review(phrase, *, user=None, matcher=None):
+    """Reopen even a confident match without overwriting prior review attribution."""
     normalized = preprocess_skill_phrase(phrase)
     if not normalized:
         return None
-
-    result = normalize_skill_phrase(
-        phrase,
-        user=user,
-        record_unmatched=False,
-    )
-    candidate = result.candidate
-    score = result.confidence
-
+    result = (matcher or SkillMatcher()).match(normalized)
     return _record_unmatched_term(
         raw_term=phrase,
         normalized_term=normalized,
-        candidate=candidate,
-        score=score,
+        candidate=result.candidate,
+        score=result.confidence,
         user=user,
         reopen_for_review=True,
     )
 
 
 def normalize_skill_phrase(
-    phrase,
-    *,
-    threshold=None,
-    user=None,
-    record_unmatched=True,
+    phrase, *, threshold=None, user=None, record_unmatched=True, matcher=None, for_denial=False
 ) -> SkillMatchResult:
-    """Resolve a free-text skill phrase to a standardized SkillTag.
-
-    Pipeline: preprocessing -> exact standardized-name match -> exact
-    alias match (English or Romanized Nepali) -> RapidFuzz fuzzy
-    fallback against a configurable confidence threshold
-    (settings.SKILL_MATCH_THRESHOLD, override via the `threshold` kwarg).
-    Unmatched or below-threshold phrases are recorded in
-    UnmatchedSkillTerm for admin review unless `record_unmatched=False`.
-    """
-
+    """Resolve exact names, aliases, action phrases, reordered tokens and typos."""
     normalized = preprocess_skill_phrase(phrase)
-    match_threshold = _get_match_threshold(threshold)
-
-    if not normalized:
-        return SkillMatchResult(None, "unmatched", 0.0, normalized)
-
-    exact_skill = _resolve_active_skill_by_name(normalized)
-
-    if exact_skill is not None:
-        return SkillMatchResult(
-            exact_skill,
-            "exact_name",
-            100.0,
-            normalized,
-            candidate=exact_skill,
-        )
-
-    alias_skill = _resolve_active_skill_by_alias(normalized)
-
-    if alias_skill is not None:
-        return SkillMatchResult(
-            alias_skill,
-            "exact_alias",
-            100.0,
-            normalized,
-            candidate=alias_skill,
-        )
-
-    for prefix in EXACT_ACTION_PREFIXES:
-        if normalized.startswith(prefix):
-            action_target = normalized.removeprefix(prefix).strip()
-            action_skill = _resolve_active_skill_by_name(action_target)
-            if action_skill is None:
-                action_skill = _resolve_active_skill_by_alias(action_target)
-            if action_skill is not None:
-                return SkillMatchResult(
-                    action_skill,
-                    "exact_action_phrase",
-                    100.0,
-                    normalized,
-                    candidate=action_skill,
-                )
-
-    candidate, score, score_margin = _best_fuzzy_candidate(normalized)
-
-    if (
-        candidate is not None
-        and score >= match_threshold
-        and score_margin >= DEFAULT_SKILL_MATCH_MIN_MARGIN
-    ):
-        return SkillMatchResult(
-            candidate,
-            "fuzzy",
-            score,
-            normalized,
-            candidate=candidate,
-        )
-
-    if record_unmatched:
+    result = (matcher or SkillMatcher()).match(
+        normalized, threshold=threshold, for_denial=for_denial
+    )
+    if normalized and result.skill is None and record_unmatched:
         _record_unmatched_term(
             raw_term=phrase,
             normalized_term=normalized,
-            candidate=candidate,
-            score=score,
+            candidate=result.candidate,
+            score=result.confidence,
             user=user,
         )
-
-    return SkillMatchResult(
-        None,
-        "unmatched",
-        score,
-        normalized,
-        candidate=candidate,
-    )
+    return result
 
 
 def normalize_skill_phrases(
-    phrases,
-    *,
-    threshold=None,
-    user=None,
-    record_unmatched=True,
+    phrases, *, threshold=None, user=None, record_unmatched=True, matcher=None
 ):
-    """Resolve multiple phrases; return ``(matched_skills, unmatched_phrases)``.
-
-    ``record_unmatched=False`` provides a side-effect-free validation pass.
-    The default preserves the profile/job save behaviour of storing unknown
-    terms for later admin review.
-    """
-
+    """Resolve multiple phrases into matched skills and unmatched raw inputs."""
+    matcher = matcher or SkillMatcher()
     matched = []
     unmatched = []
-
     for phrase in phrases:
         result = normalize_skill_phrase(
-            phrase,
-            threshold=threshold,
-            user=user,
-            record_unmatched=record_unmatched,
+            phrase, threshold=threshold, user=user, record_unmatched=record_unmatched,
+            matcher=matcher,
         )
-
         if result.skill is not None:
             matched.append(result.skill)
         else:
             unmatched.append(phrase)
-
     return matched, unmatched

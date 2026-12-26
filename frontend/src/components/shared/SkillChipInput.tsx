@@ -1,6 +1,6 @@
 import { forwardRef, useId, useImperativeHandle, useState, type KeyboardEvent } from 'react'
 import { X } from 'lucide-react'
-import { skillPhraseSchema } from '@/validation/workerProfile'
+import { skillPhraseKey, skillPhraseSchema } from '@/validation/workerProfile'
 import { includesSkill } from '@/lib/skillNames'
 import { Button } from '@/components/primitives/Button'
 
@@ -42,7 +42,8 @@ export const SkillChipInput = forwardRef<SkillChipInputHandle, SkillChipInputPro
         return null
       }
 
-      if (value.some((existing) => existing.toLowerCase() === result.data.toLowerCase())) {
+      const key = skillPhraseKey(result.data)
+      if (value.some((existing) => skillPhraseKey(existing) === key)) {
         setError('You already added that skill.')
         return null
       }
@@ -80,7 +81,7 @@ export const SkillChipInput = forwardRef<SkillChipInputHandle, SkillChipInputPro
     }
 
     const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-      if (event.key === 'Enter') {
+      if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
         event.preventDefault()
         addDraft()
       }

@@ -1,11 +1,14 @@
+from functools import cached_property
+
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
 from profiles.models import WorkerProfile
 from profiles.serializers import SkillTagSummarySerializer
+from taxonomy.serializers import SkillPhraseField
 from taxonomy.services import (
-    get_similar_skill_suggestions,
+    SkillMatcher,
     normalize_skill_phrase,
     normalize_skill_phrases,
     preprocess_skill_phrase,
@@ -30,24 +33,28 @@ class JobPostSerializer(serializers.ModelSerializer):
     preferred_skills = SkillTagSummarySerializer(many=True, read_only=True)
 
     required_skills_input = serializers.ListField(
-        child=serializers.CharField(max_length=150),
+        child=SkillPhraseField(),
+        max_length=20,
         write_only=True,
         required=False,
     )
 
     preferred_skills_input = serializers.ListField(
-        child=serializers.CharField(max_length=150),
+        child=SkillPhraseField(),
+        max_length=20,
         write_only=True,
         required=False,
     )
 
     required_skills_review_input = serializers.ListField(
-        child=serializers.CharField(max_length=150),
+        child=SkillPhraseField(),
+        max_length=20,
         write_only=True,
         required=False,
     )
     preferred_skills_review_input = serializers.ListField(
-        child=serializers.CharField(max_length=150),
+        child=SkillPhraseField(),
+        max_length=20,
         write_only=True,
         required=False,
     )
@@ -120,12 +127,16 @@ class JobPostSerializer(serializers.ModelSerializer):
     def get_preferred_skill_matches(self, instance):
         return getattr(self, "_preferred_skill_matches", [])
 
+    @cached_property
+    def skill_matcher(self):
+        return SkillMatcher()
+
     def _skill_match_summary(self, phrase, result):
         suggestions = []
         if result.method != "exact_name":
             candidate = result.skill or result.candidate
             subcategory_id = candidate.subcategory_id if candidate is not None else None
-            for skill, confidence in get_similar_skill_suggestions(
+            for skill, confidence in self.skill_matcher.suggestions(
                 phrase,
                 limit=5,
                 subcategory_id=subcategory_id,
@@ -200,6 +211,7 @@ class JobPostSerializer(serializers.ModelSerializer):
                 matched, _ = normalize_skill_phrases(
                     [p for p in attrs[input_field] if preprocess_skill_phrase(p) not in reviewed],
                     record_unmatched=False,
+                    matcher=self.skill_matcher,
                 )
                 final_skills[relation_name] = set(matched)
                 invalid_skills = [
@@ -267,6 +279,7 @@ class JobPostSerializer(serializers.ModelSerializer):
                 phrase,
                 user=user,
                 record_unmatched=not is_reviewed,
+                matcher=self.skill_matcher,
             )
             matches.append(self._skill_match_summary(phrase, result))
             if result.skill is not None and not is_reviewed:
@@ -279,7 +292,7 @@ class JobPostSerializer(serializers.ModelSerializer):
             normalized = preprocess_skill_phrase(phrase)
             if not normalized or normalized in recorded:
                 continue
-            record_skill_for_review(phrase, user=user)
+            record_skill_for_review(phrase, user=user, matcher=self.skill_matcher)
             recorded.add(normalized)
             if normalized not in {preprocess_skill_phrase(term) for term in unmatched}:
                 unmatched.append(phrase)

@@ -44,9 +44,11 @@ export function fetchTaxonomyTree(): Promise<ApiList<CategoryTree>> {
 
 export function inferJobTaxonomy(
   payload: JobTaxonomyInferenceRequest,
+  signal?: AbortSignal,
 ): Promise<JobTaxonomyInferenceResult> {
   return apiFetch<JobTaxonomyInferenceResult>('/taxonomy/infer-job-category/', {
     method: 'POST',
     body: payload,
+    signal,
   })
 }

@@ -21,6 +21,7 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import F
 
 from taxonomy.models import Category, SkillAlias, SkillTag, Subcategory
 
@@ -58,11 +59,14 @@ class TaxonomyDataError(Exception):
     without depending on Django's CommandError formatting."""
 
 
-def _normalize(text):
-    """Lowercase and collapse whitespace - used for name/phrase matching
-    and equality checks throughout this module."""
+def _display_label(text):
+    """Mirror TaxonomyLabelField before comparing display values for updates."""
 
-    return " ".join((text or "").strip().lower().split())
+    return " ".join(text.split())
+
+
+def _normalize(text):
+    return _display_label(text or "").lower()
 
 
 def _normalize_punctuation_insensitive(text):
@@ -140,7 +144,7 @@ def validate_taxonomy_data(categories, *, existing_alias_owner=None):
 
     seen_category_keys = {}
     all_skill_names_by_key = {}  # normalized skill name -> display name (whole file)
-    all_alias_phrases_by_key = {}  # normalized phrase -> owning skill display name (whole file)
+    all_alias_phrases_by_key = {}  # normalized phrase -> owning skill path (whole file)
 
     # First pass: collect every canonical skill name so alias-vs-
     # different-skill-name collisions can be detected regardless of
@@ -247,19 +251,19 @@ def validate_taxonomy_data(categories, *, existing_alias_owner=None):
                         )
                     seen_alias_keys_local.add(phrase_key)
 
-                    if (
-                        phrase_key in all_alias_phrases_by_key
-                        and all_alias_phrases_by_key[phrase_key] != skill_name
-                    ):
+                    # A repeated phrase here belongs to a different skill,
+                    # even if two trades use the same canonical display name.
+                    skill_path = f"{cat_name} / {sub_name} / {skill_name}"
+                    if phrase_key in all_alias_phrases_by_key:
                         raise TaxonomyDataError(
                             f"Alias '{phrase}' is assigned to both "
-                            f"'{all_alias_phrases_by_key[phrase_key]}' and '{skill_name}' - one "
+                            f"'{all_alias_phrases_by_key[phrase_key]}' and '{skill_path}' - one "
                             "normalized alias cannot point to multiple canonical skills."
                         )
-                    all_alias_phrases_by_key[phrase_key] = skill_name
+                    all_alias_phrases_by_key[phrase_key] = skill_path
 
                     owner = existing_alias_owner(phrase_key)
-                    if owner is not None and owner != skill_name:
+                    if owner is not None and _normalize(owner) != skill_key:
                         raise TaxonomyDataError(
                             f"Alias '{phrase}' already belongs to the existing skill '{owner}' in "
                             f"the database; the curated data assigns it to '{skill_name}' instead."
@@ -303,8 +307,9 @@ class _Counters:
         return f"{self.created} created, {self.updated} updated, {self.unchanged} unchanged"
 
 
-def _get_or_create_category(name, counters):
-    category = Category.objects.filter(name__iexact=name).first()
+def _get_or_create_category(name, counters, existing):
+    name = _display_label(name)
+    category = existing.get(_normalize(name))
 
     if category is None:
         counters.created += 1
@@ -320,8 +325,9 @@ def _get_or_create_category(name, counters):
     return category
 
 
-def _get_or_create_subcategory(category, name, counters):
-    subcategory = Subcategory.objects.filter(category=category, name__iexact=name).first()
+def _get_or_create_subcategory(category, name, counters, existing):
+    name = _display_label(name)
+    subcategory = existing.get((category.pk, _normalize(name)))
 
     if subcategory is None:
         counters.created += 1
@@ -337,8 +343,9 @@ def _get_or_create_subcategory(category, name, counters):
     return subcategory
 
 
-def _get_or_create_skill(subcategory, name, counters):
-    skill = SkillTag.objects.filter(subcategory=subcategory, name__iexact=name).first()
+def _get_or_create_skill(subcategory, name, counters, existing):
+    name = _display_label(name)
+    skill = existing.get((subcategory.pk, _normalize(name)))
 
     if skill is None:
         counters.created += 1
@@ -361,17 +368,21 @@ def _get_or_create_skill(subcategory, name, counters):
     return skill
 
 
-def _get_or_create_alias(skill, phrase, language, counters):
-    alias = SkillAlias.objects.filter(phrase__iexact=phrase).first()
+def _get_or_create_alias(skill, phrase, language, counters, existing):
+    phrase = _display_label(phrase)
+    alias = existing.get(_normalize(phrase))
 
     if alias is None:
         counters.created += 1
         return SkillAlias.objects.create(skill=skill, phrase=phrase, language=language)
 
+    if alias.skill_id != skill.pk:
+        raise CommandError(
+            f"Alias '{phrase}' belongs to skill ID {alias.skill_id}. "
+            f"'{skill.name}' resolves to ID {skill.pk}. Check the category and subcategory."
+        )
+
     update_fields = []
-    if alias.skill_id != skill.id:
-        alias.skill = skill
-        update_fields.append("skill")
     if alias.language != language:
         alias.language = language
         update_fields.append("language")
@@ -386,18 +397,6 @@ def _get_or_create_alias(skill, phrase, language, counters):
         counters.unchanged += 1
 
     return alias
-
-
-def _existing_alias_owner_lookup():
-    """One query building a normalized-phrase -> owning-skill-name map of
-    every SkillAlias already in the database, for the cross-check in
-    validate_taxonomy_data. A plain dict lookup, not a per-alias query."""
-
-    owners = {
-        _normalize(phrase): skill_name
-        for phrase, skill_name in SkillAlias.objects.values_list("phrase", "skill__name")
-    }
-    return lambda phrase_key: owners.get(phrase_key)
 
 
 class Command(BaseCommand):
@@ -426,9 +425,6 @@ class Command(BaseCommand):
 
         try:
             categories = load_taxonomy_data(data_path)
-            validate_taxonomy_data(
-                categories, existing_alias_owner=_existing_alias_owner_lookup()
-            )
         except TaxonomyDataError as exc:
             raise CommandError(str(exc)) from exc
 
@@ -438,17 +434,46 @@ class Command(BaseCommand):
         alias_counters = _Counters()
 
         with transaction.atomic():
+            # One read per table. Validation ensures that each natural key
+            # occurs only once in the file, so newly created rows need no lookup.
+            existing_categories = {
+                _normalize(row.name): row for row in Category.objects.order_by()
+            }
+            existing_subcategories = {
+                (row.category_id, _normalize(row.name)): row
+                for row in Subcategory.objects.order_by()
+            }
+            existing_skills = {
+                (row.subcategory_id, _normalize(row.name)): row
+                for row in SkillTag.objects.order_by()
+            }
+            existing_aliases = {
+                _normalize(row.phrase): row
+                for row in SkillAlias.objects.annotate(owner_name=F("skill__name")).order_by()
+            }
+
+            def existing_alias_owner(phrase_key):
+                alias = existing_aliases.get(phrase_key)
+                return alias.owner_name if alias is not None else None
+
+            try:
+                validate_taxonomy_data(categories, existing_alias_owner=existing_alias_owner)
+            except TaxonomyDataError as exc:
+                raise CommandError(str(exc)) from exc
+
             for category_data in categories:
-                category = _get_or_create_category(category_data["name"], category_counters)
+                category = _get_or_create_category(
+                    category_data["name"], category_counters, existing_categories
+                )
 
                 for subcategory_data in category_data["subcategories"]:
                     subcategory = _get_or_create_subcategory(
-                        category, subcategory_data["name"], subcategory_counters
+                        category, subcategory_data["name"], subcategory_counters, existing_subcategories
                     )
 
                     for skill_data in subcategory_data["skills"]:
                         skill = _get_or_create_skill(
-                            subcategory, skill_data["name"], skill_counters
+                            subcategory, skill_data["name"], skill_counters, existing_skills
                         )
 
                         for alias_data in skill_data.get("aliases", []):
@@ -457,6 +482,7 @@ class Command(BaseCommand):
                                 alias_data["phrase"],
                                 alias_data["language"],
                                 alias_counters,
+                                existing_aliases,
                             )
 
         self.stdout.write(self.style.SUCCESS("\nTaxonomy seed complete."))

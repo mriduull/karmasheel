@@ -28,7 +28,7 @@ export function JobSkillInferenceResults({ matches, selectedSubcategoryId, onSel
               <p>
                 You entered <strong>&ldquo;{match.term}&rdquo;</strong>. It mapped to{' '}
                 <strong>{match.skill_name}</strong> with {Math.round(match.confidence)}% confidence
-                {match.method === 'exact_alias' ? ' using a saved alias' : match.method === 'fuzzy' ? ' using typo-tolerant matching' : ''}.
+                {match.method === 'exact_alias' ? ' using a saved alias' : match.method === 'token_match' ? ' using the same words in another order' : match.method === 'fuzzy' ? ' using typo-tolerant matching' : ''}.
               </p>
               {!match.is_confident_match && onSelectSkill && (
                 <button
