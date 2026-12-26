@@ -31,6 +31,8 @@ LIVE_ENVIRONMENT = {
     "GEMINI_API_KEY": FAKE_KEY,
     "GEMINI_QUOTA_LEDGER_PATH": "/nonexistent/gemini-ledger.json",
     "GEMINI_CIRCUIT_BREAKER_PATH": "/nonexistent/gemini-breaker.json",
+    "GEOAPIFY_ROUTING_ENABLED": "True",
+    "GEOAPIFY_ROUTING_API_KEY": FAKE_KEY,
     "EMBEDDINGS_ENABLED": "True",
     "EMBEDDINGS_PRELOAD": "True",
 }
@@ -47,7 +49,7 @@ SHOW_SETTINGS = """
 import importlib, json, sys
 s = importlib.import_module(sys.argv[1])
 print(json.dumps({name: getattr(s, name) for name in (
-    "NLP_ENABLED", "NLP_PROVIDER", "GROQ_NLP", "GEMINI_NLP", "GROQ_DIAGNOSTIC", "EMBEDDINGS")}))
+    "NLP_ENABLED", "NLP_PROVIDER", "GROQ_NLP", "GEMINI_NLP", "GROQ_DIAGNOSTIC", "GEOAPIFY_ROUTING", "EMBEDDINGS")}))
 """
 
 # An extra application that reports whether a process is protected while Django
@@ -180,7 +182,7 @@ class LiveEnvironmentTests(SimpleTestCase):
                 self.assertIs(loaded["NLP_ENABLED"], False)
                 self.assertIs(loaded["EMBEDDINGS"]["ENABLED"], False)
                 self.assertIs(loaded["EMBEDDINGS"]["PRELOAD"], False)
-                for name in ("GROQ_NLP", "GEMINI_NLP"):
+                for name in ("GROQ_NLP", "GEMINI_NLP", "GEOAPIFY_ROUTING"):
                     self.assertIs(loaded[name]["ENABLED"], False)
                 self.assertNotIn(FAKE_KEY, json.dumps(loaded))
                 self.assertNotIn("/nonexistent/", json.dumps(loaded))
@@ -190,6 +192,9 @@ class LiveEnvironmentTests(SimpleTestCase):
         self.assertEqual((loaded["NLP_ENABLED"], loaded["NLP_PROVIDER"]), (True, "groq"))
         self.assertIs(loaded["GROQ_NLP"]["ENABLED"], True)
         self.assertEqual(loaded["GROQ_NLP"]["API_KEY"], FAKE_KEY)
+        self.assertEqual(
+            loaded["GEOAPIFY_ROUTING"], {"ENABLED": True, "API_KEY": FAKE_KEY, "TIMEOUT_SECONDS": 10.0}
+        )
         self.assertIs(loaded["EMBEDDINGS"]["ENABLED"], True)
 
     def test_formerly_affected_tests_pass_without_dedicated_test_settings(self):

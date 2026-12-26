@@ -1,6 +1,6 @@
 """Keeps automated tests away from live AI providers and the internet.
 
-A developer's ``.env`` may enable Groq, Gemini or E5 for the local application.
+A developer's ``.env`` may enable Groq, Gemini, Geoapify or E5 for the local application.
 Tests must ignore that, whichever settings module they run with:
 
 * ``offline_ai_settings`` switches every provider off and drops the API keys and
@@ -35,6 +35,7 @@ def offline_ai_settings(current):
         "GEMINI_NLP": {**current["GEMINI_NLP"], **_PROVIDER_OFF, "MODEL": "gemini-4-hydrogen"},
         "GROQ_NLP": {**current["GROQ_NLP"], **_PROVIDER_OFF, "DIAGNOSTIC_STATE_PATH": ""},
         "GROQ_DIAGNOSTIC": {**current["GROQ_DIAGNOSTIC"], "API_KEY": ""},
+        "GEOAPIFY_ROUTING": {**current["GEOAPIFY_ROUTING"], "ENABLED": False, "API_KEY": ""},
         # The real model is never loaded in the unit suite - see
         # taxonomy/test_embeddings.py, which mocks the embedding backend.
         "EMBEDDINGS": {
@@ -109,7 +110,7 @@ class Offline:
             socket.getaddrinfo = _guarded_getaddrinfo
             socket.socket.connect = _guarded_connect
             socket.socket.connect_ex = _guarded_connect_ex
-            names = ("GEMINI_NLP", "GROQ_NLP", "GROQ_DIAGNOSTIC", "EMBEDDINGS")
+            names = ("GEMINI_NLP", "GROQ_NLP", "GROQ_DIAGNOSTIC", "GEOAPIFY_ROUTING", "EMBEDDINGS")
             override = override_settings(**offline_ai_settings({name: getattr(settings, name) for name in names}))
             override.enable()
             self._settings = override

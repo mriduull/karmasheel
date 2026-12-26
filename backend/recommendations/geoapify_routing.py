@@ -1,0 +1,254 @@
+"""Road distance and travel time between two points, from the Geoapify Routing API.
+
+Not used by the recommendation engine or by any endpoint yet. ``find_route`` never
+raises for a failed lookup and never estimates: unless the status is ``OK``, the
+distance and the duration are ``None``.
+
+Contract: https://apidocs.geoapify.com/docs/routing/ and, for the error messages,
+https://apidocs.geoapify.com/how-to/routing/handle-unreachable-waypoints/
+"""
+
+import json
+import logging
+import math
+import time
+from dataclasses import dataclass
+from decimal import Decimal
+from enum import StrEnum
+
+import httpx
+from django.conf import settings
+
+logger = logging.getLogger(__name__)
+
+HOST = "api.geoapify.com"
+URL = f"https://{HOST}/v1/routing"
+# About one metre. More digits would only say more about where somebody lives.
+COORDINATE_DECIMALS = 5
+MAX_RESPONSE_BYTES = 10_000_000
+EARTH_RADIUS_METRES = 6_371_000
+
+
+class TravelMode(StrEnum):
+    """The supported modes. The values are Geoapify's own identifiers."""
+
+    WALK = "walk"
+    BICYCLE = "bicycle"
+    MOTORCYCLE = "motorcycle"
+    DRIVE = "drive"
+
+
+class RouteStatus(StrEnum):
+    OK = "ok"
+    NO_ROUTE = "no_route"
+    INVALID_COORDINATES = "invalid_coordinates"
+    UNSUPPORTED_MODE = "unsupported_mode"
+    DISABLED = "disabled"
+    NOT_CONFIGURED = "not_configured"
+    AUTHENTICATION_FAILED = "authentication_failed"
+    QUOTA_EXCEEDED = "quota_exceeded"
+    TIMEOUT = "timeout"
+    NETWORK_ERROR = "network_error"
+    PROVIDER_ERROR = "provider_error"
+    REQUEST_REJECTED = "request_rejected"
+    INVALID_RESPONSE = "invalid_response"
+
+
+@dataclass(frozen=True, slots=True)
+class Coordinates:
+    """A point in degrees. The fields are named because the order is easy to swap."""
+
+    latitude: float
+    longitude: float
+
+    def __repr__(self):
+        return "Coordinates(hidden)"  # may be somebody's home
+
+
+@dataclass(frozen=True, slots=True)
+class RouteResult:
+    status: RouteStatus
+    distance_metres: float | None = None
+    duration_seconds: float | None = None
+    # How far the route starts or ends from the requested points, whichever is
+    # more. Geoapify moves points to the nearest road, sometimes by kilometres,
+    # and still answers with a route. None: unknown.
+    snapped_metres: float | None = None
+
+    @property
+    def ok(self):
+        return self.status is RouteStatus.OK
+
+
+class _HideRoutingRequests(logging.Filter):
+    """httpx logs every URL, and this one holds the API key and both points."""
+
+    def filter(self, record):
+        return HOST not in record.getMessage()
+
+
+logging.getLogger("httpx").addFilter(_HideRoutingRequests())
+
+
+def find_route(origin, destination, mode, *, transport=None):
+    """Look up one route. ``transport`` replaces the network in tests."""
+
+    config = settings.GEOAPIFY_ROUTING
+    if not config["ENABLED"]:
+        return RouteResult(RouteStatus.DISABLED)
+    if not config["API_KEY"]:
+        return RouteResult(RouteStatus.NOT_CONFIGURED)
+    try:
+        mode = TravelMode(mode)
+    except ValueError:
+        return RouteResult(RouteStatus.UNSUPPORTED_MODE)
+    if not (_is_valid(origin) and _is_valid(destination)):
+        return RouteResult(RouteStatus.INVALID_COORDINATES)
+
+    params = {
+        # Without a prefix, the order is latitude,longitude.
+        "waypoints": f"{_format(origin)}|{_format(destination)}",
+        "mode": mode.value,
+        "units": "metric",
+        "format": "json",
+        "apiKey": config["API_KEY"],
+    }
+    try:
+        status_code, body = _get(params, config["TIMEOUT_SECONDS"], transport)
+    except httpx.TimeoutException:
+        result = RouteResult(RouteStatus.TIMEOUT)
+    except httpx.DecodingError:
+        result = RouteResult(RouteStatus.INVALID_RESPONSE)
+    except httpx.HTTPError:
+        result = RouteResult(RouteStatus.NETWORK_ERROR)
+    else:
+        if body is None:
+            result = RouteResult(RouteStatus.INVALID_RESPONSE)
+        elif status_code == 200:
+            result = _parse_route(body, origin, destination, mode)
+        else:
+            result = RouteResult(_error_status(status_code, body))
+
+    if result.status not in (RouteStatus.OK, RouteStatus.NO_ROUTE):
+        # Only the category: exceptions and error messages may quote the request.
+        logger.warning("Geoapify routing failed: %s", result.status.value)
+    return result
+
+
+def _is_valid(point):
+    if not isinstance(point, Coordinates):
+        return False
+    for value, limit in ((point.latitude, 90), (point.longitude, 180)):
+        if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+            return False
+        if not (Decimal(value).is_finite() and abs(value) <= limit):
+            return False
+    return True
+
+
+def _format(point):
+    return f"{point.latitude:.{COORDINATE_DECIMALS}f},{point.longitude:.{COORDINATE_DECIMALS}f}"
+
+
+def _get(params, timeout, transport):
+    """Return the status code and the body, or ``None`` for a body that is too large."""
+
+    # httpx limits each step, so a slow trickle of data needs a deadline as well.
+    deadline = time.monotonic() + timeout
+    body = bytearray()
+    # A redirect would send the key to another address; httpx does not follow it.
+    with httpx.Client(timeout=timeout, transport=transport, follow_redirects=False) as client:
+        with client.stream("GET", URL, params=params) as response:
+            for chunk in response.iter_bytes():
+                body += chunk
+                if len(body) > MAX_RESPONSE_BYTES:
+                    return response.status_code, None
+                if time.monotonic() > deadline:
+                    raise httpx.ReadTimeout("The response took too long.")
+            return response.status_code, bytes(body)
+
+
+def _load(body):
+    try:
+        data = json.loads(body)
+    except (ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _error_status(status_code, body):
+    if status_code in (401, 403):
+        return RouteStatus.AUTHENTICATION_FAILED
+    if status_code == 429:
+        return RouteStatus.QUOTA_EXCEEDED
+    if status_code >= 500:
+        return RouteStatus.PROVIDER_ERROR
+    if status_code == 400:
+        # Only the message tells "there is no route" from "the request is wrong".
+        message = str((_load(body) or {}).get("message", ""))
+        if message.startswith(
+            ("No path could be found", "No suitable edges near location", "Too long distance between")
+        ):
+            return RouteStatus.NO_ROUTE
+        if message.startswith("Failed to parse location"):
+            return RouteStatus.INVALID_COORDINATES
+    if status_code >= 400:
+        return RouteStatus.REQUEST_REJECTED
+    return RouteStatus.INVALID_RESPONSE
+
+
+def _parse_route(body, origin, destination, mode):
+    invalid = RouteResult(RouteStatus.INVALID_RESPONSE)
+    results = (_load(body) or {}).get("results")
+    if not isinstance(results, list):
+        return invalid
+    if not results:
+        return RouteResult(RouteStatus.NO_ROUTE)
+    route = results[0]
+    if not isinstance(route, dict):
+        return invalid
+
+    distance, duration = _number(route.get("distance")), _number(route.get("time"))
+    if distance is None or duration is None or (distance > 0 and duration == 0):
+        return invalid
+    if str(route.get("distance_units", "meters")).lower() != "meters":
+        return invalid
+    if route.get("mode", mode.value) != mode.value:
+        return invalid
+    return RouteResult(
+        RouteStatus.OK, distance, duration, _snapped(route.get("geometry"), origin, destination)
+    )
+
+
+def _number(value):
+    """A finite number that is not negative, or ``None``."""
+
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        value = float(value)
+    except OverflowError:
+        return None
+    return value if math.isfinite(value) and value >= 0 else None
+
+
+def _snapped(geometry, origin, destination):
+    try:
+        ends = (geometry[0][0], origin), (geometry[-1][-1], destination)
+        return max(
+            _metres_between(Coordinates(float(end["lat"]), float(end["lon"])), point)
+            for end, point in ends
+        )
+    except (TypeError, ValueError, KeyError, IndexError, OverflowError):
+        return None
+
+
+def _metres_between(a, b):
+    """Straight-line distance. Only for ``snapped_metres``, never for a route."""
+
+    if not (_is_valid(a) and _is_valid(b)):
+        raise ValueError("not a point")
+    lat_a, lat_b = math.radians(a.latitude), math.radians(b.latitude)
+    d_lon = math.radians(float(b.longitude) - float(a.longitude))
+    h = math.sin((lat_b - lat_a) / 2) ** 2 + math.cos(lat_a) * math.cos(lat_b) * math.sin(d_lon / 2) ** 2
+    return 2 * EARTH_RADIUS_METRES * math.asin(min(1, math.sqrt(h)))
