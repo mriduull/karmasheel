@@ -36,21 +36,56 @@ export function isMessageReference(value: unknown): value is MessageReference {
 
 type ServerKey = keyof typeof en.server
 
-/** The catalog key of a code, or null for one this version does not know.
+const isText = (value: unknown) => typeof value === 'string' && value.trim() !== ''
+/** Exact decimals arrive as strings, such as "2.0". */
+const isNumber = (value: unknown) =>
+  typeof value === 'number' ? Number.isFinite(value) : typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value)
+const isListOf = (value: unknown, isItem: (item: unknown) => boolean) =>
+  Array.isArray(value) && value.length > 0 && value.every(isItem)
+
+/** `id` is absent when several skills share the name. */
+function isSkill(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false
+  const { id, name } = value as { id?: unknown; name?: unknown }
+  return isText(name) && (id === undefined || Number.isInteger(id))
+}
+
+const isStatus = (value: unknown) => typeof value === 'string' && Object.hasOwn(en.serverStatus, value)
+
+/** The form of each parameter that is not a number (docs/API_MESSAGES.md). */
+const PARAMETER_FORMS: Record<string, (value: unknown) => boolean> = {
+  count: (value) => typeof value === 'number' && Number.isFinite(value),
+  skill: isSkill,
+  skills: (value) => isListOf(value, isSkill),
+  skill_ids: (value) => isListOf(value, Number.isInteger),
+  from_status: isStatus,
+  to_status: isStatus,
+  name: isText,
+  allowed_extensions: isText,
+  // What the person sent, quoted in the message. It can be empty.
+  value: (value) => typeof value === 'string',
+  extension: (value) => typeof value === 'string',
+}
+
+/** The catalog key of a code and the names of its parameters, or null if this
+ * version does not know the code or a parameter is missing or malformed.
  * Codes about a number have a key per plural form; `t` picks it by `count`. */
-function serverKey({ code, params }: MessageReference): ServerKey | null {
+function findMessage({ code, params }: MessageReference): { key: ServerKey; names: string[] } | null {
   const entry = Object.hasOwn(en.server, code) ? code : `${code}_other`
   if (!Object.hasOwn(en.server, entry)) return null
-  if (entry !== code && typeof params.count !== 'number') return null
   const names = [...en.server[entry as ServerKey].matchAll(/\{\{(\w+)\}\}/g)].map(([, name]) => name)
-  return names.every((name) => params[name] != null) ? (code as ServerKey) : null
+  if (entry !== code) names.push('count')
+  const complete = names.every(
+    (name) => Object.hasOwn(params, name) && (PARAMETER_FORMS[name] ?? isNumber)(params[name]),
+  )
+  return complete ? { key: code as ServerKey, names } : null
 }
 
 /** One parameter as text. A skill arrives as `{ id, name }`; this is the place
  * to show another name for its id. */
 function parameterText(t: TFunction, name: string, value: unknown): string {
   if (Array.isArray(value)) return value.map((item) => parameterText(t, name, item)).join(', ')
-  if (value && typeof value === 'object') return String((value as { name?: unknown }).name ?? '')
+  if (value && typeof value === 'object') return (value as { name: string }).name
   const text = String(value)
   if (name.endsWith('_status') && Object.hasOwn(en.serverStatus, text)) {
     return t(`serverStatus.${text as keyof typeof en.serverStatus}`)
@@ -59,18 +94,18 @@ function parameterText(t: TFunction, name: string, value: unknown): string {
 }
 
 /** A message from the API in the current language, or its English text if it has
- * no code, or one that is unknown or incomplete. */
+ * no code, or one that is unknown, incomplete or malformed. */
 export function serverText(t: TFunction, text: string, reference?: MessageReference | null): string {
-  const key = reference && serverKey(reference)
-  if (!key) return text
+  const message = isMessageReference(reference) ? findMessage(reference) : null
+  if (!message || !reference) return text
   const values = Object.fromEntries(
-    Object.entries(reference.params).map(([name, value]) => [
+    message.names.map((name) => [
       name,
-      name === 'count' ? value : parameterText(t, name, value),
+      name === 'count' ? reference.params[name] : parameterText(t, name, reference.params[name]),
     ]),
   )
   // The values were checked against the message above, which types cannot see.
-  return t(`server.${key}` as 'server.match_distance', values as { distance_km: string })
+  return t(`server.${message.key}` as 'server.match_distance', values as { distance_km: string })
 }
 
 /** Forms keep one string per field. A server message with a code is stored in it

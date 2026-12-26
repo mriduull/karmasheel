@@ -38,6 +38,7 @@ The key is left out when nothing in the body has one.
 
 - A skill is `{"id": 12, "name": "House Wiring"}`; `skills` is a list of them.
   Use the ID to look up a display name. The name is the stored English one.
+  `id` is left out when the name stands for several skills that share it.
 - Numbers that must be shown exactly, such as distances, are strings (`"2.0"`).
 - `count` chooses between the `one` and `other` sentence.
 - `from_status` and `to_status` are the stored status codes.
@@ -46,7 +47,7 @@ The key is left out when nothing in the body has one.
 
 ## In a client
 
-Use the code if you know it and have all its values. Otherwise show the English
+Use the code if you know it and have all its values in the form above. Otherwise show the English
 text from the server: never hide it, and never recognise a message by its
 sentence. In this app, `serverText()` in `frontend/src/i18n/messages.ts` does this.
 

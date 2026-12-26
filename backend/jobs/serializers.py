@@ -20,7 +20,16 @@ from .models import JobPost
 
 
 def _skills_by_name(skills):
-    return [skill_reference(skill) for skill in sorted(set(skills), key=lambda skill: skill.name)]
+    return [skill_reference(skill) for skill in sorted(skills, key=lambda skill: skill.name)]
+
+
+def _unique_skill_names(skills):
+    """One reference per name. A name that several skills share has no id,
+    because it does not stand for one of them."""
+    by_name = {}
+    for skill in _skills_by_name(set(skills)):
+        by_name.setdefault(skill["name"], []).append(skill)
+    return [same[0] if len(same) == 1 else {"name": name} for name, same in by_name.items()]
 
 
 class JobPostSerializer(serializers.ModelSerializer):
@@ -225,7 +234,7 @@ class JobPostSerializer(serializers.ModelSerializer):
 
                 if invalid_skills:
                     skill_errors[input_field] = message(
-                        "job_skills_outside_subcategory", skills=_skills_by_name(invalid_skills)
+                        "job_skills_outside_subcategory", skills=_unique_skill_names(invalid_skills)
                     )
                     continue
             elif self.instance is not None and subcategory is not None:

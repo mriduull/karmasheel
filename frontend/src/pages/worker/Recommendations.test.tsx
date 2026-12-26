@@ -1,7 +1,7 @@
-import '@/i18n'
+import i18next from '@/i18n'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { http, HttpResponse } from 'msw'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { axe } from 'jest-axe'
 import { server } from '@/test/msw/server'
@@ -17,6 +17,22 @@ const WORKER_USER = {
   phone_number: '9811100011',
   role: 'WORKER' as const,
   is_contact_verified: true,
+}
+
+/** Every way a reference can be broken, beside one that is whole. */
+const BROKEN = {
+  reasons: ['Located 2.1 km from the job.', 'Matches 1 of 2 required skills.', 'Added later.', 'Available for work.'],
+  reason_codes: [
+    { code: 'match_distance' },
+    { code: 'match_required_skills', params: { matched: 1 } },
+    { code: 'added_later', params: {} },
+    { code: 'match_worker_available', params: {} },
+  ],
+  warnings: ['Missing required skill(s): Tile Installation.', 'Missing required skill(s): Grouting.'],
+  warning_codes: [
+    { code: 'match_missing_required_skills', params: { skills: [{ id: 6 }] } },
+    { code: 'match_missing_required_skills', params: { skills: 'Grouting' } },
+  ],
 }
 
 describe('WorkerRecommendations', () => {
@@ -161,5 +177,33 @@ describe('WorkerRecommendations', () => {
 
     const results = await axe(container)
     expect(results).toHaveNoViolations()
+  })
+
+  it('shows the original English for match explanations with broken codes', async () => {
+    let requests = 0
+    server.use(
+      http.get(`${API_ROOT}/recommendations/jobs/`, () => {
+        requests += 1
+        return HttpResponse.json([{ ...buildJobRecommendationFixture(), ...BROKEN }])
+      }),
+      http.get(`${API_ROOT}/applications/`, () => HttpResponse.json([])),
+    )
+    await i18next.changeLanguage('ne')
+    try {
+      renderWithProviders(<WorkerRecommendations />)
+      await userEvent.click(await screen.findByRole('button', { name: 'किन मिल्यो?' }))
+
+      const { reasons, warnings } = BROKEN
+      for (const text of [...reasons.slice(0, 3), ...warnings]) {
+        expect(screen.getByText(text)).toHaveAttribute('lang', 'en')
+      }
+      expect(screen.getByText('कामदार अहिले काम गर्न सक्ने।')).toBeInTheDocument()
+
+      await act(() => i18next.changeLanguage('en'))
+      for (const text of [...reasons, ...warnings]) expect(screen.getByText(text)).toBeInTheDocument()
+      expect(requests).toBe(1)
+    } finally {
+      await act(() => i18next.changeLanguage('en'))
+    }
   })
 })

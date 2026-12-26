@@ -41,15 +41,57 @@ describe('serverText', () => {
     expect(serverText(english, '', reference)).toBe('"$t(errors.generic) {{value}} <b>" is not a valid choice.')
   })
 
-  it.each<[string, MessageReference | null | undefined]>([
+  it.each<[string, unknown]>([
     ['no code', undefined],
     ['no code in a list of codes', null],
     ['an unknown code', { code: 'added_later', params: {} }],
     ['an inherited name', { code: 'constructor', params: {} }],
+    ['a reference that is not an object', 'match_distance'],
+    ['a missing code', { params: { distance_km: '2.0' } }],
+    ['missing params', { code: 'match_distance' }],
+    ['missing params of a message without values', { code: 'match_wage_met' }],
+    ['null params', { code: 'match_distance', params: null }],
+    ['params that are a list', { code: 'match_distance', params: ['2.0'] }],
     ['a missing parameter', { code: 'match_distance', params: {} }],
+    ['a null parameter', { code: 'match_distance', params: { distance_km: null } }],
+    ['an empty number', { code: 'match_distance', params: { distance_km: '' } }],
+    ['a number that is text', { code: 'match_distance', params: { distance_km: 'far' } }],
+    ['an object instead of a number', { code: 'match_distance', params: { distance_km: { name: '2.0' } } }],
+    ['one of two values missing', { code: 'match_required_skills', params: { matched: 1 } }],
+    ['a missing skill', { code: 'advisory_learn_skill', params: { count: 2 } }],
+    ['a skill without a name', { code: 'advisory_learn_skill', params: { skill: { id: 6 }, count: 2 } }],
+    ['a blank skill name', { code: 'advisory_learn_skill', params: { skill: { id: 6, name: ' ' }, count: 2 } }],
+    ['a skill name that is not text', { code: 'advisory_learn_skill', params: { skill: { id: 6, name: {} }, count: 2 } }],
+    ['a skill with a malformed id', { code: 'advisory_learn_skill', params: { skill: { id: '6', name: 'Tiling' }, count: 2 } }],
+    ['a skill that is only a name', { code: 'advisory_learn_skill', params: { skill: 'Tiling', count: 2 } }],
+    ['a list instead of a skill', { code: 'advisory_learn_skill', params: { skill: [{ id: 6, name: 'Tiling' }], count: 2 } }],
+    ['skills that are not a list', { code: 'match_missing_required_skills', params: { skills: { id: 6, name: 'Tiling' } } }],
+    ['no skills', { code: 'match_missing_required_skills', params: { skills: [] } }],
+    ['a null among the skills', { code: 'match_missing_required_skills', params: { skills: [{ id: 6, name: 'Tiling' }, null] } }],
+    ['an incomplete skill among others', { code: 'match_missing_required_skills', params: { skills: [{ id: 6, name: 'Tiling' }, { id: 7 }] } }],
+    ['malformed skill numbers', { code: 'skills_not_available', params: { skill_ids: [4, null] } }],
+    ['an unknown status', { code: 'application_transition_not_allowed', params: { from_status: 'APPLIED', to_status: 'LATER' } }],
     ['a count that is not a number', { code: 'throttled_wait', params: { count: 'soon' } }],
   ])('falls back to the sent text for %s', (_, reference) => {
-    expect(serverText(nepali, 'As sent.', reference)).toBe('As sent.')
+    // The type is a promise the server can break, so the tests break it too.
+    expect(serverText(nepali, 'As sent.', reference as MessageReference)).toBe('As sent.')
+    expect(serverText(english, 'As sent.', reference as MessageReference)).toBe('As sent.')
+  })
+
+  it('accepts a skill without an id, sent when several skills share the name', () => {
+    const reference = { code: 'job_skills_outside_subcategory', params: { skills: [{ name: 'Finishing' }] } }
+    expect(serverText(english, '', reference)).toMatch(/Invalid skill\(s\): Finishing\.$/)
+    expect(serverText(nepali, '', reference)).toMatch(/नमिलेका सीप: Finishing।$/)
+  })
+
+  it('accepts the values that can be empty in a complete message', () => {
+    const params = { extension: '', allowed_extensions: 'jpg, png' }
+    expect(serverText(nepali, 'As sent.', { code: 'file_type_not_allowed', params })).toContain('jpg, png')
+  })
+
+  it('ignores extra parameters, also ones that are options of the translator', () => {
+    const params = { distance_km: '2.0', lng: 'en', defaultValue: 'x', context: 'y' }
+    expect(serverText(nepali, '', { code: 'match_distance', params })).toBe('काम गर्ने ठाउँबाट 2.0 किमि टाढा।')
   })
 
   it('refuses malformed references', () => {

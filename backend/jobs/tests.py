@@ -407,6 +407,48 @@ class JobPostCreationTests(JobPostAPITestsBase):
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
 
+    def test_invalid_skills_that_share_a_name_are_listed_once(self):
+        skills = {}
+        for area, name in (("Masonry", "Finishing"), ("Carpentry", "Finishing"), ("Painting", "Edging")):
+            subcategory = Subcategory.objects.create(category=self.category, name=area)
+            skills[area] = SkillTag.objects.create(subcategory=subcategory, name=name)
+            SkillAlias.objects.create(
+                skill=skills[area], phrase=f"{area} special", language=SkillAlias.Language.ENGLISH
+            )
+        self.authenticate_as(self.verified_employer_user, "EmployerPassword123!")
+
+        response = self.client.post(
+            self.list_create_url,
+            {
+                **self.valid_payload,
+                "required_skills_input": ["Masonry special", "Painting special", "Carpentry special"],
+                "preferred_skills_input": ["Carpentry special"],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        body = response.json()
+        prefix = "Every job skill must belong to the selected subcategory. Invalid skill(s): "
+        self.assertEqual(body["required_skills_input"], [prefix + "Edging, Finishing."])
+        self.assertEqual(body["preferred_skills_input"], [prefix + "Finishing."])
+        params = {entry["path"][0]: entry["params"] for entry in body["localization"]}
+        self.assertEqual(
+            params,
+            {
+                # Two skills are called Finishing, so the name has no single id.
+                "required_skills_input": {
+                    "skills": [
+                        {"id": skills["Painting"].pk, "name": "Edging"},
+                        {"name": "Finishing"},
+                    ]
+                },
+                "preferred_skills_input": {
+                    "skills": [{"id": skills["Carpentry"].pk, "name": "Finishing"}]
+                },
+            },
+        )
+
 
 class JobPostListDetailTests(JobPostAPITestsBase):
     def setUp(self):
