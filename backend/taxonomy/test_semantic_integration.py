@@ -135,6 +135,27 @@ class SemanticIndexTestCase(TestCase):
         return [item["name"] for item in result[key]]
 
 
+class SharedNameTests(SemanticIndexTestCase):
+    """A name of two skills assigns neither, but denying it still holds both back."""
+
+    def setUp(self):
+        super().setUp()
+        for name, phrase in (("Pipe Fitting", "पुर्\u200dयाउने काम"), ("Leak Repair", "पुर्याउने काम")):
+            SkillAlias.objects.create(skill=self.skills[name], phrase=phrase, language=SkillAlias.Language.NEPALI)
+
+    def test_claimed_and_denied(self):
+        for name in ("Pipe Fitting", "Leak Repair"):
+            with self.subTest(name):
+                claimed = self.analyze("म पुर्याउने काम गर्छु", Provider([skill("पुर्याउने काम")]))
+                self.assertEqual(self.names(claimed), [])
+                self.assertIn("पुर्याउने काम", claimed["unresolved_terms"])
+                # The denied name may mean the skill that the other claim leads to.
+                claim, denial = skill(name.lower()), skill("deliver", "पुर्याउने काम", negated=True)
+                for skills in ([claim, denial], [denial, claim]):
+                    denied = self.analyze(f"I do {name.lower()} but I cannot deliver", Provider(skills))
+                    self.assertEqual(self.names(denied), [], denied)
+
+
 class NepaliPassageTests(SemanticIndexTestCase):
     """An alias in Devanagari may only answer queries in Devanagari."""
 

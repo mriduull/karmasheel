@@ -202,6 +202,12 @@ class JobTaxonomyInferenceView(APIView):
                 matched_terms.append(serialize_term(
                     skill, label, "job_text", method, 100, [], confident=True,
                 ))
+            for label in matcher.shared_labels_in(normalized_text):
+                choices = matcher.suggestions(label)
+                if choices:
+                    suggested_terms.append(serialize_term(
+                        choices[0][0], label, "job_text", "unmatched", choices[0][1], choices, confident=False,
+                    ))
 
         if not scores:
             return Response(

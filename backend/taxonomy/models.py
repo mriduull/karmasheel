@@ -139,6 +139,55 @@ class SkillAlias(models.Model):
         return f"{self.phrase} → {self.skill.name}"
 
 
+class DatasetAlias(models.Model):
+    """What became of one entry of a curated alias file.
+
+    The entry's ID in the file identifies it, never its text. Only a CREATED record
+    may point to an alias, so an alias that existed before is never owned. Whether
+    an administrator changed the alias is read by comparing it with this record; a
+    CREATED record without an alias means that somebody deleted it.
+    """
+
+    class Status(models.TextChoices):
+        CREATED = "CREATED", "Alias created by the loader"
+        EXISTING = "EXISTING", "An equal alias already existed"
+        DECLINED = "DECLINED", "Not loaded: administrator decision"
+        ROLLED_BACK = "ROLLED_BACK", "Alias removed by a rollback"
+
+    dataset = models.CharField(max_length=60)
+    entry_id = models.CharField(max_length=60)
+    status = models.CharField(max_length=20, choices=Status.choices)
+    reason = models.CharField(max_length=200, blank=True, default="")
+
+    # As loaded. Never updated when somebody edits the alias.
+    phrase = TaxonomyLabelField(max_length=150)
+    skill = models.ForeignKey(SkillTag, null=True, on_delete=models.SET_NULL, related_name="+")
+    load_id = models.UUIDField(null=True)
+
+    alias = models.OneToOneField(SkillAlias, null=True, on_delete=models.SET_NULL, related_name="dataset_entry")
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["dataset", "entry_id"]
+        verbose_name_plural = "dataset aliases"
+        constraints = [
+            models.UniqueConstraint(fields=["dataset", "entry_id"], name="unique_dataset_alias_entry"),
+            models.CheckConstraint(
+                condition=models.Q(status="CREATED") | models.Q(alias__isnull=True),
+                name="dataset_alias_owns_only_created",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(status="CREATED") | models.Q(load_id__isnull=False),
+                name="dataset_alias_created_has_load",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.dataset} {self.entry_id}: {self.phrase}"
+
+
 class UnmatchedSkillTerm(models.Model):
     """Free-text skill phrase that the normalization service could not
     confidently match, kept for admin review."""

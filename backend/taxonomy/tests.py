@@ -20,7 +20,7 @@ from .management.commands.seed_taxonomy import (
     validate_taxonomy_data,
 )
 from .models import Category, SkillAlias, SkillTag, Subcategory, UnmatchedSkillTerm
-from .services import normalize_skill_phrase, normalize_skill_phrases, preprocess_skill_phrase
+from .services import SkillMatcher, normalize_skill_phrase, normalize_skill_phrases, preprocess_skill_phrase
 
 
 User = get_user_model()
@@ -130,26 +130,25 @@ class NormalizeSkillPhraseTests(TestCase):
         self.assertEqual(result.method, "exact_name")
         self.assertEqual(result.confidence, 100.0)
 
-    def test_preprocessed_canonical_name_collision_uses_canonical_preference(self):
+    def test_preprocessed_canonical_name_collision_is_left_to_a_person(self):
         other_subcategory = Subcategory.objects.create(
             category=self.category,
             name="Delivery",
         )
-        less_established = SkillTag.objects.create(
+        SkillTag.objects.create(
             subcategory=other_subcategory,
             name="Cash On Delivery Handling",
         )
-        preferred = SkillTag.objects.create(
+        more_aliases = SkillTag.objects.create(
             subcategory=self.subcategory,
             name="Cash-On-Delivery Handling",
         )
-        SkillAlias.objects.create(skill=preferred, phrase="cod handling")
+        SkillAlias.objects.create(skill=more_aliases, phrase="cod handling")
 
         result = normalize_skill_phrase("Cash On Delivery Handling")
 
-        self.assertEqual(result.skill, preferred)
-        self.assertNotEqual(result.skill, less_established)
-        self.assertEqual(result.method, "exact_name")
+        self.assertEqual((result.skill, result.candidate, result.method), (None, None, "unmatched"))
+        self.assertEqual(len(SkillMatcher().suggestions("Cash On Delivery Handling")), 2)
 
     def test_exact_alias_match_romanized_nepali(self):
         """'ghar wiring' must resolve to 'House Wiring' (Week 2 demo requirement)."""

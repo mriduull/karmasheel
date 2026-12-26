@@ -117,11 +117,20 @@ class SkillMatcher:
             "subcategory__category"
         ).order_by("id")
         entries = [(skill, [_Label.from_text(skill.name), *aliases[skill.id]]) for skill in skills]
-        # Keep the established canonical preference for duplicate names across
-        # subcategories: most aliases, then oldest ID. Nepali aliases do not count,
-        # so adding them cannot change which skill an English name leads to.
+        # Only the order of lists: most aliases first, then oldest ID. It never decides
+        # which skill a shared name leads to. Nepali aliases do not count, so adding
+        # them cannot reorder existing results.
         entries.sort(key=lambda entry: -established[entry[0].id])
         return entries
+
+    @cached_property
+    def shared_labels(self):
+        """Normalized names and aliases that belong to more than one active skill."""
+        owners = defaultdict(set)
+        for skill, labels in self.entries:
+            for label in labels:
+                owners[label.normalized].add(skill.pk)
+        return {label for label, skills in owners.items() if len(skills) > 1}
 
     @cached_property
     def _exact(self):
@@ -167,12 +176,24 @@ class SkillMatcher:
         return sorted(matches, key=lambda skill: (skill.name.casefold(), skill.pk))
 
     def text_matches(self, normalized_text):
-        """Count a skill once, even if both its name and alias appear in a job."""
+        """Count a skill once, even if both its name and alias appear in a job.
+
+        A label that several skills share says nothing about which one is meant.
+        """
         for skill, labels in self.entries:
             for index, label in enumerate(labels):
                 if label.occurs_in(normalized_text):
+                    if label.normalized in self.shared_labels:
+                        continue
                     yield skill, label.text, "exact_alias" if index else "exact_name"
                     break
+
+    def shared_labels_in(self, normalized_text):
+        """Labels in the text that several skills have. A person must choose the skill."""
+        return sorted({
+            label.normalized for _, labels in self.entries for label in labels
+            if label.normalized in self.shared_labels and label.occurs_in(normalized_text)
+        })
 
     @staticmethod
     def _score_label(normalized, tokens, words, label):
@@ -205,9 +226,9 @@ class SkillMatcher:
 
         if DEVANAGARI.search(normalized):
             # One sign can change the trade: "कपडा काट्ने" cuts cloth and "कपाल
-            # काट्ने" cuts hair. Similar spelling is only a suggestion here;
-            # accepted spelling variants are aliases. A label with all the words
-            # (75 and up) comes before one that only looks similar.
+            # काट्ने" cuts hair. ``match`` never assigns by such a score; this
+            # only orders the suggestions. A label with all the words (75 and up)
+            # comes before one that only looks similar.
             if common < len(tokens):
                 related = min(max(related, score if score >= MIN_REVIEW_SIMILARITY else 0), 74.0)
             score = min(score, 80.0 if common == len(tokens) else 74.0)
@@ -272,6 +293,11 @@ class SkillMatcher:
         if not normalized:
             return SkillMatchResult(None, "unmatched", 0.0, normalized)
 
+        # A shared name is left to a person, without a leading candidate that an
+        # administrator could confirm by accident.
+        undecided = SkillMatchResult(None, "unmatched", 100.0, normalized)
+        if normalized in self.shared_labels:
+            return undecided
         exact = self._exact.get(normalized)
         if exact:
             skill, method = exact
@@ -279,7 +305,10 @@ class SkillMatcher:
 
         for prefix in EXACT_ACTION_PREFIXES:
             if normalized.startswith(prefix):
-                action = self._exact.get(normalized.removeprefix(prefix).strip())
+                named = normalized.removeprefix(prefix).strip()
+                if named in self.shared_labels:
+                    return undecided
+                action = self._exact.get(named)
                 if action:
                     return SkillMatchResult(action[0], "exact_action_phrase", 100.0, normalized, action[0])
 
@@ -290,8 +319,14 @@ class SkillMatcher:
         runner_up = ranked[1].score if len(ranked) > 1 else 0.0
         if threshold is None:
             threshold = getattr(settings, "SKILL_MATCH_THRESHOLD", DEFAULT_SKILL_MATCH_THRESHOLD)
-        if best.score >= threshold and best.score - runner_up >= DEFAULT_SKILL_MATCH_MIN_MARGIN:
-            method = "token_match" if best.score == 100 else "fuzzy"
+        same_words = best.score == 100  # Only equal words score 100, see _score_label.
+        if same_words and runner_up == 100:
+            return undecided
+        # Similar spelling never assigns a phrase with Devanagari, whatever the
+        # threshold: one sign can change the trade. A denial may still block by it.
+        may_assign = same_words or for_denial or not DEVANAGARI.search(normalized)
+        if may_assign and best.score >= threshold and best.score - runner_up >= DEFAULT_SKILL_MATCH_MIN_MARGIN:
+            method = "token_match" if same_words else "fuzzy"
             return SkillMatchResult(best.skill, method, best.score, normalized, best.skill)
         # Give reviewers the same leading suggestion the worker saw. Keep the
         # closest lexical candidate for diagnostics when no option was shown.

@@ -7,15 +7,17 @@ wider or narrower than a skill, are listed under ``review`` and never loaded.
 
 import json
 import unicodedata
+import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from django.contrib.admin.models import DELETION, LogEntry
 from django.db import transaction
+from django.utils import timezone
 
 from .contextual_validation import is_negated
-from .models import SkillAlias, SkillTag, UnmatchedSkillTerm
+from .models import DatasetAlias, SkillAlias, SkillTag, UnmatchedSkillTerm
 from .occupational_lexicon import QUALIFIERS
 from .services import DEVANAGARI, _tokens, preprocess_skill_phrase
 from .translations import _clean, _key, _paths, format_path
@@ -30,6 +32,8 @@ class AliasDataError(ValueError):
 
 @dataclass
 class AliasReport:
+    dataset: str = ""
+    load_id: uuid.UUID | None = None  # set when the load added aliases
     added: int = 0
     unchanged: int = 0
     skipped: list = field(default_factory=list)  # (phrase, skill path, reason)
@@ -42,15 +46,24 @@ def _phrase(value):
 
 
 def read_aliases(path=DEFAULT_ALIASES_FILE):
-    """``({key: (path, [phrase])}, review)``. Refuses a file with any unclear entry."""
+    """``(dataset, {key: (path, [(entry ID, phrase)])}, review)``. Refuses a file with any unclear entry."""
+    repeated = []
+
+    def unique(pairs):
+        repeated.extend({key for i, (key, _) in enumerate(pairs) if key in dict(pairs[:i])})
+        return dict(pairs)
+
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=unique)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise AliasDataError(f"Cannot read {path}: {exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("skills"), list) or not isinstance(data.get("review", []), list):
         raise AliasDataError("The file needs a list 'skills' and may have a list 'review'.")
+    dataset = data.get("dataset")
+    if not isinstance(dataset, str) or not 0 < len(dataset) <= DatasetAlias._meta.get_field("dataset").max_length:
+        raise AliasDataError("The file needs a short name 'dataset'. Keep it the same in every version.")
 
-    problems, review, held = [], [], {}
+    problems, review, held = [f"Used twice in one entry: {key}" for key in repeated], [], {}
     for entry in data.get("review", []):
         phrase = entry.get("phrase") if isinstance(entry, dict) else None
         if not isinstance(phrase, str) or not preprocess_skill_phrase(phrase) or entry.get("kind") not in REVIEW_KINDS:
@@ -59,19 +72,22 @@ def read_aliases(path=DEFAULT_ALIASES_FILE):
         review.append(entry)
         held[preprocess_skill_phrase(phrase)] = entry["kind"]
 
-    skills, owners, seen = {}, {}, set()
+    skills, owners, seen, ids = {}, {}, set(), set()
     for entry in data["skills"]:
         names = [entry.get(k) for k in ("category", "subcategory", "skill")] if isinstance(entry, dict) else [None]
         phrases = entry.get("aliases") if isinstance(entry, dict) else None
-        if not all(isinstance(n, str) and n.strip() for n in names) or not isinstance(phrases, list):
-            problems.append("An entry of 'skills' needs 'category', 'subcategory', 'skill' and a list 'aliases'.")
+        if not all(isinstance(n, str) and n.strip() for n in names) or not isinstance(phrases, dict):
+            problems.append("An entry of 'skills' needs 'category', 'subcategory', 'skill' and 'aliases' ({ID: phrase}).")
             continue
         skill_path = tuple(map(_clean, names))
         where = format_path(skill_path)
         if _key(skill_path) in skills:
             problems.append(f"Listed more than once: {where}")
         skills[_key(skill_path)] = (skill_path, [])
-        for phrase in phrases:
+        for entry_id, phrase in phrases.items():
+            if not 0 < len(entry_id) <= DatasetAlias._meta.get_field("entry_id").max_length or entry_id in ids:
+                problems.append(f"Empty, too long or repeated ID: {entry_id!r} ({where})")
+            ids.add(entry_id)
             if not isinstance(phrase, str) or not DEVANAGARI.search(phrase):
                 problems.append(f"Not a phrase in Devanagari: {phrase!r} ({where})")
                 continue
@@ -88,10 +104,10 @@ def read_aliases(path=DEFAULT_ALIASES_FILE):
             elif normalized in seen:
                 problems.append(f"Listed more than once: {phrase} ({where})")
             seen.add(normalized)
-            skills[_key(skill_path)][1].append(phrase)
+            skills[_key(skill_path)][1].append((entry_id, phrase))
     if problems:
         raise AliasDataError("\n".join(problems))
-    return skills, review
+    return dataset, skills, review
 
 
 def _deleted_in_admin():
@@ -130,11 +146,48 @@ def added_details(phrase, labels):
     ]
 
 
+def _refusals():
+    """``{normalized phrase: (skill ID or None, reason)}`` of terms that an administrator decided.
+
+    A user can reopen such a term, which only resets its status. The decision stands
+    until an administrator makes another one.
+    """
+    decided = UnmatchedSkillTerm.objects.exclude(status=UnmatchedSkillTerm.Status.PENDING, resolved_by=None)
+    refusals = {}
+    for term, status, resolved in decided.values_list("normalized_term", "status", "resolved_skill_id"):
+        if status == UnmatchedSkillTerm.Status.REJECTED:
+            resolved = None  # It may still name the skill of an earlier decision.
+        refusals[term] = resolved, (
+            "an administrator resolved this term differently" if resolved else "an administrator rejected this term"
+        )
+    return refusals
+
+
+def _refusal(refusals, phrase, skill_id):
+    resolved, reason = refusals.get(preprocess_skill_phrase(phrase), (skill_id, ""))
+    return "" if resolved == skill_id else reason
+
+
+def _admin_change(record, alias):
+    """What somebody did to an alias that the loader created, or an empty string."""
+    if alias is None:
+        return "this alias was deleted"
+    if alias.skill_id != record.skill_id:
+        return "this alias was given to another skill"
+    if (alias.phrase, alias.language) != (record.phrase, SkillAlias.Language.NEPALI):
+        return f"this alias was edited: {alias.phrase}"
+    return ""
+
+
 @transaction.atomic
 def load_aliases(path=DEFAULT_ALIASES_FILE, *, dry_run=False):
-    """Add the file's aliases. Never changes or deletes a row. All or nothing."""
-    entries, review = read_aliases(path)
-    report = AliasReport(review=review)
+    """Add the file's aliases. Never changes or deletes an alias. All or nothing.
+
+    ``DatasetAlias`` remembers every entry, so an entry that somebody edited, moved,
+    deleted or rejected is not added again.
+    """
+    dataset, entries, review = read_aliases(path)
+    report = AliasReport(review=review, dataset=dataset)
 
     by_key = defaultdict(list)
     for skill, skill_path in _paths(SkillTag):
@@ -145,52 +198,129 @@ def load_aliases(path=DEFAULT_ALIASES_FILE, *, dry_run=False):
 
     # Every label counts, also of inactive skills: they can be activated again.
     owners, reordered, labels = defaultdict(set), defaultdict(set), defaultdict(list)
+    aliases = SkillAlias.objects.in_bulk()
     for pk, label, language in (
         *((pk, name, None) for pk, name in SkillTag.objects.values_list("pk", "name")),
-        *SkillAlias.objects.values_list("skill_id", "phrase", "language"),
+        *((alias.skill_id, alias.phrase, alias.language) for alias in aliases.values()),
     ):
         normalized = preprocess_skill_phrase(label)
         owners[normalized].add(pk)
         reordered[_tokens(normalized)].add(pk)
         if language != SkillAlias.Language.NEPALI:
             labels[pk].append(label)
-    reviewed = {
-        term: (status, resolved) for term, status, resolved in UnmatchedSkillTerm.objects.exclude(
-            status=UnmatchedSkillTerm.Status.PENDING
-        ).values_list("normalized_term", "status", "resolved_skill_id")
+    refusals, deleted = _refusals(), _deleted_in_admin()
+    records = {record.entry_id: record for record in DatasetAlias.objects.filter(dataset=dataset)}
+    # IDs must be stable, but a decision also survives a file that numbers its entries anew.
+    decided = {
+        (preprocess_skill_phrase(record.phrase), record.skill_id) for record in records.values()
+        if record.status == DatasetAlias.Status.DECLINED
+        or record.status == DatasetAlias.Status.CREATED and _admin_change(record, aliases.get(record.alias_id))
     }
-    deleted = _deleted_in_admin()
 
-    new = []
+    new, changed = [], []
+
+    def remember(entry_id, status, phrase, skill, reason=""):
+        record = records.get(entry_id) or DatasetAlias(dataset=dataset, entry_id=entry_id)
+        values = {"status": status, "phrase": phrase, "skill_id": skill.pk, "reason": reason}
+        if record.pk is None or any(getattr(record, name) != value for name, value in values.items()):
+            for name, value in values.items():
+                setattr(record, name, value)
+            changed.append(record)
+        return record
+
     for key, (skill_path, phrases) in entries.items():
         if key not in by_key:
             report.unknown.append(skill_path)
             continue
         skill = by_key[key][0]
-        for phrase in phrases:
-            normalized = preprocess_skill_phrase(phrase)
-            status, resolved = reviewed.get(normalized, (None, None))
+        for entry_id, phrase in phrases:
+            normalized, record = preprocess_skill_phrase(phrase), records.get(entry_id)
+            status = record and record.status
+            same_entry = record is not None and (record.phrase, record.skill_id) == (phrase, skill.pk)
             others = (owners.get(normalized, set()) | reordered.get(_tokens(normalized), set())) - {skill.pk}
-            if skill.pk in owners.get(normalized, ()):
+            if status == DatasetAlias.Status.CREATED:
+                reason = _admin_change(record, aliases.get(record.alias_id))
+                if not reason and not same_entry:
+                    reason = "the file changed this entry. Roll it back before loading the new version"
+                if not reason:
+                    report.unchanged += 1
+                    continue
+            elif skill.pk in owners.get(normalized, ()):
                 report.unchanged += 1
+                remember(entry_id, DatasetAlias.Status.EXISTING, phrase, skill)
                 continue
-            if not skill.is_active:
+            elif status == DatasetAlias.Status.DECLINED:
+                reason = record.reason
+            elif status == DatasetAlias.Status.EXISTING and same_entry:
+                reason = "the equal alias that existed before the first load was changed or deleted"
+            elif reason := _refusal(refusals, phrase, skill.pk) or (
+                "an administrator deleted this alias" if (normalized, skill.name) in deleted
+                else "an administrator decided about this phrase under another entry ID" if (normalized, skill.pk) in decided
+                else ""
+            ):
+                remember(entry_id, DatasetAlias.Status.DECLINED, phrase, skill, reason)
+            elif not skill.is_active:
                 reason = "the skill is inactive"
             elif others:
                 reason = f"already leads to skill ID {', '.join(map(str, sorted(others)))}"
-            elif status == UnmatchedSkillTerm.Status.REJECTED:
-                reason = "an administrator rejected this term"
-            elif status == UnmatchedSkillTerm.Status.RESOLVED and resolved != skill.pk:
-                reason = "an administrator resolved this term differently"
-            elif (normalized, skill.name) in deleted:
-                reason = "an administrator deleted this alias"
             elif details := added_details(phrase, labels[skill.pk]):
                 reason = f"adds a detail to the skill: {', '.join(details)}"
             else:
-                new.append(SkillAlias(skill=skill, phrase=phrase, language=SkillAlias.Language.NEPALI))
+                alias = SkillAlias(skill=skill, phrase=phrase, language=SkillAlias.Language.NEPALI)
+                new.append((alias, remember(entry_id, DatasetAlias.Status.CREATED, phrase, skill)))
                 continue
             report.skipped.append((phrase, skill_path, reason))
     report.added = len(new)
+    if dry_run:
+        return report
+    if new:
+        report.load_id = uuid.uuid4()
+        SkillAlias.objects.bulk_create([alias for alias, _ in new])
+        for alias, record in new:
+            record.alias, record.load_id = alias, report.load_id
+    known = [record for record in changed if record.pk is not None]
+    DatasetAlias.objects.bulk_create([record for record in changed if record.pk is None])
+    for record in known:
+        record.save()
+    return report
+
+
+@dataclass
+class RollbackReport:
+    removed: list = field(default_factory=list)  # phrases
+    kept: list = field(default_factory=list)  # (phrase as loaded, reason)
+
+
+@transaction.atomic
+def rollback_aliases(dataset, *, load_id=None, dry_run=False):
+    """Delete the aliases that the loader created and nobody changed since. All or nothing.
+
+    Ownership comes from ``DatasetAlias`` only, never from the language or the text.
+    """
+    records = DatasetAlias.objects.filter(dataset=dataset, load_id__isnull=False)
+    if load_id is not None:
+        records = records.filter(load_id=load_id)
+    if not records.exists():
+        raise AliasDataError(f"No load of {dataset!r} is recorded{f' with ID {load_id}' if load_id else ''}.")
+
+    # Locked, so that an administrator's edit cannot slip in between check and deletion.
+    records = list(records.filter(status=DatasetAlias.Status.CREATED).select_for_update().order_by("pk"))
+    aliases = SkillAlias.objects.select_for_update().in_bulk([r.alias_id for r in records if r.alias_id])
+    refusals, report, removable, now = _refusals(), RollbackReport(), [], timezone.now()
+    for record in records:
+        if reason := _admin_change(record, aliases.get(record.alias_id)):
+            report.kept.append((record.phrase, reason))
+            continue
+        removable.append(record.alias_id)
+        report.removed.append(record.phrase)
+        # A term that was rejected while its alias existed must not come back with the next load.
+        record.reason = _refusal(refusals, record.phrase, record.skill_id)
+        record.status = DatasetAlias.Status.DECLINED if record.reason else DatasetAlias.Status.ROLLED_BACK
+        record.alias, record.updated_at = None, now
     if not dry_run:
-        SkillAlias.objects.bulk_create(new)
+        SkillAlias.objects.filter(pk__in=removable).delete()
+        DatasetAlias.objects.bulk_update(
+            [record for record in records if record.status != DatasetAlias.Status.CREATED],
+            ["status", "reason", "alias", "updated_at"],
+        )
     return report

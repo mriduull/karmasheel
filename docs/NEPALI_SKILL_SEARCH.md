@@ -30,13 +30,16 @@ task, so display names are never copied into the aliases.
 - Unicode is normalized to NFC. Vowel signs, virama and nasal marks are kept.
   Only the invisible joiners (ZWJ, ZWNJ) are dropped: पुर्‍याउने and पुर्याउने are one word.
 - **Similar spelling never assigns a Nepali phrase.** कपडा काट्ने (cloth) and कपाल
-  काट्ने (hair) differ by one letter. Look-alikes are only suggested, and accepted
-  spelling variants are listed as aliases. English and Romanized typos work as before.
+  काट्ने (hair) differ by one letter. Look-alikes are only suggested, whatever
+  `SKILL_MATCH_THRESHOLD` is, and accepted spelling variants are listed as aliases.
+  English and Romanized typos work as before.
+- **A name or alias that several skills share assigns none of them**, in any script.
+  All of them are suggested, and a person chooses. Labels are compared after
+  normalization, so two that differ only by an invisible joiner are shared.
 - The same words in another order match, and गर्ने ("to do") is ignored between words.
 - लुगा धुने मेसिन is a machine, not the task लुगा धुने, so a task followed by a word
   for a tool does not count.
-- Text in Latin letters is not compared with Nepali labels, and Nepali aliases do
-  not count when two skills share a name.
+- Text in Latin letters is not compared with Nepali labels.
   E5 queries without Devanagari skip the Nepali passages for the same reason. English and Romanized results stay the same.
 - There is no transliteration between the scripts.
 
@@ -46,30 +49,85 @@ as a place. The phrase still matches when typed as a skill.
 
 ## Loading the aliases
 
-```bash
-python manage.py load_nepali_aliases --dry-run   # report only
-python manage.py load_nepali_aliases
-python manage.py build_embedding_index --corpus local_skill
-```
-
-The loader only adds rows, all or none, and can be repeated. It refuses an unclear
-file: a phrase used for two skills, held for review, or that reads as a denial. It
-skips and reports a phrase
+`load_nepali_aliases` only adds rows, all or none, and can be repeated. It refuses an
+unclear file: a phrase used for two skills, held for review, or that reads as a denial.
+It skips and reports a phrase
 
 - that already leads to another skill, also with its words in another order;
-- that an administrator rejected, resolved differently, or deleted in the admin;
+- that an administrator edited, moved, deleted, rejected or resolved differently;
 - of an inactive skill;
 - that adds a detail (a material, place or object) no other label of the skill has.
   The checks on English text read all aliases, so "leaking tap" as an alias would
   let a tap pass for any leak.
 
-An alias whose text was **edited** in the admin cannot be recognized: the original
-phrase is added again. Reject it as an unmatched term, or remove it from the file.
+### Who owns an alias
 
-**New aliases make the `local_skill` index stale.** Until it is rebuilt, semantic
-retrieval leaves local skills out. Load and rebuild in one maintenance step.
-To undo: delete the aliases whose language is *Nepali (Devanagari)* and restore the
-previous index.
+Every entry of the file has an ID, such as `ne-0001`. `DatasetAlias` records what
+became of each entry, by dataset name and ID. **Never change the dataset name, or
+renumber or reuse an ID.** A corrected phrase keeps its ID.
+
+| Record | Meaning | Next load | Rollback |
+|---|---|---|---|
+| `CREATED`, alias unchanged | The loader made this alias | Nothing to do | Removes it |
+| `CREATED`, alias differs or is gone | Somebody edited, moved or deleted it | Skips it | Keeps it as it is |
+| `EXISTING` | An equal alias was there already | Nothing to do. Skips it if that alias is gone | Never touches it |
+| `DECLINED` | An administrator had rejected the phrase, resolved it differently or deleted it | Skips it, also when a user reopens the term | Never touches it |
+| `ROLLED_BACK` | A rollback removed the alias | Adds it again | Nothing to do |
+
+The database allows only a `CREATED` record to point to an alias. Aliases added by hand
+have no record. Records are read-only in the admin. To bring back an entry that was
+declined or deleted, add the alias by hand.
+
+To load a corrected phrase, or an entry that moved to another skill, roll back first.
+
+### Rolling back
+
+```bash
+python manage.py rollback_nepali_aliases --dry-run
+python manage.py rollback_nepali_aliases               # or --load ID for one load
+```
+
+It removes the aliases that the loader created and nobody changed since. It never goes
+by language or script. **Do not delete all aliases in Devanagari instead**: that would
+also delete the ones people added or corrected.
+
+## Rollout: one maintenance window
+
+Not carried out yet. It needs an alias file that a Nepali speaker with trade knowledge
+has approved. The aliases and the `local_skill` index must match, so **the backend stays
+stopped from step 3 to step 8**. The ESCO indexes are not touched. `INDEX_DIR` below is
+`EMBEDDINGS["INDEX_DIR"]`.
+
+1. **Before the window**, on a copy of the database: load the approved file, build the
+   index with `build_embedding_index --corpus local_skill --output DIR`, and note its
+   `corpus_content_hash`. The hash covers skill IDs, so the copy must be recent.
+2. **Dry run**: `load_nepali_aliases --file FILE --dry-run`. Read every skipped line. It needs
+   migration 0009, so run it on the copy.
+3. **Stop** the backend. Nothing may serve requests until step 8.
+4. **Back up and verify**: `pg_dump -Fc` and a test restore into a scratch database; copy
+   `INDEX_DIR/local_skill` and compare checksums. Note the `corpus_content_hash` in its `metadata.json`.
+5. **Migrate**: `migrate taxonomy`. 0008 changes the choices of a field; 0009 adds the
+   table `taxonomy_datasetalias`. No existing row changes.
+6. **Load**: repeat the dry run here, then `load_nepali_aliases --file FILE`. Note the load
+   ID and the hash it prints.
+7. **Index**: if the hash equals that of the prepared index, replace the directory
+   `INDEX_DIR/local_skill` with it. Otherwise run `build_embedding_index --corpus local_skill`.
+   Then check that `build_embedding_index --corpus local_skill --dry-run` prints the hash in
+   the installed `metadata.json`. If it does not, do not go on.
+8. **Start** the backend. `/api/readiness/` must answer `"status": "ready"` and
+   `"semantic": "ready"`. Try one search and one typed skill in each script.
+
+**To undo**, also with the backend stopped:
+
+1. `rollback_nepali_aliases --dry-run`, then without `--dry-run`. Note the hash it prints.
+2. If it equals the hash in the `metadata.json` of the backed-up index, restore that index.
+   It does not if administrators added or changed aliases or skills in the meantime.
+   Then keep their changes and rebuild with `build_embedding_index --corpus local_skill`.
+3. Check the hash as in step 7 and start the backend as in step 8.
+
+Keep the migrations. The previous code works with them, but do not reverse 0009: that
+deletes the record of who owns what. Restore the database backup only if the rollback itself fails,
+because it also loses everything that was saved after the backup.
 
 ## Checking
 

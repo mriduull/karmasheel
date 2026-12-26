@@ -4,25 +4,30 @@ import json
 import tempfile
 import unicodedata
 from io import StringIO
+from itertools import count
 from pathlib import Path
+from unittest import mock
 
 from django.contrib.admin.models import CHANGE, DELETION, LogEntry
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import SimpleTestCase, TestCase
+from django.db import IntegrityError, connection, transaction
+from django.test import SimpleTestCase, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
 from .contextual_validation import is_unsupported_specialization
-from .models import Category, SkillAlias, SkillTag, Subcategory, UnmatchedSkillTerm
-from .nepali_aliases import AliasDataError, load_aliases, read_aliases
+from .models import Category, DatasetAlias, SkillAlias, SkillTag, Subcategory, UnmatchedSkillTerm
+from .nepali_aliases import AliasDataError, load_aliases, read_aliases, rollback_aliases
 from .nlp_services import _deterministic_phrases
 from .services import (
     SkillMatcher,
     get_similar_skill_suggestions,
     normalize_skill_phrase,
     preprocess_skill_phrase,
+    record_skill_for_review,
 )
 
 
@@ -93,10 +98,59 @@ class MatchingTests(TestCase):
         for phrase in ("घर सफा गर्दिनँ", "घर सफा गर्ने आउँदैन", "घर सफा नगर्ने"):
             self.assertIsNone(self.match(phrase).skill, phrase)
 
-    def test_nepali_aliases_do_not_change_which_duplicate_name_wins(self):
+    def test_similar_nepali_spelling_is_review_only_at_every_threshold(self):
+        hair = make_skill("Haircutting", aliases=["कपाल काट्ने"])
+        make_skill("House Wiring", aliases=["house वायरिङ गर्ने काम"])
+        for threshold in (0, 50, 73.9, 74, 75, 80, 84, 85, 100):
+            for phrase in ("कपडा काट्ने", "कपाल काट्न", "काट्ने कपडा", "कपाल काट्ने काम", "house वायरिग गर्ने काम"):
+                with self.subTest(phrase, threshold=threshold), override_settings(SKILL_MATCH_THRESHOLD=threshold):
+                    self.assertIsNone(self.match(phrase).skill)
+                    self.assertIsNone(normalize_skill_phrase(phrase, threshold=threshold, record_unmatched=False).skill)
+            for phrase in ("कपाल काट्ने", "काट्ने कपाल"):
+                self.assertEqual(normalize_skill_phrase(phrase, threshold=threshold).skill, hair)
+        # The threshold still works for Latin letters.
+        self.assertIsNone(normalize_skill_phrase("house wirin", threshold=99, record_unmatched=False).skill)
+        self.assertEqual(normalize_skill_phrase("house wirin", threshold=74).skill.name, "House Wiring")
+
+    def test_a_shared_label_never_assigns_in_any_order(self):
+        text = "पुर्याउने काम"
+        one, two = ("One", "पुर्\u200dयाउने काम"), ("Two", "पुर्याउने काम")
+        for order in ((one, two), (two, one), (one, two, ("Three", "अर्को काम"))):
+            SkillTag.objects.all().delete()
+            for name, phrase in order:
+                make_skill(name, aliases=[phrase])
+            matcher = SkillMatcher()
+            for phrase in (one[1], text, "काम पुर्याउने"):
+                with self.subTest(phrase, order=order):
+                    result = self.match(phrase)
+                    self.assertEqual((result.skill, result.candidate, result.method), (None, None, "unmatched"))
+                    self.assertEqual({s.name for s, _ in matcher.suggestions(phrase)[:2]}, {"One", "Two"})
+            self.assertEqual(matcher.shared_labels, {text})
+            positive, unclear = _deterministic_phrases(f"म {text} गर्छु", matcher)
+            self.assertEqual((positive, {i["status"] for i in unclear}), ([], {"shared_name"}))
+            self.assertEqual({i["status"] for i in _deterministic_phrases(f"{text} आउँदैन", matcher)[1]}, {"negated"})
+            self.assertEqual(list(matcher.text_matches(preprocess_skill_phrase(text))), [])
+            answer = APIClient().post("/api/taxonomy/infer-job-category/", {
+                "title": text, "description": "", "required_skills": [text], "preferred_skills": []}, format="json").json()
+            self.assertEqual((answer["matched_terms"], answer["subcategory"], len(answer["suggested_terms"])), ([], None, 2))
+
+    def test_a_name_and_another_skills_alias_can_be_shared(self):
+        make_skill("Panel Work")
+        make_skill("Other", aliases=["panel-work"])
+        for phrase in ("panel work", "install panel work", "work panel"):
+            self.assertIsNone(self.match(phrase).skill, phrase)
+        self.assertEqual(self.match("other").method, "exact_name")
+
+    def test_equal_labels_of_one_skill_are_not_ambiguous(self):
+        skill = make_skill("Delivery", aliases=["पुर्\u200dयाउने काम", "पुर्याउने काम"])
+        self.assertEqual((self.match("पुर्याउने काम").skill, self.match("पुर्याउने काम").method), (skill, "exact_alias"))
+        self.assertEqual(self.match("काम पुर्याउने").skill, skill)
+
+    def test_a_shared_name_does_not_depend_on_the_number_of_aliases(self):
         first = make_skill("Packing", aliases=["packing goods"], subcategory="A")
         second = make_skill("Packing", aliases=["प्याक गर्ने", "प्याकिङ", "सामान प्याक"], subcategory="B")
-        self.assertEqual(self.match("packing").skill, first)
+        self.assertIsNone(self.match("packing").skill)
+        self.assertEqual(self.match("packing goods").skill, first)
         self.assertEqual(self.match("प्याकिङ").skill, second)
 
     def test_text_in_latin_letters_is_not_compared_with_nepali_labels(self):
@@ -143,16 +197,19 @@ class TextTests(TestCase):
         self.assertEqual(self.found("रेशमको इस्त्री गर्ने")[0], [])
 
 
-class LoaderTests(TestCase):
+class LoaderFixture:
     def setUp(self):
         self.skill = make_skill("House Cleaning", name_ne="घरको सरसफाइ", aliases=["home cleaning"])
         self.other = make_skill("Lawn Mowing", aliases=["चौर काट्ने"])
 
     def file(self, *skills, review=()):
         path = Path(tempfile.mkdtemp(dir=self.enterContext(tempfile.TemporaryDirectory()))) / "aliases.json"
+        ids = count(1)
         path.write_text(json.dumps({
+            "dataset": "test",
             "skills": [
-                {"category": "Trades", "subcategory": "Work", "skill": name, "aliases": aliases}
+                {"category": "Trades", "subcategory": "Work", "skill": name, "aliases":
+                    aliases if isinstance(aliases, dict) else {f"t{next(ids)}": phrase for phrase in aliases}}
                 for name, aliases in skills
             ], "review": list(review),
         }), encoding="utf-8")
@@ -161,11 +218,13 @@ class LoaderTests(TestCase):
     def rows(self):
         return list(SkillAlias.objects.order_by("pk").values())
 
+
+class LoaderTests(LoaderFixture, TestCase):
     def test_adds_only_once_and_changes_nothing_else(self):
         before, skills = self.rows(), list(SkillTag.objects.order_by("pk").values())
         path = self.file(("House Cleaning", ["घर  सफा गर्ने", "घर सफाइ"]))
         dry = load_aliases(path, dry_run=True)
-        self.assertEqual((dry.added, self.rows()), (2, before))
+        self.assertEqual((dry.added, dry.load_id, self.rows(), DatasetAlias.objects.count()), (2, None, before, 0))
         self.assertEqual(load_aliases(path).added, 2)
         self.assertEqual(self.rows()[:len(before)], before)
         self.assertEqual({(r["phrase"], r["language"]) for r in self.rows()[len(before):]},
@@ -236,6 +295,8 @@ class LoaderTests(TestCase):
             ([("House Cleaning", ["ghar safai"])], ()),
             ([("House Cleaning", ["घर सफा नगर्ने"])], ()),
             ([("House Cleaning", ["घ" * 151])], ()),
+            ([("House Cleaning", {"a": "घर सफाइ"}), ("Lawn Mowing", {"a": "चौर मिलाउने"})], ()),
+            ([("House Cleaning", {"": "घर सफाइ"})], ()),
             ([("House Cleaning", ["घर मिलाउने"])], held),
             ([("House Cleaning", ["घर सफाइ"])], [{"phrase": "घर", "kind": "maybe"}]),
         ):
@@ -246,6 +307,182 @@ class LoaderTests(TestCase):
         self.assertEqual(self.rows(), before)
 
 
+class ProvenanceTests(LoaderFixture, TestCase):
+    """Decisions of administrators last, and a rollback touches only what the loader made."""
+
+    PHRASES = {"a": "घर सफाइ", "b": "घर सफा गर्ने", "c": "घर पुछ्ने", "d": "घर बढार्ने"}
+
+    def setUp(self):
+        super().setUp()
+        self.boss = get_user_model().objects.create_superuser(username="boss", password="x")
+        self.client.force_login(self.boss)
+        self.path = self.file(("House Cleaning", self.PHRASES))
+
+    def alias(self, entry_id):
+        return DatasetAlias.objects.get(entry_id=entry_id).alias
+
+    def save_in_admin(self, alias, **changes):
+        values = {"phrase": alias.phrase, "skill": alias.skill_id, "language": alias.language, **changes}
+        response = self.client.post(f"/admin/taxonomy/skillalias/{alias.pk}/change/", values)
+        self.assertEqual(response.status_code, 302)
+
+    def state(self):
+        return self.rows(), list(DatasetAlias.objects.order_by("pk").values())
+
+    def reload_adds_nothing(self, *, skipped):
+        """Neither a dry run nor a load. Nothing is held in memory between the two."""
+        before = self.rows()
+        for dry_run in (True, False, False):
+            report = load_aliases(self.path, dry_run=dry_run)
+            self.assertEqual((report.added, len(report.skipped), self.rows()), (0, skipped, before))
+        return report
+
+    def test_first_and_repeated_load(self):
+        first = load_aliases(self.path)
+        self.assertEqual(set(DatasetAlias.objects.values_list("dataset", "status", "load_id")),
+                         {("test", "CREATED", first.load_id)})
+        before = self.state()
+        self.reload_adds_nothing(skipped=0)
+        self.assertEqual(self.state(), before)
+
+    def test_dry_runs_send_no_write(self):
+        def writes(action):
+            with CaptureQueriesContext(connection) as queries:
+                action()
+            return [q["sql"] for q in queries if q["sql"].split()[0] in ("INSERT", "UPDATE", "DELETE")]
+        self.assertEqual(writes(lambda: load_aliases(self.path, dry_run=True)), [])
+        load_aliases(self.path)
+        self.assertEqual(writes(lambda: rollback_aliases("test", dry_run=True)), [])
+
+    def test_edit_reassignment_and_deletion_last_and_survive_a_rollback(self):
+        load_aliases(self.path)
+        self.save_in_admin(self.alias("a"), phrase="घरको सफाइ")
+        self.save_in_admin(self.alias("b"), skill=self.other.pk)
+        self.alias("c").delete()  # not in the admin, so there is no log entry
+        report = self.reload_adds_nothing(skipped=3)
+        self.assertEqual([reason.split(":")[0] for _, _, reason in report.skipped],
+                         ["this alias was edited", "this alias was given to another skill", "this alias was deleted"])
+        before = self.rows()
+        self.assertEqual(rollback_aliases("test").removed, [self.PHRASES["d"]])
+        self.assertEqual(self.rows(), [row for row in before if row["phrase"] != self.PHRASES["d"]])
+        self.assertEqual(load_aliases(self.path).added, 1)  # only what the rollback removed
+        self.assertEqual({row["phrase"] for row in self.rows()}, {row["phrase"] for row in before})
+
+    def test_a_changed_language_counts_as_an_edit(self):
+        load_aliases(self.path)
+        self.save_in_admin(self.alias("a"), language="UNSPECIFIED")
+        self.assertEqual(len(rollback_aliases("test").kept), 1)
+
+    def test_decisions_last_when_the_file_changes(self):
+        load_aliases(self.path)
+        self.save_in_admin(self.alias("a"), phrase="घरको सफाइ")
+        self.alias("c").delete()
+        before = self.rows()
+        self.path = self.file(("House Cleaning", {**self.PHRASES, "a": "घर सफासुग्घर", "b": "घर माझ्ने"}))
+        self.assertIn("Roll it back", self.reload_adds_nothing(skipped=3).skipped[1][2])
+        renumbered = self.file(("House Cleaning", {f"new-{k}": v for k, v in self.PHRASES.items()}))
+        self.assertEqual((load_aliases(renumbered).added, self.rows()), (0, before))
+        # The renumbered entries found the aliases in place, so they own none of them.
+        self.assertFalse(DatasetAlias.objects.filter(entry_id__startswith="new-", status="CREATED").exists())
+
+    def test_rejection_lasts_when_a_user_reopens_the_term(self):
+        for text in (self.PHRASES["a"], self.PHRASES["b"]):
+            record_skill_for_review(text, user=self.boss)
+        # One of them was given to this skill before it was rejected.
+        UnmatchedSkillTerm.objects.filter(normalized_term=self.PHRASES["b"]).update(resolved_skill=self.skill)
+        self.client.post("/admin/taxonomy/unmatchedskillterm/", {
+            "action": "reject_unmatched_terms",
+            "_selected_action": list(UnmatchedSkillTerm.objects.values_list("pk", flat=True))})
+        self.assertEqual(UnmatchedSkillTerm.objects.filter(status="REJECTED").count(), 2)
+        self.assertEqual(load_aliases(self.path, dry_run=True).added, 2)
+        self.assertEqual(load_aliases(self.path).added, 2)
+        for text in (self.PHRASES["a"], self.PHRASES["b"]):
+            record_skill_for_review(text, user=self.boss)
+        self.assertEqual(UnmatchedSkillTerm.objects.filter(status="PENDING").count(), 2)
+        self.reload_adds_nothing(skipped=2)
+        UnmatchedSkillTerm.objects.all().delete()
+        self.reload_adds_nothing(skipped=2)
+
+    def test_rejected_and_reopened_before_the_first_load(self):
+        UnmatchedSkillTerm.objects.create(raw_term="x", normalized_term=self.PHRASES["a"], resolved_by=self.boss)
+        self.assertEqual(load_aliases(self.path).added, 3)
+
+    def test_rejected_after_the_load_does_not_return_after_a_rollback(self):
+        load_aliases(self.path)
+        UnmatchedSkillTerm.objects.create(raw_term="x", normalized_term=self.PHRASES["a"], status="REJECTED")
+        self.reload_adds_nothing(skipped=0)
+        self.assertEqual(len(rollback_aliases("test").removed), 4)
+        UnmatchedSkillTerm.objects.all().delete()
+        self.assertEqual(load_aliases(self.path).added, 3)
+
+    def test_an_alias_that_existed_before_is_never_owned(self):
+        before = SkillAlias.objects.create(skill=self.skill, phrase="घर\u200d सफाइ", language="NE")
+        self.assertEqual(load_aliases(self.path).added, 3)
+        record = DatasetAlias.objects.get(entry_id="a")
+        self.assertEqual((record.status, record.alias, record.load_id), ("EXISTING", None, None))
+        for status in ("EXISTING", "DECLINED", "ROLLED_BACK"):
+            with self.subTest(status), self.assertRaises(IntegrityError), transaction.atomic():
+                DatasetAlias.objects.filter(pk=record.pk).update(status=status, alias=before)
+        rollback_aliases("test")
+        self.assertTrue(SkillAlias.objects.filter(pk=before.pk).exists())
+        load_aliases(self.path)
+        before.delete()
+        self.reload_adds_nothing(skipped=1)
+
+    def test_rollback_of_a_mixed_taxonomy(self):
+        by_hand = {SkillAlias.objects.create(skill=self.skill, phrase="घर टल्काउने", language="NE").pk}
+        load_aliases(self.path)
+        by_hand.add(SkillAlias.objects.create(skill=self.skill, phrase="घर चम्काउने", language="NE").pk)
+        # Deleted, then added again by hand: the loader does not own the new one.
+        self.alias("c").delete()
+        by_hand.add(SkillAlias.objects.create(skill=self.skill, phrase=self.PHRASES["c"], language="NE").pk)
+        self.save_in_admin(self.alias("a"), phrase="घरको सफाइ")
+        kept = by_hand | {self.alias("a").pk} | set(SkillAlias.objects.exclude(language="NE").values_list("pk", flat=True))
+        kept.add(SkillAlias.objects.get(phrase="चौर काट्ने").pk)
+        before = self.state()
+        dry = rollback_aliases("test", dry_run=True)
+        self.assertEqual(self.state(), before)
+        report = rollback_aliases("test")
+        self.assertEqual((report.removed, report.kept), (dry.removed, dry.kept))
+        self.assertEqual((len(report.removed), len(report.kept)), (2, 2))
+        self.assertEqual(self.rows(), [row for row in before[0] if row["id"] in kept])
+        self.assertEqual(rollback_aliases("test").removed, [])
+
+    def test_rollback_of_one_load(self):
+        first = load_aliases(self.file(("House Cleaning", {"a": self.PHRASES["a"]})))
+        second = load_aliases(self.path)
+        out = StringIO()
+        call_command("rollback_nepali_aliases", dataset="test", load=str(second.load_id), stdout=out)
+        self.assertIn("3 removed, 0 left", out.getvalue())
+        self.assertIn("corpus_content_hash=", out.getvalue())
+        self.assertEqual(self.alias("a").phrase, self.PHRASES["a"])
+        self.assertEqual(len(rollback_aliases("test", load_id=first.load_id).removed), 1)
+        for options in ({"dataset": "other"}, {"dataset": "test", "load": "00000000-0000-0000-0000-000000000000"}):
+            with self.assertRaises(CommandError):
+                call_command("rollback_nepali_aliases", **options)
+
+    def test_a_failure_saves_nothing(self):
+        before = self.state()
+        with mock.patch.object(DatasetAlias.objects, "bulk_create", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            load_aliases(self.path)
+        self.assertEqual(self.state(), before)
+        load_aliases(self.path)
+        before = self.state()
+        with mock.patch.object(DatasetAlias.objects, "bulk_update", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            rollback_aliases("test")
+        self.assertEqual(self.state(), before)
+
+    def test_records_are_read_only_in_the_admin(self):
+        load_aliases(self.path)
+        record = DatasetAlias.objects.get(entry_id="a")
+        page = f"/admin/taxonomy/datasetalias/{record.pk}"
+        self.assertContains(self.client.get("/admin/taxonomy/datasetalias/"), "घर सफाइ")
+        self.assertEqual(self.client.post(f"{page}/delete/", {"post": "yes"}).status_code, 403)
+        before = self.state()[1]
+        self.client.post(f"{page}/change/", {"status": "EXISTING", "phrase": "x"})
+        self.assertEqual([{**r, "updated_at": 0} for r in self.state()[1]], [{**r, "updated_at": 0} for r in before])
+
+
 class SeededTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -253,14 +490,14 @@ class SeededTests(TestCase):
         call_command("load_taxonomy_translations", stdout=StringIO())
         cls.before = list(SkillAlias.objects.order_by("pk").values())
         cls.report = load_aliases()
-        cls.entries, cls.review = read_aliases()
+        _, cls.entries, cls.review = read_aliases()
 
     def test_every_alias_loads_and_leads_to_its_skill(self):
         self.assertEqual((self.report.skipped, self.report.unknown), ([], []))
         self.assertEqual(list(SkillAlias.objects.order_by("pk").values())[:len(self.before)], self.before)
         matcher = SkillMatcher()
         for path, phrases in self.entries.values():
-            for phrase in phrases:
+            for _, phrase in phrases:
                 result = normalize_skill_phrase(phrase, matcher=matcher, record_unmatched=False)
                 self.assertEqual((result.skill and result.skill.name, result.method), (path[2], "exact_alias"), phrase)
 
@@ -285,7 +522,7 @@ class SeededTests(TestCase):
     def test_aliases_that_leave_out_a_stated_detail_are_known(self):
         """These still match when typed alone. In a sentence the detail check holds them back."""
         missing = {
-            phrase for path, phrases in self.entries.values() for phrase in phrases
+            phrase for path, phrases in self.entries.values() for _, phrase in phrases
             if is_unsupported_specialization(phrase, phrase, path[2])
         }
         place = {phrase for phrase in missing if any(word.endswith("मा") for word in phrase.split())}

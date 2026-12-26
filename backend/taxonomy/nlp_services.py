@@ -49,6 +49,7 @@ MAX_DEFINITION_CHARS, MAX_ALL_DEFINITION_CHARS = 140, 1400
 # A known phrase in the text whose skill is more specific than the text. Unlike a
 # negated or uncertain one, it does not block the skill for other phrases.
 UNSUPPORTED = "unsupported_specialization"
+SHARED = "shared_name"  # several skills have the stated name
 MAX_LEXICAL_ESCO = 5  # lexical ESCO candidates per skill, exact names included
 CONTRADICTION = "contradictory_provider_claims"
 # Review-only: a denied claim may mean the same skill, or that could not be checked.
@@ -140,6 +141,8 @@ def _deterministic_phrases(text, matcher):
                 or leaves_out_detail(source_text, str(phrase), " ".join(label.text for label in labels))
             ):
                 status = UNSUPPORTED
+            if status == "positive" and candidate in matcher.shared_labels:
+                status = SHARED
             if status == "positive":
                 matches.append(_serialize_local(skill, "exact_text", phrase))
                 break
@@ -498,7 +501,7 @@ def _analyze_occupational_text(text, *, context="worker", provider=None):
     esco_skills = []
     unresolved = [*extraction.unresolved_terms, *(item["phrase"] for item in deterministic_suppressed)]
     negated = []
-    suppressed_by_id = {item["id"]: item for item in deterministic_suppressed if item["status"] != UNSUPPORTED}
+    suppressed_by_id = {item["id"]: item for item in deterministic_suppressed if item["status"] not in (UNSUPPORTED, SHARED)}
     ambiguity_requests = []
     ambiguity_context = {}
     contextual_skills = []

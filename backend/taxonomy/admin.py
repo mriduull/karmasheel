@@ -3,6 +3,7 @@ from django.contrib import admin
 from django.utils import timezone
 
 from .models import (
+    DatasetAlias,
     Category,
     EscoDatasetRelease,
     EscoISCOGroup,
@@ -193,6 +194,16 @@ class ImportedEscoAdmin(admin.ModelAdmin):
 
     def get_readonly_fields(self, request, obj=None):
         return tuple(field.name for field in self.model._meta.fields)
+
+
+@admin.register(DatasetAlias)
+class DatasetAliasAdmin(ImportedEscoAdmin):
+    """Read only: a changed record could give a rollback an alias it does not own."""
+
+    list_display = ("entry_id", "phrase", "skill", "status", "alias", "reason", "updated_at")
+    list_filter = ("dataset", "status")
+    search_fields = ("entry_id", "phrase", "skill__name", "alias__phrase")
+    list_select_related = ("skill", "alias__skill")
 
 
 @admin.register(EscoDatasetRelease)
