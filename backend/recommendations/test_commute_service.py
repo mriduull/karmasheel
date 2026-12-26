@@ -37,6 +37,7 @@ from .geoapify_routing import RouteStatus
 from .models import CachedRoute, CommuteUse, RouteClaim, RouteRequest, RoutingRevision
 from .test_route_service import POLICY, ROUTING, Provider, _child
 
+LOCK_NOT_AVAILABLE = "55P03"  # PostgreSQL; a deadlock is 40P01
 HOME = Decimal("27.712345"), Decimal("85.324567")
 
 
@@ -765,7 +766,14 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
                           Application, Rating)
         }
 
-    def seed_again(self, saved=None):
+    def marketplace(self):
+        """The same for the demo marketplace, which has no workers of its own."""
+
+        call_command("seed_demo_jobs", force=True, stdout=StringIO())
+        return self.worker, JobPost.objects.filter(
+            employer__user__username__startswith="demo_marketplace_employer_").earliest("pk")
+
+    def seed_again(self, saved=None, command="seed_demo", **options):
         """A process that seeds once more: ``(go, done, errors)``. ``saved`` follows each saved account."""
 
         errors, real = self.context.Queue(), User.save
@@ -778,7 +786,7 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
         def work():
             try:
                 with patch.object(User, "save", save):
-                    call_command("seed_demo", force=True, skip_taxonomy=True, stdout=StringIO())
+                    call_command(command, force=True, stdout=StringIO(), **options)
                 errors.put(None)
             except Exception as error:
                 errors.put(repr(error))
@@ -788,64 +796,103 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
         return *self.process(work), errors
 
     @contextmanager
-    def noting(self, messages):
-        """Collects database errors. Waits for the whole command, so that only a deadlock is one."""
+    def noting(self, codes, timeout=60_000):
+        """Collects the codes of database errors.
+
+        By default routing waits for the whole command, so that only a deadlock is one.
+        """
 
         def query(execute, *args):
             try:
                 return execute(*args)
             except Exception as error:
-                messages.append(str(error).splitlines()[0])
+                codes.append(error.__cause__.sqlstate)
                 raise
 
-        with patch.object(route_service, "LOCK_TIMEOUT_MILLISECONDS", 60_000), connection.execute_wrapper(query):
+        with patch.object(route_service, "LOCK_TIMEOUT_MILLISECONDS", timeout), connection.execute_wrapper(query):
             yield
 
-    def test_seeding_the_demo_again_and_routing_do_not_block_each_other(self):
-        """The seed command writes accounts before profiles, and routing locks them the other way round."""
-
-        worker, job = self.demo()
-        before = self.demo_rows()
-        ask = {
-            "worker": lambda: worker_commutes(worker.user, [job.pk], transport=self.provider.transport),
+    def ask(self, worker, job):
+        return {
+            "worker": lambda: worker_commutes(worker.user, [job.pk], transport=self.provider.transport)[0],
             "employer": lambda: employer_commutes(
-                job.employer.user, job.pk, [worker.pk], transport=self.provider.transport),
+                job.employer.user, job.pk, [worker.pk], transport=self.provider.transport)[0],
         }
-        for context, commutes in ask.items():
+
+    def check_seeding_again(self, worker, job, account, **command):
+        """Routing starts when the command has just saved ``account``, and both must finish."""
+
+        before = self.demo_rows()
+        for context, commute in self.ask(worker, job).items():
             with self.subTest(context=context):
-                reached, messages = self.context.Event(), []
+                reached, codes = self.context.Event(), []
 
                 def saved(user):
-                    if user.pk == worker.user_id:
+                    if user.pk == account:
                         reached.set()
                         time.sleep(0.5)  # routing gets as far as it can
 
-                go, done, errors = self.seed_again(saved)
+                go, done, errors = self.seed_again(saved, **command)
                 go.set()
                 self.assertTrue(reached.wait(20))
-                with self.noting(messages):
-                    commute, = commutes()
-                self.assertEqual((errors.get(timeout=30), messages, commute.status), (None, [], RouteStatus.OK))
+                with self.noting(codes):
+                    status = commute().status
+                self.assertEqual((errors.get(timeout=30), codes, status), (None, [], RouteStatus.OK))
                 self.assertTrue(done.wait(10))
                 self.assertEqual(self.demo_rows(), before)
 
-    def test_routing_all_the_time_while_the_demo_is_seeded_again(self):
-        worker, job = self.demo()
+    def check_routing_while_seeding_again(self, worker, job, **command):
         before = self.demo_rows()
-        go, done, errors = self.seed_again()
+        go, done, errors = self.seed_again(**command)
         go.set()
-        seen, messages = set(), []
-        with self.noting(messages):
+        seen, codes = set(), []
+        with self.noting(codes):
             while not done.is_set():
                 CachedRoute.objects.all().delete()  # so that a permission is needed each time
-                for commute in (
-                    *worker_commutes(worker.user, [job.pk], transport=self.provider.transport),
-                    *employer_commutes(job.employer.user, job.pk, [worker.pk], transport=self.provider.transport),
-                ):
-                    seen.add(str(commute.status))
+                seen.update(str(commute().status) for commute in self.ask(worker, job).values())
         self.assertIsNone(errors.get(timeout=30))
-        self.assertEqual((seen, messages), ({"ok"}, []))
+        self.assertEqual((seen, codes), ({"ok"}, []))
         self.assertEqual(self.demo_rows(), before)
+
+    # The seed commands write accounts first, and routing locks them last.
+
+    def test_seeding_the_demo_again_and_routing_do_not_block_each_other(self):
+        worker, job = self.demo()
+        self.check_seeding_again(worker, job, worker.user_id, skip_taxonomy=True)
+
+    def test_seeding_the_marketplace_again_and_routing_do_not_block_each_other(self):
+        worker, job = self.marketplace()
+        self.check_seeding_again(worker, job, job.employer.user_id, command="seed_demo_jobs")
+
+    def test_routing_all_the_time_while_the_demo_is_seeded_again(self):
+        self.check_routing_while_seeding_again(*self.demo(), skip_taxonomy=True)
+
+    def test_routing_all_the_time_while_the_marketplace_is_seeded_again(self):
+        self.check_routing_while_seeding_again(*self.marketplace(), command="seed_demo_jobs")
+
+    def test_routing_gives_up_during_a_long_seeding_and_sends_nothing(self):
+        """The usual end of a long wait: a lock timeout, which is no deadlock."""
+
+        for command, (worker, job) in (("seed_demo", self.demo()), ("seed_demo_jobs", self.marketplace())):
+            with self.subTest(command=command):
+                before = self.demo_rows()
+                reached, resume = self.context.Event(), self.context.Event()
+
+                def saved(user):
+                    reached.set()
+                    resume.wait(20)
+
+                go, done, errors = self.seed_again(saved, command)
+                go.set()
+                self.assertTrue(reached.wait(20))
+                codes = []
+                with self.noting(codes, timeout=300):
+                    commute = self.ask(worker, job)["employer"]()
+                resume.set()
+                self.assertEqual((commute.status, commute.distance_metres), (RouteStatus.UNAVAILABLE, None))
+                self.assertEqual((set(codes), self.provider.requests), ({LOCK_NOT_AVAILABLE}, []))
+                self.assertIsNone(errors.get(timeout=30))
+                self.assertEqual(self.demo_rows(), before)
 
     def test_simultaneous_permissions_make_one_row(self):
         worker = self.person("new", agrees=False)
