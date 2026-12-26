@@ -1,5 +1,8 @@
+import { Trans, useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import type { MissingSkillAdvisory } from '@/types/recommendation'
+import { StoredText } from '@/components/primitives/StoredText'
+import { textLanguage } from '@/i18n/language'
 
 interface MissingSkillRowProps {
   advisory: MissingSkillAdvisory
@@ -16,12 +19,18 @@ interface MissingSkillRowProps {
  * close to qualifying for," with links to the specific jobs it would help
  * unlock. */
 export function MissingSkillRow({ advisory, jobTitleById }: MissingSkillRowProps) {
+  const { t } = useTranslation()
   return (
     <div className="rounded-md border border-text-secondary/10 bg-surface p-4 shadow-card">
       <p className="text-base text-text-primary">
-        <span className="font-semibold">{advisory.skill.name}</span> — needed for{' '}
-        {advisory.missing_frequency} job{advisory.missing_frequency === 1 ? '' : 's'} you're close to
-        qualifying for.
+        <Trans
+          i18nKey="recommendations.opportunities.neededFor"
+          count={advisory.missing_frequency}
+          values={{ skill: advisory.skill.name }}
+          components={{
+            skill: <span className="font-semibold" lang={textLanguage(advisory.skill.name)} />,
+          }}
+        />
       </p>
       {advisory.job_ids.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
@@ -31,7 +40,9 @@ export function MissingSkillRow({ advisory, jobTitleById }: MissingSkillRowProps
               to={`/jobs/${jobId}`}
               className="text-sm font-semibold text-brand-primary hover:underline"
             >
-              {jobTitleById.get(jobId) ?? `Job #${jobId}`}
+              <StoredText>
+                {jobTitleById.get(jobId) ?? t('recommendations.opportunities.jobNumber', { id: jobId })}
+              </StoredText>
             </Link>
           ))}
         </div>

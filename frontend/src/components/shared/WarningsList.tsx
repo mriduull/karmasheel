@@ -1,4 +1,5 @@
 import { AlertTriangle } from 'lucide-react'
+import { StoredText } from '@/components/primitives/StoredText'
 
 interface WarningsListProps {
   warnings: string[]
@@ -16,7 +17,7 @@ export function WarningsList({ warnings }: WarningsListProps) {
       {warnings.map((warning) => (
         <li key={warning} className="flex items-start gap-2 text-sm text-warning-text">
           <AlertTriangle size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
-          <span>{warning}</span>
+          <StoredText>{warning}</StoredText>
         </li>
       ))}
     </ul>

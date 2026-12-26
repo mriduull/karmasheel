@@ -1,3 +1,5 @@
+import type { TFunction } from 'i18next'
+import { UNNAMED_PLACE } from './address'
 import type { LocationSearchResult } from '@/types/location'
 
 /**
@@ -111,7 +113,7 @@ function toSearchResult(props: Record<string, unknown>): LocationSearchResult | 
 
   const formatted = asString(props.formatted) ?? ''
   const primaryLabel =
-    asString(props.name) ?? asString(props.address_line1) ?? asString(props.street) ?? (formatted || 'Unnamed place')
+    asString(props.name) ?? asString(props.address_line1) ?? asString(props.street) ?? (formatted || UNNAMED_PLACE)
   const secondaryLabel =
     asString(props.address_line2) ??
     [asString(props.city) ?? asString(props.county), asString(props.state), asString(props.country)]
@@ -208,20 +210,17 @@ export async function reverseGeocode(
 
 /** Never exposes the raw Geoapify/network error to the UI — every
  * message here is plain language, safe to show directly. */
-export function toFriendlyGeoapifyMessage(error: unknown): string {
+export function toFriendlyGeoapifyMessage(error: unknown, t: TFunction): string {
   if (error instanceof GeoapifyError) {
     switch (error.kind) {
       case 'missing_key':
       case 'auth':
-        return 'Location search is not available right now.'
+        return t('location.searchError.unavailable')
       case 'quota':
-        return 'Location search is busy right now — please try again shortly.'
+        return t('location.searchError.busy')
       case 'network':
-        return 'Could not reach location search. You can still choose a point on the map.'
-      case 'invalid_response':
-      case 'unknown':
-        return 'We could not complete that location search.'
+        return t('location.searchError.unreachable')
     }
   }
-  return 'We could not complete that location search.'
+  return t('location.searchError.failed')
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { validationKey, type ValidationKey } from '@/i18n/messages'
 import { nonEmptyString, optionalNonNegativeNumberString } from './common'
 
 /**
@@ -15,22 +16,25 @@ import { nonEmptyString, optionalNonNegativeNumberString } from './common'
  * - `category`/`subcategory`: required foreign keys.
  */
 export const jobBasicsSchema = z.object({
-  title: nonEmptyString('Title').max(150, 'Must be at most 150 characters.'),
-  description: nonEmptyString('Description'),
-  category: z.string().min(1, 'Choose a category.'),
-  subcategory: z.string().min(1, 'Choose a subcategory.'),
+  title: nonEmptyString('validation.jobTitleRequired').max(150, validationKey('validation.tooLong150')),
+  description: nonEmptyString('validation.jobDescriptionRequired'),
+  category: z.string().min(1, validationKey('validation.categoryRequired')),
+  subcategory: z.string().min(1, validationKey('validation.subcategoryRequired')),
 })
 
 export type JobBasicsFormValues = z.infer<typeof jobBasicsSchema>
 
-const requiredNonNegativeIntString = (label: string, { min = 0 }: { min?: number } = {}) =>
+const requiredNonNegativeIntString = (
+  messages: { missing: ValidationKey; invalid: ValidationKey },
+  { min = 0 }: { min?: number } = {},
+) =>
   z
     .string()
     .trim()
-    .min(1, `${label} is required.`)
+    .min(1, messages.missing)
     .refine(
       (value) => !Number.isNaN(Number(value)) && Number(value) >= min && Number.isInteger(Number(value)),
-      { message: min > 0 ? `${label} must be at least ${min}.` : `${label} must be zero or more.` },
+      { message: messages.invalid },
     )
 
 /**
@@ -75,15 +79,21 @@ export const jobTermsSchema = z.object({
   wage_amount: z
     .string()
     .trim()
-    .min(1, 'Wage amount is required.')
+    .min(1, validationKey('validation.wageAmountRequired'))
     .refine((value) => !Number.isNaN(Number(value)) && Number(value) >= 0, {
-      message: 'Must be zero or more.',
+      message: validationKey('validation.wageAmountNegative'),
     }),
   work_type: z.enum(['FULL_TIME', 'PART_TIME', 'CONTRACT', 'ONE_TIME']),
-  required_experience_years: requiredNonNegativeIntString('Required experience (years)'),
-  number_of_workers_required: requiredNonNegativeIntString('Number of workers needed', { min: 1 }),
+  required_experience_years: requiredNonNegativeIntString({
+    missing: 'validation.requiredExperienceRequired',
+    invalid: 'validation.requiredExperienceWhole',
+  }),
+  number_of_workers_required: requiredNonNegativeIntString(
+    { missing: 'validation.workersRequired', invalid: 'validation.workersMinimum' },
+    { min: 1 },
+  ),
   scheduled_datetime: z.string().trim(),
-  duration_days: optionalNonNegativeNumberString('Duration (days)', { integer: true }),
+  duration_days: optionalNonNegativeNumberString('validation.durationWhole', { integer: true }),
   application_deadline: z.string().trim(),
 })
 

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { validationKey } from '@/i18n/messages'
 import { optionalNonNegativeNumberString } from './common'
 
 /**
@@ -22,10 +23,10 @@ export const workerBasicsSchema = z.object({
   experience_years: z
     .string()
     .trim()
-    .min(1, 'Years of experience is required.')
+    .min(1, validationKey('validation.experienceRequired'))
     .refine(
       (value) => !Number.isNaN(Number(value)) && Number(value) >= 0 && Number.isInteger(Number(value)),
-      { message: 'Enter a whole number, zero or more.' },
+      { message: validationKey('validation.experienceWhole') },
     ),
 })
 
@@ -40,8 +41,8 @@ export type WorkerBasicsFormValues = z.infer<typeof workerBasicsSchema>
  */
 export const workerAvailabilitySchema = z.object({
   is_available: z.boolean(),
-  expected_wage: optionalNonNegativeNumberString('Expected wage'),
-  preferred_travel_radius_km: optionalNonNegativeNumberString('Preferred travel radius', {
+  expected_wage: optionalNonNegativeNumberString('validation.expectedWageNegative'),
+  preferred_travel_radius_km: optionalNonNegativeNumberString('validation.travelRadiusWhole', {
     integer: true,
   }),
 })
@@ -60,6 +61,6 @@ export const skillPhraseKey = (phrase: string) =>
 export const skillPhraseSchema = z
   .string()
   .trim()
-  .min(1, 'Enter a skill.')
-  .max(150, 'Must be at most 150 characters.')
-  .regex(/\p{L}/u, 'Enter a skill containing at least one letter.')
+  .min(1, validationKey('validation.skillRequired'))
+  .max(150, validationKey('validation.tooLong150'))
+  .regex(/\p{L}/u, validationKey('validation.skillLetters'))

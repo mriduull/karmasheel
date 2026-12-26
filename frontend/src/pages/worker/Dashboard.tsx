@@ -1,9 +1,10 @@
+import { Trans, useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { Briefcase, ClipboardList, FileText, Lightbulb, Star, TrendingUp, User } from 'lucide-react'
 import { useAuthStore } from '@/state/authStore'
 import { useWorkerProfile } from '@/hooks/useWorkerProfile'
 import { useMyApplications } from '@/hooks/useMyApplications'
-import { ApiError, toBannerMessage } from '@/api/errors'
+import { failureMessage } from '@/api/errors'
 import { PageContainer } from '@/components/primitives/PageContainer'
 import { SkeletonCard } from '@/components/primitives/SkeletonCard'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
@@ -11,14 +12,14 @@ import { ProfileReadinessBanner } from '@/components/shared/ProfileReadinessBann
 import { ApplicationSummaryCard } from '@/components/shared/ApplicationSummaryCard'
 
 const SHORTCUTS = [
-  { to: '/worker/profile', label: 'Complete / Edit Profile', icon: User },
-  { to: '/jobs', label: 'Browse Jobs', icon: Briefcase },
-  { to: '/worker/applications', label: 'My Applications', icon: ClipboardList },
-  { to: '/worker/recommendations', label: 'Recommended Jobs', icon: TrendingUp },
-  { to: '/worker/opportunities', label: 'Opportunity Advisory', icon: Lightbulb },
-  { to: '/worker/cv', label: 'Your CV', icon: FileText },
-  { to: '/worker/ratings', label: 'Your Ratings', icon: Star },
-]
+  { to: '/worker/profile', label: 'dashboard.worker.editProfile', icon: User },
+  { to: '/jobs', label: 'dashboard.worker.browseJobs', icon: Briefcase },
+  { to: '/worker/applications', label: 'dashboard.worker.applications', icon: ClipboardList },
+  { to: '/worker/recommendations', label: 'dashboard.worker.recommendations', icon: TrendingUp },
+  { to: '/worker/opportunities', label: 'dashboard.worker.opportunities', icon: Lightbulb },
+  { to: '/worker/cv', label: 'dashboard.worker.cv', icon: FileText },
+  { to: '/worker/ratings', label: 'dashboard.worker.ratings', icon: Star },
+] as const
 
 /**
  * Two independent data sections (profile, applications) — each with its
@@ -30,6 +31,7 @@ const SHORTCUTS = [
  * invented analytics/notifications/charts.
  */
 export function WorkerDashboard() {
+  const { t } = useTranslation()
   const user = useAuthStore((state) => state.user)
   const profileQuery = useWorkerProfile()
   const applicationsQuery = useMyApplications()
@@ -37,18 +39,18 @@ export function WorkerDashboard() {
   return (
     <PageContainer>
       <h1 className="text-2xl font-semibold text-text-primary">
-        Welcome, <span className="break-all">{user?.display_name || user?.full_name || user?.username}</span>
+        <Trans
+          i18nKey="dashboard.welcome"
+          values={{ name: user?.display_name || user?.full_name || user?.username || '' }}
+          components={{ name: <span className="break-all" /> }}
+        />
       </h1>
 
       <div className="mt-6">
         {profileQuery.isLoading && <SkeletonCard />}
         {profileQuery.isError && (
           <ErrorBanner
-            message={
-              profileQuery.error instanceof ApiError
-                ? toBannerMessage(profileQuery.error)
-                : 'Something went wrong — please try again.'
-            }
+            message={failureMessage(profileQuery.error, t)}
             onRetry={() => profileQuery.refetch()}
           />
         )}
@@ -65,22 +67,18 @@ export function WorkerDashboard() {
               className="flex min-h-touch flex-col items-center gap-2 rounded-md border border-text-secondary/10 bg-surface p-6 text-center shadow-card transition-colors hover:bg-surface-muted"
             >
               <Icon size={28} aria-hidden="true" className="text-brand-primary" />
-              <span className="text-base font-semibold text-text-primary">{shortcut.label}</span>
+              <span className="text-base font-semibold text-text-primary">{t(shortcut.label)}</span>
             </Link>
           )
         })}
       </div>
 
       <div className="mt-6">
-        <h2 className="mb-2 text-lg font-semibold text-text-primary">Your applications</h2>
+        <h2 className="mb-2 text-lg font-semibold text-text-primary">{t('dashboard.worker.yourApplications')}</h2>
         {applicationsQuery.isLoading && <SkeletonCard />}
         {applicationsQuery.isError && (
           <ErrorBanner
-            message={
-              applicationsQuery.error instanceof ApiError
-                ? toBannerMessage(applicationsQuery.error)
-                : 'Something went wrong — please try again.'
-            }
+            message={failureMessage(applicationsQuery.error, t)}
             onRetry={() => applicationsQuery.refetch()}
           />
         )}

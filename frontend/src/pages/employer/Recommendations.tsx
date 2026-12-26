@@ -1,9 +1,10 @@
+import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import { useOwnerJob } from '@/hooks/useOwnerJob'
 import { useJobWorkerRecommendations } from '@/hooks/useJobWorkerRecommendations'
 import { useJobApplications } from '@/hooks/useJobApplications'
-import { ApiError, toBannerMessage } from '@/api/errors'
+import { failureMessage } from '@/api/errors'
 import { PageContainer } from '@/components/primitives/PageContainer'
 import { SkeletonCard } from '@/components/primitives/SkeletonCard'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
@@ -11,6 +12,7 @@ import { EmptyState } from '@/components/primitives/EmptyState'
 import { RecommendationCard } from '@/components/shared/RecommendationCard'
 import { SkillChipList } from '@/components/shared/SkillChipList'
 import { ApplicationStatusChip } from '@/components/shared/ApplicationStatusChip'
+import { StoredText } from '@/components/primitives/StoredText'
 
 /**
  * `GET /api/recommendations/jobs/<job_id>/workers/` — ranked, explained
@@ -21,6 +23,7 @@ import { ApplicationStatusChip } from '@/components/shared/ApplicationStatusChip
  * a race (e.g. verification revoked mid-session) or direct navigation.
  */
 export function EmployerRecommendations() {
+  const { t } = useTranslation()
   const { id } = useParams<{ id: string }>()
   const jobQuery = useOwnerJob(id)
   const recommendationsQuery = useJobWorkerRecommendations(id)
@@ -40,11 +43,13 @@ export function EmployerRecommendations() {
         className="mb-4 inline-flex items-center gap-1 text-sm font-semibold text-text-secondary hover:text-text-primary"
       >
         <ArrowLeft size={16} aria-hidden="true" />
-        Back to Job
+        {t('jobs.mine.backToJob')}
       </Link>
 
-      <h1 className="text-2xl font-semibold text-text-primary">Recommended Workers</h1>
-      {jobQuery.isSuccess && <p className="mt-1 text-base text-text-secondary">{jobQuery.data.title}</p>}
+      <h1 className="text-2xl font-semibold text-text-primary">{t('recommendations.workers.title')}</h1>
+      {jobQuery.isSuccess && <p className="mt-1 text-base text-text-secondary">
+          <StoredText>{jobQuery.data.title}</StoredText>
+        </p>}
       {jobQuery.isLoading && <SkeletonCard />}
 
       <div className="mt-6">
@@ -58,19 +63,15 @@ export function EmployerRecommendations() {
 
         {recommendationsQuery.isError && (
           <ErrorBanner
-            message={
-              recommendationsQuery.error instanceof ApiError
-                ? toBannerMessage(recommendationsQuery.error)
-                : 'Something went wrong — please try again.'
-            }
+            message={failureMessage(recommendationsQuery.error, t)}
             onRetry={() => recommendationsQuery.refetch()}
           />
         )}
 
         {recommendationsQuery.isSuccess && recommendationsQuery.data.length === 0 && (
           <EmptyState
-            title="No matching workers yet for this job"
-            description="Check back once more workers with relevant skills complete their profiles."
+            title={t('recommendations.workers.emptyTitle')}
+            description={t('recommendations.workers.emptyBody')}
           />
         )}
 
@@ -86,17 +87,25 @@ export function EmployerRecommendations() {
                   result={recommendation}
                   header={
                     <div>
-                      <p className="text-lg font-semibold text-text-primary">
-                        {recommendation.worker.display_name || recommendation.worker.username}
+                      <p className="text-lg font-semibold text-text-primary [overflow-wrap:anywhere]">
+                        <StoredText>
+                          {recommendation.worker.display_name || recommendation.worker.username}
+                        </StoredText>
                       </p>
                       <p className="text-sm text-text-secondary">
-                        {recommendation.worker.experience_years} year
-                        {recommendation.worker.experience_years === 1 ? '' : 's'} experience ·{' '}
-                        {recommendation.worker.is_available ? 'Available' : 'Not currently available'}
+                        {t('recommendations.workers.experience', {
+                          count: recommendation.worker.experience_years,
+                        })}{' '}
+                        ·{' '}
+                        {recommendation.worker.is_available
+                          ? t('recommendations.workers.available')
+                          : t('recommendations.workers.notAvailable')}
                       </p>
                       {recommendation.worker.expected_wage && (
                         <p className="text-sm text-text-secondary">
-                          Expects Rs. {recommendation.worker.expected_wage}
+                          {t('recommendations.workers.expects', {
+                            amount: recommendation.worker.expected_wage,
+                          })}
                         </p>
                       )}
                       <div className="mt-2">
@@ -104,7 +113,7 @@ export function EmployerRecommendations() {
                       </div>
                       {existingStatus && (
                         <div className="mt-2">
-                          <p className="mb-1 text-xs text-text-secondary">Already applied to this job:</p>
+                          <p className="mb-1 text-xs text-text-secondary">{t('recommendations.workers.alreadyApplied')}</p>
                           <ApplicationStatusChip status={existingStatus} viewerRole="EMPLOYER" />
                         </div>
                       )}

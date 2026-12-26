@@ -8,7 +8,6 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import i18next from '@/i18n'
 import { tokenStorage } from '@/api/tokenStorage'
 import { routeConfig } from '@/routes/router'
-import { useAuthStore } from '@/state/authStore'
 import { buildJobFixture, buildWorkerProfileFixture } from '@/test/fixtures'
 import { API_ROOT } from '@/test/msw/handlers'
 import { server } from '@/test/msw/server'
@@ -16,20 +15,9 @@ import {
   createTestQueryClient,
   mockWindowLocationAssign,
   resetAuthStore,
-  setAuthenticatedUser,
 } from '@/test/utils'
-import type { CurrentUser } from '@/types/user'
 
 const LANGUAGE_KEY = 'workforce-match.language'
-
-const WORKER: CurrentUser = {
-  id: 1,
-  username: 'demo_worker_electrician',
-  email: 'electrician@example.com',
-  phone_number: '9811100011',
-  role: 'WORKER',
-  is_contact_verified: true,
-}
 
 function renderAt(path: string) {
   const router = createMemoryRouter(routeConfig, { initialEntries: [path] })
@@ -77,7 +65,7 @@ describe('language switch', () => {
 
     await user.click(nepali())
     expect(screen.getByRole('heading', { name: 'लग इन' })).toBeInTheDocument()
-    expect(within(screen.getByRole('navigation', { name: 'मुख्य नेभिगेसन' })).getAllByText('दर्ता')[0]).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: 'मुख्य मेनु' })).getAllByText('खाता खोल्नुहोस्')[0]).toBeInTheDocument()
     expect(document.documentElement).toHaveAttribute('lang', 'ne')
     expect(localStorage.getItem(LANGUAGE_KEY)).toBe('ne')
 
@@ -136,7 +124,7 @@ describe('forms', () => {
 
     await user.click(nepali())
     expect(screen.getByText('फोन नम्बर ठ्याक्कै 10 अङ्कको हुनुपर्छ।')).toBeInTheDocument()
-    expect(screen.getByText('पासवर्ड आवश्यक छ।')).toBeInTheDocument()
+    expect(screen.getByText('पासवर्ड लेख्नुहोस्।')).toBeInTheDocument()
     expect(screen.queryByText(/must contain|is required/)).not.toBeInTheDocument()
     expect(screen.getByLabelText('पूरा नाम')).toHaveValue('Ram Thapa')
     expect(screen.getByLabelText('फोन नम्बर')).toHaveValue('98')
@@ -166,7 +154,7 @@ describe('forms', () => {
     await user.click(nepali())
     expect(screen.getByText('यो फोन नम्बरबाट पहिले नै खाता खोलिएको छ।')).toBeInTheDocument()
     expect(
-      screen.getByText('यो पासवर्ड धेरैले प्रयोग गर्ने खालको छ। A rule added later.'),
+      screen.getByText('यो पासवर्ड धेरैले राख्ने खालको छ, अर्को राख्नुहोस्। A rule added later.'),
     ).toBeInTheDocument()
   })
 
@@ -186,31 +174,6 @@ describe('forms', () => {
 })
 
 describe('signed-in screens', () => {
-  it('translates the navigation but keeps an untranslated screen fully in English', async () => {
-    setAuthenticatedUser(WORKER)
-    const user = userEvent.setup()
-    renderAt('/worker')
-    await user.click(nepali())
-
-    const navigation = screen.getByRole('navigation', { name: 'मुख्य नेभिगेसन' })
-    expect(within(navigation).getAllByText('आवेदनहरू').length).toBeGreaterThan(0)
-    expect(screen.getByText(/· कामदार$/)).toBeInTheDocument()
-
-    const heading = await screen.findByRole('heading', { level: 1 })
-    const content = heading.closest('[lang]')!
-    expect(content).toHaveAttribute('lang', 'en')
-    expect(content.textContent).not.toMatch(/\p{Script=Devanagari}/u)
-    expect(useAuthStore.getState()).toMatchObject({ user: WORKER, accessToken: 'test-access-token' })
-  })
-
-  it('keeps shared components in English on the untranslated job list', async () => {
-    await i18next.changeLanguage('ne')
-    renderAt('/jobs')
-    expect(await screen.findByText('Rs. 1,300 / day')).toBeInTheDocument()
-    expect(screen.getByLabelText('Work type')).toBeInTheDocument()
-    expect(screen.getByText('Verified employer')).toBeInTheDocument()
-  })
-
   it('keeps the language through login and logout', async () => {
     server.use(
       http.post(`${API_ROOT}/auth/login/`, async () => {
@@ -244,7 +207,7 @@ describe('landing page', () => {
     await act(() => i18next.changeLanguage('ne'))
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('आफूलाई मिल्ने काम')
-    expect(screen.getByText('0 उपवर्ग')).toBeInTheDocument()
+    expect(screen.getByText('0 किसिमका काम')).toBeInTheDocument()
     expect(await screen.findByText('रु. 1,300 / दिन')).toBeInTheDocument()
     expect(screen.getByText('House Wiring for New Apartment Block')).toHaveAttribute('lang', 'en')
     expect(screen.getByText('Construction & Repair')).toHaveAttribute('lang', 'en')

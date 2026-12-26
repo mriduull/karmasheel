@@ -1,15 +1,19 @@
+import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { useWorkerJobRecommendations } from '@/hooks/useWorkerJobRecommendations'
-import { ApiError, toBannerMessage } from '@/api/errors'
-import { formatWage, formatWorkType } from '@/lib/formatters'
+import { ApiError, failureMessage } from '@/api/errors'
 import { PageContainer } from '@/components/primitives/PageContainer'
 import { SkeletonCard } from '@/components/primitives/SkeletonCard'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { EmptyState } from '@/components/primitives/EmptyState'
 import { Button } from '@/components/primitives/Button'
-import { StatusBadge } from '@/components/primitives/StatusBadge'
 import { RecommendationCard } from '@/components/shared/RecommendationCard'
 import { RecommendationApplyAction } from '@/components/shared/RecommendationApplyAction'
+import { StoredText } from '@/components/primitives/StoredText'
+import { useFormatters } from '@/lib/useFormatters'
+import { textLanguage } from '@/i18n/language'
+import { addressText } from '@/lib/address'
+import { JobStatusBadge } from '@/components/shared/JobStatusBadge'
 
 /**
  * `GET /api/recommendations/jobs/` — ranked, explained job recommendations
@@ -18,13 +22,15 @@ import { RecommendationApplyAction } from '@/components/shared/RecommendationApp
  * API actually returns are rendered; nothing is reconstructed.
  */
 export function WorkerRecommendations() {
+  const { t } = useTranslation()
+  const format = useFormatters()
   const recommendationsQuery = useWorkerJobRecommendations()
 
   return (
     <PageContainer>
-      <h1 className="text-2xl font-semibold text-text-primary">Recommended Jobs</h1>
+      <h1 className="text-2xl font-semibold text-text-primary">{t('recommendations.jobs.title')}</h1>
       <p className="mt-1 text-base text-text-secondary">
-        Jobs matched to your profile, with the reasons why.
+        {t('recommendations.jobs.intro')}
       </p>
 
       <div className="mt-6">
@@ -42,11 +48,11 @@ export function WorkerRecommendations() {
 
         {recommendationsQuery.isSuccess && recommendationsQuery.data.length === 0 && (
           <EmptyState
-            title="No recommended jobs right now"
-            description="We couldn't find an active job matching your skills, availability, and travel preferences. Browse all jobs or check back later."
+            title={t('recommendations.jobs.emptyTitle')}
+            description={t('recommendations.jobs.emptyBody')}
             action={
               <Link to="/jobs">
-                <Button variant="primary">Browse Jobs</Button>
+                <Button variant="primary">{t('recommendations.jobs.browse')}</Button>
               </Link>
             }
           />
@@ -65,21 +71,21 @@ export function WorkerRecommendations() {
                       to={`/jobs/${recommendation.job.id}`}
                       className="text-lg font-semibold text-text-primary hover:underline"
                     >
-                      {recommendation.job.title}
+                      <StoredText>{recommendation.job.title}</StoredText>
                     </Link>
-                    <p className="text-sm text-text-secondary">
+                    <p className="text-sm text-text-secondary" lang={textLanguage(recommendation.job.category_name)}>
                       {recommendation.job.employer_name} · {recommendation.job.category_name} /{' '}
                       {recommendation.job.subcategory_name}
                     </p>
-                    <p className="text-sm text-text-secondary">{recommendation.job.address}</p>
                     <p className="text-sm text-text-secondary">
-                      {formatWage(recommendation.job.wage_type, recommendation.job.wage_amount)} ·{' '}
-                      {formatWorkType(recommendation.job.work_type)}
+                      <StoredText>{addressText(t, recommendation.job.address)}</StoredText>
+                    </p>
+                    <p className="text-sm text-text-secondary">
+                      {format.wage(recommendation.job.wage_type, recommendation.job.wage_amount)} ·{' '}
+                      {format.workType(recommendation.job.work_type)}
                     </p>
                     <div className="mt-1">
-                      <StatusBadge tone={recommendation.job.status === 'ACTIVE' ? 'success' : 'neutral'}>
-                        {recommendation.job.status === 'ACTIVE' ? 'Active' : 'Closed'}
-                      </StatusBadge>
+                      <JobStatusBadge status={recommendation.job.status} />
                     </div>
                   </div>
                 }
@@ -89,7 +95,7 @@ export function WorkerRecommendations() {
                       to={`/jobs/${recommendation.job.id}`}
                       className="text-sm font-semibold text-brand-primary hover:underline"
                     >
-                      View job
+                      {t('jobs.viewJob')}
                     </Link>
                     <RecommendationApplyAction job={recommendation.job} />
                   </div>
@@ -104,14 +110,15 @@ export function WorkerRecommendations() {
 }
 
 function RecommendationsError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const { t } = useTranslation()
   if (error instanceof ApiError && error.status === 404) {
     return (
       <EmptyState
-        title="Complete your profile to see matches"
-        description="We need your skills and location to recommend jobs."
+        title={t('recommendations.jobs.noProfileTitle')}
+        description={t('recommendations.jobs.noProfileBody')}
         action={
           <Link to="/worker/profile">
-            <Button variant="primary">Complete your profile</Button>
+            <Button variant="primary">{t('recommendations.jobs.completeProfile')}</Button>
           </Link>
         }
       />
@@ -120,7 +127,7 @@ function RecommendationsError({ error, onRetry }: { error: unknown; onRetry: () 
 
   return (
     <ErrorBanner
-      message={error instanceof ApiError ? toBannerMessage(error) : 'Something went wrong — please try again.'}
+      message={failureMessage(error, t)}
       onRetry={onRetry}
     />
   )

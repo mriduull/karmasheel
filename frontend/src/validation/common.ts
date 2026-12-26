@@ -1,24 +1,12 @@
 import { z } from 'zod'
+import type { ValidationKey } from '@/i18n/messages'
 
 /**
  * Shared Zod building blocks, reused by business-form schemas starting in
  * Phase F1 (no business schemas are defined in F0 itself).
  */
 
-/**
- * Exactly `length` digits, no separators. Matches
- * `profiles/models.py:pan_vat_number_validator` (`^\d{9}$`) exactly.
- *
- * Registration validates phone numbers in `validation/auth.ts` to match
- * the account serializer's ten-ASCII-digit requirement.
- */
-export const digitsOfLength = (length: number) =>
-  z
-    .string()
-    .trim()
-    .regex(new RegExp(`^\\d{${length}}$`), `Must be exactly ${length} digits.`)
-
-export const nonEmptyString = (label: string) => z.string().trim().min(1, `${label} is required.`)
+export const nonEmptyString = (message: ValidationKey) => z.string().trim().min(1, message)
 
 /**
  * A number input kept as a form-level `string` (not coerced) so an empty
@@ -28,7 +16,7 @@ export const nonEmptyString = (label: string) => z.string().trim().min(1, `${lab
  * zero. `integer: true` matches `PositiveIntegerField`-backed fields;
  * omitted for `DecimalField`-backed ones (`expected_wage`).
  */
-export const optionalNonNegativeNumberString = (label: string, { integer = false } = {}) =>
+export const optionalNonNegativeNumberString = (message: ValidationKey, { integer = false } = {}) =>
   z.string().trim().refine(
     (value) => {
       if (value === '') return true
@@ -36,7 +24,5 @@ export const optionalNonNegativeNumberString = (label: string, { integer = false
       if (Number.isNaN(numeric) || numeric < 0) return false
       return integer ? Number.isInteger(numeric) : true
     },
-    {
-      message: integer ? `${label} must be a whole number, zero or more.` : `${label} must be zero or more.`,
-    },
+    { message },
   )

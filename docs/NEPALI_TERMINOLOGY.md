@@ -4,6 +4,9 @@
 has been approved by a human reviewer yet.** Record the reviewer and date in the
 *Reviewed* column only after a fluent Nepali speaker has approved the term.
 
+Wording follows the [Nepali style](LOCALIZATION.md#nepali-style) guide: everyday
+language that workers understand, not literal or formal translation.
+
 The full text is in `frontend/src/i18n/locales/ne/`. After changing a term here,
 change every use of it there. How the files work: [LOCALIZATION.md](LOCALIZATION.md).
 
@@ -14,30 +17,45 @@ change every use of it there. How the files work: [LOCALIZATION.md](LOCALIZATION
 | Worker | कामदार | Respectful enough, or श्रमिक? | |
 | Employer | रोजगारदाता | Clear for households that hire one person? | |
 | Job / Browse jobs | काम / काम खोज्नुहोस् | काम, or जागिर for full-time posts? | |
-| Post a job | काम राख्नुहोस् | Or कामको विज्ञापन गर्नुहोस्? | |
-| Application | आवेदन | | |
-| Recommendations | सिफारिसहरू | सिफारिस can also suggest personal influence | |
-| Opportunity Advisory | अवसर सल्लाह | A literal translation; is the meaning clear? | |
-| Match / match score | मिलान / मिलान अङ्क | Natural for "fit between a person and a job"? | |
-| Ratings | मूल्याङ्कन | Or रेटिङ? | |
-| Profile / Dashboard / CV | प्रोफाइल / ड्यासबोर्ड / सीभी | Loanwords kept; or बायोडाटा for CV? | |
-| Home (navigation) | गृहपृष्ठ | | |
-| Log in / Log out | लग इन / लग आउट | Loanwords kept | |
-| Register | दर्ता | Or खाता खोल्नुहोस् everywhere? | |
-| Password | पासवर्ड | Loanword kept | |
+| Post a job | काम राख्नुहोस् | Is राख्नुहोस् clear for publishing a job? | |
+| Application / Apply | आवेदन / आवेदन दिनुहोस् | | |
+| Recommended jobs / workers | तपाईंलाई मिल्ने कामहरू / यो कामलाई मिल्ने कामदार | | |
+| Opportunity Advisory | थप काम पाउने सुझाव (थप सुझाव in the navigation) | Does it sound like a promise of work? | |
+| Near-miss jobs | थोरै मात्र नपुगेका काम | | |
+| Skill gap | सिक्नुपर्ने थप सीप | | |
+| Match score | 100 मा कति मिल्छ | Clear under a number such as 98? | |
+| Mutual fit | दुवैलाई कति मिल्छ | | |
+| Trust & reliability | कति भरपर्दो | Could it sound like a judgement of the person? | |
+| Ratings | रेटिङ | | |
+| Profile / CV | प्रोफाइल / सीभी | Loanwords kept; or बायोडाटा for CV? | |
+| Home (navigation) | होम | | |
+| Log in / Log out / Password | लग इन / लग आउट / पासवर्ड | Loanwords kept | |
+| Register | खाता खोल्नुहोस् | Could it be mistaken for a bank account? | |
 | Skill | सीप | | |
+| Required / preferred skills | चाहिने सीप / भए राम्रो सीप | Is the second clearly "not compulsory"? | |
 | Experience | अनुभव | | |
-| Availability | उपलब्धता | Too formal? | |
+| Availability | काम गर्न सक्ने समय | | |
+| Preferred work location | काम गर्न चाहेको ठाउँ | | |
+| Latitude / Longitude | अक्षांश (Latitude) / देशान्तर (Longitude) | | |
 | Distance / km | दूरी / किमि | | |
 | Wage | ज्याला | Also for monthly pay, or तलब? | |
-| Fixed (wage) | एकमुष्ट | | |
-| Verified / verification | प्रमाणित / प्रमाणीकरण | | |
-| Category / subcategory | वर्ग / उपवर्ग | Or श्रेणी? | |
-| Full-time / Part-time | पूर्णकालीन / आंशिक समय | | |
+| Hourly / daily / monthly / fixed | घण्टाको / दिनको / महिनाको / एकमुष्ट | | |
+| Verified / not verified | प्रमाणित / अझै प्रमाणित छैन | | |
+| Verification refused | प्रमाणित गरिएन | | |
+| Category / subcategory | कामको क्षेत्र / क्षेत्रभित्रको काम | क्षेत्र can also mean a geographic area | |
+| Full-time / Part-time | फुल टाइम / पार्ट टाइम | | |
 | Contract / One-time | करार / एक पटकको काम | | |
-| Required (skill) | आवश्यक | | |
+| Job status: active / closed | खुला / बन्द | | |
+| Status: applied | आवेदन दिइएको | | |
+| Status: shortlisted | पहिलो छनोटमा परेको | Clear that this is not yet a job offer? | |
+| Status: contacted | सम्पर्क गरिएको | | |
+| Status: hired | काममा लगाइएको | | |
+| Status: completed | काम सकिएको | | |
+| Status: rejected | छानिएन | Accurate, and kind enough? | |
+| Status: withdrawn / cancelled | फिर्ता लिएको / रद्द गरेको | | |
+| Send for admin review | हेर्न पठाउने | Clear that a person will look at it? | |
+| Save | सेभ गर्नुहोस् | | |
 | Example (sample content) | नमुना | | |
-| Trust & reliability | विश्वास र भरपर्दोपन | | |
 | Rs. | रु. | | |
 
 Decisions that need the team, not only a language reviewer:
@@ -45,7 +63,6 @@ Decisions that need the team, not only a language reviewer:
 - **Product name.** The interface uses both "Workforce Matching" and
   "Karmasheel", in Latin letters in both languages. Should Nepali text use
   कर्मशील?
-- **Form of address.** The draft uses the polite तपाईं and -नुहोस् forms.
 
 ## Occupational terms, for the taxonomy stage
 

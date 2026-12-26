@@ -1,4 +1,5 @@
 import type { FormEvent, ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/primitives/Button'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 
@@ -26,6 +27,7 @@ export function ProfileSection({
   error,
   children,
 }: ProfileSectionProps) {
+  const { t } = useTranslation()
   return (
     <section className="rounded-md border border-text-secondary/10 bg-surface p-4 shadow-card sm:p-6">
       <h2 className="text-lg font-semibold text-text-primary">{title}</h2>
@@ -38,11 +40,11 @@ export function ProfileSection({
 
         <div className="flex items-center gap-3">
           <Button type="submit" variant="primary" isLoading={isSubmitting}>
-            Save
+            {t('profile.save')}
           </Button>
           {isSaved && (
             <span role="status" className="text-sm font-semibold text-success-text">
-              Saved
+              {t('profile.saved')}
             </span>
           )}
         </div>

@@ -26,18 +26,6 @@ export const auth = {
   },
 } as const
 
-/** Form checks made in the browser (src/validation/auth.ts). */
-export const validation = {
-  phoneRequired: 'Phone number is required.',
-  phoneDigits: 'Phone number must contain exactly 10 digits.',
-  passwordRequired: 'Password is required.',
-  passwordTooShort: 'Must be at least 8 characters.',
-  fullNameRequired: 'Full name is required.',
-  fullNameTooLong: 'Must be at most 150 characters.',
-  fullNameCharacters: 'Name can only contain letters, spaces, hyphens, apostrophes and full stops.',
-  emailInvalid: 'Enter a valid email address.',
-} as const
-
 /** Exact sentences the login and registration API sends. They are matched by
  * this text (src/i18n/messages.ts), so do not reword them. */
 export const server = {

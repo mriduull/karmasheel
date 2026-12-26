@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { updateJob } from '@/api/endpoints/jobs'
@@ -13,6 +14,7 @@ import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { SkillMatchReview } from './SkillMatchReview'
 import { withoutSkills } from '@/lib/skillNames'
 import { SubmittedReviewNotice, UnmatchedTermNotice } from './UnmatchedTermNotice'
+import type { LocalizedText } from '@/i18n/messages'
 
 type SkillKind = 'required' | 'preferred'
 
@@ -27,6 +29,7 @@ const reviewable = (matches: SkillMatch[]) =>
   matches.filter((match) => match.matched_skill !== null && match.method !== 'exact_name')
 
 export function JobSkillDecisionScreen({ job: initialJob, wasCreated, submittedReviewTerms = [] }: JobSkillDecisionScreenProps) {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [job, setJob] = useState(initialJob)
@@ -42,7 +45,7 @@ export function JobSkillDecisionScreen({ job: initialJob, wasCreated, submittedR
   const [preferredReviews, setPreferredReviews] = useState<string[]>([])
   const [isSaving, setIsSaving] = useState(false)
   const [isFinished, setIsFinished] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<LocalizedText | null>(null)
 
   const updateNames = (kind: SkillKind, updater: (names: string[]) => string[]) => {
     if (kind === 'required') setRequiredNames(updater)
@@ -116,7 +119,10 @@ export function JobSkillDecisionScreen({ job: initialJob, wasCreated, submittedR
       await queryClient.invalidateQueries({ queryKey: MY_JOBS_QUERY_KEY })
       setIsFinished(true)
     } catch (saveError) {
-      setError(saveError instanceof ApiError ? toBannerMessage(saveError) : 'Could not save the skill decisions. Please try again.')
+      setError({
+        text: (t) =>
+          saveError instanceof ApiError ? toBannerMessage(saveError, t) : t('jobForm.decisions.failed'),
+      })
     } finally {
       setIsSaving(false)
     }
@@ -130,14 +136,14 @@ export function JobSkillDecisionScreen({ job: initialJob, wasCreated, submittedR
   return (
     <div className="flex flex-col gap-4">
       <div role="status" className="rounded-md bg-success-bg p-4 text-success-text">
-        <p className="font-semibold">{wasCreated ? 'Job published.' : 'Job updated.'}</p>
-        {!isFinished && cards.length > 0 && <p className="mt-1 text-sm">Check the automatic skill matches below before continuing.</p>}
-        {isFinished && <p className="mt-1 text-sm">Skill decisions saved.</p>}
+        <p className="font-semibold">{wasCreated ? t('jobForm.decisions.published') : t('jobForm.decisions.updated')}</p>
+        {!isFinished && cards.length > 0 && <p className="mt-1 text-sm">{t('jobForm.decisions.check')}</p>}
+        {isFinished && <p className="mt-1 text-sm">{t('jobForm.decisions.saved')}</p>}
       </div>
-      {error && <ErrorBanner message={error} />}
+      {error && <ErrorBanner message={error.text(t)} />}
       {!isFinished && cards.map(({ kind, match }) => (
         <div key={`${kind}-${match.input_term}-${match.matched_skill?.id ?? 'unmatched'}`} className="flex flex-col gap-2">
-          <p className="text-sm font-semibold text-text-primary">{kind === 'required' ? 'Required skill' : 'Preferred skill'}</p>
+          <p className="text-sm font-semibold text-text-primary">{kind === 'required' ? t('jobForm.decisions.requiredSkill') : t('jobForm.decisions.preferredSkill')}</p>
           <SkillMatchReview
             match={match}
             onAccept={() => accept(kind, match)}
@@ -150,11 +156,11 @@ export function JobSkillDecisionScreen({ job: initialJob, wasCreated, submittedR
       <SubmittedReviewNotice terms={submittedReviewTerms} />
       {!isFinished && (cards.length > 0 || discarded.length > 0) && (
         <Button type="button" onClick={saveDecisions} isLoading={isSaving} className="self-start">
-          Save skill decisions
+          {t('jobForm.decisions.save')}
         </Button>
       )}
       <Button type="button" variant={isFinished || cards.length === 0 ? 'primary' : 'secondary'} onClick={() => navigate(`/employer/jobs/${job.id}`)} className="self-start">
-        View Job
+        {t('jobForm.decisions.viewJob')}
       </Button>
     </div>
   )

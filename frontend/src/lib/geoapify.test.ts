@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import i18next from '@/i18n'
 import { GeoapifyError, isGeoapifyConfigured, reverseGeocode, searchPlaces, toFriendlyGeoapifyMessage } from './geoapify'
 
 describe('geoapify client', () => {
@@ -181,7 +182,10 @@ describe('geoapify client', () => {
         'unknown',
       ]
       for (const kind of kinds) {
-        const message = toFriendlyGeoapifyMessage(new GeoapifyError(kind, 'raw internal detail'))
+        const message = toFriendlyGeoapifyMessage(
+          new GeoapifyError(kind, 'raw internal detail'),
+          i18next.t,
+        )
         expect(message).not.toContain('raw internal detail')
       }
     })

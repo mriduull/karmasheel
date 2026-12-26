@@ -1,16 +1,18 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { updateApplicationStatus } from '@/api/endpoints/applications'
-import { ApiError, toBannerMessage } from '@/api/errors'
+import { failureMessage } from '@/api/errors'
 import { jobApplicationsQueryKey } from '@/hooks/useJobApplications'
 import { Button } from '@/components/primitives/Button'
 import { ConfirmDialog } from '@/components/primitives/ConfirmDialog'
 import {
   employerAllowedTransitions,
   transitionRequiresConfirmation,
-  TRANSITION_ACTION_LABELS,
+  type EmployerTransitionTarget,
 } from '@/lib/applicationTransitions'
-import type { Application, ApplicationStatus } from '@/types/application'
+import type { Application } from '@/types/application'
+import type { LocalizedText } from '@/i18n/messages'
 
 interface ApplicationTransitionActionsProps {
   application: Application
@@ -28,12 +30,13 @@ interface ApplicationTransitionActionsProps {
  * resyncs the cached list either way.
  */
 export function ApplicationTransitionActions({ application, jobId }: ApplicationTransitionActionsProps) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [pendingTarget, setPendingTarget] = useState<ApplicationStatus | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [pendingTarget, setPendingTarget] = useState<'REJECTED' | 'CANCELLED' | null>(null)
+  const [error, setError] = useState<LocalizedText | null>(null)
 
   const mutation = useMutation({
-    mutationFn: (target: ApplicationStatus) =>
+    mutationFn: (target: EmployerTransitionTarget) =>
       updateApplicationStatus(application.id, { status: target }),
     onSuccess: (updated) => {
       queryClient.setQueryData<Application[]>(jobApplicationsQueryKey(jobId), (current) =>
@@ -47,9 +50,7 @@ export function ApplicationTransitionActions({ application, jobId }: Application
       // (e.g. the Worker withdrew moments earlier) — resync rather than
       // trusting the stale local copy.
       void queryClient.invalidateQueries({ queryKey: jobApplicationsQueryKey(jobId) })
-      setError(
-        err instanceof ApiError ? toBannerMessage(err) : 'Something went wrong — please try again.',
-      )
+      setError({ text: (t) => failureMessage(err, t) })
     },
   })
 
@@ -57,7 +58,7 @@ export function ApplicationTransitionActions({ application, jobId }: Application
 
   if (targets.length === 0) return null
 
-  const handleClick = (target: ApplicationStatus) => {
+  const handleClick = (target: EmployerTransitionTarget) => {
     setError(null)
     if (transitionRequiresConfirmation(target)) {
       setPendingTarget(target)
@@ -66,7 +67,8 @@ export function ApplicationTransitionActions({ application, jobId }: Application
     }
   }
 
-  const pendingLabel = pendingTarget ? TRANSITION_ACTION_LABELS[pendingTarget] : undefined
+  // The closed dialog shows nothing, so either wording will do then.
+  const dialogTarget = pendingTarget ?? 'REJECTED'
 
   return (
     <>
@@ -82,30 +84,28 @@ export function ApplicationTransitionActions({ application, jobId }: Application
               !transitionRequiresConfirmation(target)
             }
           >
-            {TRANSITION_ACTION_LABELS[target]}
+            {t(`applications.action.${target}`)}
           </Button>
         ))}
       </div>
 
       {error && pendingTarget === null && (
         <p role="alert" className="mt-2 text-sm font-medium text-danger-text">
-          {error}
+          {error.text(t)}
         </p>
       )}
 
       <ConfirmDialog
         isOpen={pendingTarget !== null}
-        title={`${pendingLabel ?? 'Confirm'} this application?`}
-        description={
-          pendingTarget === 'REJECTED'
-            ? `${application.worker_display_name || application.worker_username} will be marked as not selected for this job. This can't be undone.`
-            : "This application will be cancelled. This can't be undone."
-        }
-        confirmLabel={pendingLabel ?? 'Confirm'}
-        cancelLabel="Go back"
+        title={t(`applications.confirm.${dialogTarget}.title`)}
+        description={t(`applications.confirm.${dialogTarget}.body`, {
+          name: application.worker_display_name || application.worker_username,
+        })}
+        confirmLabel={t(`applications.action.${dialogTarget}`)}
+        cancelLabel={t('applications.confirm.back')}
         confirmVariant="danger"
         isConfirming={mutation.isPending}
-        error={error}
+        error={error?.text(t)}
         onConfirm={() => pendingTarget && mutation.mutate(pendingTarget)}
         onCancel={() => {
           setPendingTarget(null)

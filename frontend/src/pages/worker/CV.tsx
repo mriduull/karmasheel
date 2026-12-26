@@ -1,9 +1,10 @@
 import { useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Download } from 'lucide-react'
 import { fetchWorkerCvPdf, fetchWorkerCvPreviewHtml } from '@/api/endpoints/profiles'
-import { ApiError, toBannerMessage } from '@/api/errors'
+import { ApiError, failureMessage } from '@/api/errors'
 import { useWorkerProfile } from '@/hooks/useWorkerProfile'
 import { PageContainer } from '@/components/primitives/PageContainer'
 import { SkeletonBlock } from '@/components/primitives/SkeletonBlock'
@@ -12,6 +13,7 @@ import { EmptyState } from '@/components/primitives/EmptyState'
 import { Button } from '@/components/primitives/Button'
 import { CVPreviewFrame } from '@/components/shared/CVPreviewFrame'
 import { ProfilePhotoUpload } from '@/components/shared/ProfilePhotoUpload'
+import type { LocalizedText } from '@/i18n/messages'
 
 /**
  * `GET /api/profiles/worker/me/cv/preview/` (HTML) and
@@ -21,6 +23,7 @@ import { ProfilePhotoUpload } from '@/components/shared/ProfilePhotoUpload'
  * manual CV editor exists; editing happens on the Profile screen.
  */
 export function WorkerCV() {
+  const { t } = useTranslation()
   const profileQuery = useWorkerProfile()
   const previewQuery = useQuery({
     queryKey: ['profiles', 'worker', 'me', 'cv', 'preview'],
@@ -28,7 +31,7 @@ export function WorkerCV() {
   })
 
   const [isDownloading, setIsDownloading] = useState(false)
-  const [downloadError, setDownloadError] = useState<string | null>(null)
+  const [downloadError, setDownloadError] = useState<LocalizedText | null>(null)
 
   async function handleDownload() {
     setDownloadError(null)
@@ -49,9 +52,7 @@ export function WorkerCV() {
       // never left dangling, and never revoked before `click()` runs.
       URL.revokeObjectURL(objectUrl)
     } catch (error) {
-      setDownloadError(
-        error instanceof ApiError ? toBannerMessage(error) : 'Something went wrong — please try again.',
-      )
+      setDownloadError({ text: (t) => failureMessage(error, t) })
     } finally {
       setIsDownloading(false)
     }
@@ -59,13 +60,12 @@ export function WorkerCV() {
 
   return (
     <PageContainer>
-      <h1 className="text-2xl font-semibold text-text-primary">Your CV</h1>
+      <h1 className="text-2xl font-semibold text-text-primary">{t('cv.title')}</h1>
       <p className="mt-1 text-base text-text-secondary">
-        Generated automatically from your profile.{' '}
-        <Link to="/worker/profile" className="font-semibold text-brand-primary hover:underline">
-          Edit your profile
-        </Link>{' '}
-        to change what appears here — there's no separate CV editor.
+        <Trans
+          i18nKey="cv.intro"
+          components={{ page: <Link to="/worker/profile" className="font-semibold text-brand-primary hover:underline" /> }}
+        />
       </p>
 
       <div className="mt-6">
@@ -83,8 +83,8 @@ export function WorkerCV() {
         {previewQuery.isSuccess && (
           <>
             <section className="mb-4 rounded-md border border-text-secondary/10 bg-surface p-4 shadow-card sm:p-6">
-              <h2 className="text-lg font-semibold text-text-primary">Profile photo</h2>
-              <p className="mt-1 text-sm text-text-secondary">Shown in the CV preview and PDF.</p>
+              <h2 className="text-lg font-semibold text-text-primary">{t('profile.photo.title')}</h2>
+              <p className="mt-1 text-sm text-text-secondary">{t('profile.photo.cvHint')}</p>
               <div className="mt-4">
                 <ProfilePhotoUpload
                   currentPhotoUrl={profileQuery.data?.profile_photo_url ?? null}
@@ -96,11 +96,11 @@ export function WorkerCV() {
             <div className="mb-4">
               <Button variant="primary" onClick={handleDownload} isLoading={isDownloading}>
                 <Download size={18} aria-hidden="true" />
-                Download PDF
+                {t('cv.download')}
               </Button>
               {downloadError && (
                 <p role="alert" className="mt-2 text-sm font-medium text-danger-text">
-                  {downloadError}
+                  {downloadError.text(t)}
                 </p>
               )}
             </div>
@@ -114,14 +114,15 @@ export function WorkerCV() {
 }
 
 function PreviewError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const { t } = useTranslation()
   if (error instanceof ApiError && error.status === 404) {
     return (
       <EmptyState
-        title="Complete your profile first"
-        description="Your CV is generated from your worker profile — add your details to see a preview."
+        title={t('cv.noProfileTitle')}
+        description={t('cv.noProfileBody')}
         action={
           <Link to="/worker/profile">
-            <Button variant="primary">Complete your profile</Button>
+            <Button variant="primary">{t('cv.completeProfile')}</Button>
           </Link>
         }
       />
@@ -130,7 +131,7 @@ function PreviewError({ error, onRetry }: { error: unknown; onRetry: () => void 
 
   return (
     <ErrorBanner
-      message={error instanceof ApiError ? toBannerMessage(error) : 'Something went wrong — please try again.'}
+      message={failureMessage(error, t)}
       onRetry={onRetry}
     />
   )

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { browseJobs, type JobBrowseFilters } from '@/api/endpoints/jobs'
-import { ApiError, toBannerMessage } from '@/api/errors'
+import { failureMessage } from '@/api/errors'
 import { useGeolocation } from '@/lib/useGeolocation'
 import type { WorkType } from '@/types/job'
 import { PageContainer } from '@/components/primitives/PageContainer'
@@ -25,6 +26,7 @@ const DEFAULT_LOCATION_DISTANCE_KM = 10
  * when they save it on their profile page.
  */
 export function JobBrowse() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const [maxDistanceKm, setMaxDistanceKm] = useState<number | null>(null)
   const geolocation = useGeolocation()
@@ -96,7 +98,7 @@ export function JobBrowse() {
 
   return (
     <PageContainer>
-      <h1 className="mb-6 text-2xl font-semibold text-text-primary">Browse Jobs</h1>
+      <h1 className="mb-6 text-2xl font-semibold text-text-primary">{t('jobs.browse.title')}</h1>
 
       <div className="mb-6">
         <JobFilterPanel
@@ -130,23 +132,19 @@ export function JobBrowse() {
 
       {jobsQuery.isError && (
         <ErrorBanner
-          message={
-            jobsQuery.error instanceof ApiError
-              ? toBannerMessage(jobsQuery.error)
-              : 'Something went wrong — please try again.'
-          }
+          message={failureMessage(jobsQuery.error, t)}
           onRetry={() => jobsQuery.refetch()}
         />
       )}
 
       {jobsQuery.isSuccess && jobs.length === 0 && (
         <EmptyState
-          title="No jobs match your filters yet"
-          description="Try a different category, work type, or a wider distance."
+          title={t('jobs.browse.emptyTitle')}
+          description={t('jobs.browse.emptyBody')}
           action={
             hasActiveFilters ? (
               <Button variant="secondary" onClick={handleClearFilters}>
-                Clear filters
+                {t('jobs.browse.clearFilters')}
               </Button>
             ) : undefined
           }

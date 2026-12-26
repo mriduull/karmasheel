@@ -1,5 +1,7 @@
+import { Trans, useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/primitives/ConfirmDialog'
 import type { EmployerJobPost } from '@/types/job'
+import { textLanguage } from '@/i18n/language'
 
 interface CloseJobConfirmDialogProps {
   job: EmployerJobPost | null
@@ -21,19 +23,22 @@ export function CloseJobConfirmDialog({
   onConfirm,
   onCancel,
 }: CloseJobConfirmDialogProps) {
+  const { t } = useTranslation()
   return (
     <ConfirmDialog
       isOpen={job !== null}
-      title="Close this job?"
+      title={t('jobs.closeDialog.title')}
       description={
-        <>
-          You're about to close <strong className="text-text-primary">{job?.title}</strong>. New
-          applications will stop immediately, and this can't be undone — a closed job can't be
-          reopened.
-        </>
+        <Trans
+          i18nKey="jobs.closeDialog.body"
+          values={{ title: job?.title ?? '' }}
+          components={{
+            job: <strong className="text-text-primary" lang={textLanguage(job?.title ?? '')} />,
+          }}
+        />
       }
-      confirmLabel="Close job"
-      cancelLabel="Keep it open"
+      confirmLabel={t('jobs.closeDialog.confirm')}
+      cancelLabel={t('jobs.closeDialog.cancel')}
       confirmVariant="danger"
       isConfirming={isSubmitting}
       error={error}

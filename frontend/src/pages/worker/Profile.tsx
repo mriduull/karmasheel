@@ -1,11 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { updateWorkerProfile } from '@/api/endpoints/profiles'
 import { includesSkill, withoutSkills } from '@/lib/skillNames'
-import { ApiError, toBannerMessage, toFieldErrors } from '@/api/errors'
+import { ApiError, failureMessage, toBannerMessage, toFieldErrors } from '@/api/errors'
 import { useWorkerProfile, WORKER_PROFILE_QUERY_KEY } from '@/hooks/useWorkerProfile'
 import { WORKER_JOB_RECOMMENDATIONS_QUERY_KEY } from '@/hooks/useWorkerJobRecommendations'
 import { OPPORTUNITY_ADVISORY_QUERY_KEY } from '@/hooks/useOpportunityAdvisory'
@@ -37,6 +38,10 @@ import { MAX_SKILL_PHRASES, SkillChoices, WorkerSkillSuggestions } from './Worke
 import { LocationPicker } from '@/components/shared/LocationPicker'
 import { ProfilePhotoUpload } from '@/components/shared/ProfilePhotoUpload'
 import { NaturalLanguageSkillAssistant } from '@/components/shared/NaturalLanguageSkillAssistant'
+import type { LocalizedText } from '@/i18n/messages'
+import { StoredText } from '@/components/primitives/StoredText'
+import { textLanguage } from '@/i18n/language'
+import { fieldErrorText } from '@/i18n/messages'
 
 /**
  * Four independently-PATCHable sections, matching the design spec's
@@ -48,11 +53,12 @@ import { NaturalLanguageSkillAssistant } from '@/components/shared/NaturalLangua
  * directly, not assumed from the design spec.
  */
 export function WorkerProfile() {
+  const { t } = useTranslation()
   const profileQuery = useWorkerProfile()
 
   return (
     <PageContainer>
-      <h1 className="mb-6 text-2xl font-semibold text-text-primary">Worker Profile</h1>
+      <h1 className="mb-6 text-2xl font-semibold text-text-primary">{t('profile.worker.title')}</h1>
 
       {profileQuery.isLoading && (
         <div className="flex flex-col gap-4">
@@ -65,11 +71,7 @@ export function WorkerProfile() {
 
       {profileQuery.isError && (
         <ErrorBanner
-          message={
-            profileQuery.error instanceof ApiError
-              ? toBannerMessage(profileQuery.error)
-              : 'Something went wrong — please try again.'
-          }
+          message={failureMessage(profileQuery.error, t)}
           onRetry={() => profileQuery.refetch()}
         />
       )}
@@ -88,10 +90,11 @@ export function WorkerProfile() {
 }
 
 function PhotoSection({ profile }: { profile: WorkerProfile }) {
+  const { t } = useTranslation()
   return (
     <section className="rounded-md border border-text-secondary/10 bg-surface p-4 shadow-card sm:p-6">
-      <h2 className="text-lg font-semibold text-text-primary">Profile photo</h2>
-      <p className="mt-1 text-sm text-text-secondary">Shown on your profile and generated CV.</p>
+      <h2 className="text-lg font-semibold text-text-primary">{t('profile.photo.title')}</h2>
+      <p className="mt-1 text-sm text-text-secondary">{t('profile.photo.hint')}</p>
       <div className="mt-4">
         <ProfilePhotoUpload currentPhotoUrl={profile.profile_photo_url} />
       </div>
@@ -100,9 +103,10 @@ function PhotoSection({ profile }: { profile: WorkerProfile }) {
 }
 
 function BasicsSection({ profile }: { profile: WorkerProfile }) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [isSaved, setIsSaved] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<LocalizedText | null>(null)
 
   const {
     register,
@@ -134,27 +138,27 @@ function BasicsSection({ profile }: { profile: WorkerProfile }) {
             setError(field as keyof WorkerBasicsFormValues, { type: 'server', message })
           }
         } else {
-          setFormError(toBannerMessage(error))
+          setFormError({ text: (t) => toBannerMessage(error, t) })
         }
       } else {
-        setFormError('Something went wrong — please try again.')
+        setFormError({ text: (t) => t('errors.generic') })
       }
     }
   }
 
   return (
     <ProfileSection
-      title="Basics"
-      description="Your address and experience."
+      title={t('profile.worker.basics')}
+      description={t('profile.worker.basicsHint')}
       onSubmit={handleSubmit(onSubmit)}
       isSubmitting={isSubmitting}
       isSaved={isSaved}
-      error={formError}
+      error={formError?.text(t) ?? null}
     >
       <TextField
-        label="Years of experience"
+        label={t('profile.worker.experience')}
         inputMode="numeric"
-        error={errors.experience_years?.message}
+        error={fieldErrorText(t, errors.experience_years?.message)}
         {...register('experience_years')}
       />
     </ProfileSection>
@@ -162,9 +166,10 @@ function BasicsSection({ profile }: { profile: WorkerProfile }) {
 }
 
 function LocationSection({ profile }: { profile: WorkerProfile }) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [isSaved, setIsSaved] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<LocalizedText | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   // Address now travels with latitude/longitude as one LocationPicker-owned
   // value (validation/workerProfile.ts) rather than a separate always-on
@@ -215,9 +220,7 @@ function LocationSection({ profile }: { profile: WorkerProfile }) {
       queryClient.setQueryData(WORKER_PROFILE_QUERY_KEY, updated)
       setIsSaved(true)
     } catch (error) {
-      setFormError(
-        error instanceof ApiError ? toBannerMessage(error) : 'Something went wrong — please try again.',
-      )
+      setFormError({ text: (t) => failureMessage(error, t) })
     } finally {
       setIsSubmitting(false)
     }
@@ -225,15 +228,15 @@ function LocationSection({ profile }: { profile: WorkerProfile }) {
 
   return (
     <ProfileSection
-      title="Location"
-      description="Optional — improves distance-based job matching. Never guessed from your address."
+      title={t('profile.location')}
+      description={t('profile.worker.locationHint')}
       onSubmit={handleFormSubmit}
       isSubmitting={isSubmitting}
       isSaved={isSaved}
-      error={formError}
+      error={formError?.text(t) ?? null}
     >
       <LocationPicker
-        label="Your usual work location"
+        label={t('profile.worker.locationLabel')}
         value={location}
         onChange={(value) => {
           setLocation(value)
@@ -285,12 +288,13 @@ const protectedSkillIdsFromResponse = (
 }
 
 function SkillsSection({ profile }: { profile: WorkerProfile }) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const skillInputRef = useRef<SkillChipInputHandle>(null)
   const skillDecisionFocusRef = useRef<HTMLButtonElement>(null)
   const manualPickerId = useId()
   const [isSaved, setIsSaved] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<LocalizedText | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   // Standardized skills are tracked by ID, separately from new free-text
   // phrases. Names are not globally unique, so category-picker choices must
@@ -310,7 +314,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
   const [submittedReviewTerms, setSubmittedReviewTerms] = useState<string[]>([])
   const [showManualPicker, setShowManualPicker] = useState(false)
   const [expandedSkillId, setExpandedSkillId] = useState<number | null>(null)
-  const [editNotice, setEditNotice] = useState<string | null>(null)
+  const [editNotice, setEditNotice] = useState<LocalizedText | null>(null)
   const matchableSkills = useMemo(() => withoutSkills(skillInput, escoLabels), [escoLabels, skillInput])
   const matchableCount = matchableSkills.length
   const reviewableMatches = skillMatches.filter(
@@ -381,7 +385,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
     setUnmatchedTerms([])
     setSubmittedReviewTerms([])
     setShowManualPicker(false)
-    setEditNotice(`${replacement.name} selected. Save this section to apply the change.`)
+    setEditNotice({ text: (t) => t('profile.skills.selectedNotice', { skill: replacement.name }) })
     setIsSaved(false)
     restoreSkillDecisionFocus()
   }
@@ -436,7 +440,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
     setIsSaved(false)
     setSubmittedReviewTerms([])
     setShowManualPicker(false)
-    setEditNotice(`${skill.name} selected. Save this section to apply the change.`)
+    setEditNotice({ text: (t) => t('profile.skills.selectedNotice', { skill: skill.name }) })
     restoreSkillDecisionFocus()
   }
 
@@ -462,12 +466,12 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
       )
       setProtectedSkillIds((current) => new Set(current).add(matchedSkill.id))
       dismissAcceptedMatch(queued.match)
-      setEditNotice(`Review request for “${queued.term}” cancelled. The current match is kept.`)
+      setEditNotice({ text: (t) => t('profile.skills.reviewCancelledKept', { term: queued.term }) })
     } else {
       setSkillInput((current) => current.some((term) => skillPhraseKey(term) === skillPhraseKey(queued.term))
         ? current
         : [...current, queued.term])
-      setEditNotice(`Review request for “${queued.term}” cancelled. Choose a match or remove the phrase.`)
+      setEditNotice({ text: (t) => t('profile.skills.reviewCancelled', { term: queued.term }) })
     }
     setFormError(null)
     restoreSkillDecisionFocus()
@@ -502,14 +506,14 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
       ...committedSkillInput.filter((phrase) => includesSkill(escoLabels, phrase)),
     ]
     if (skillInputForSave.length > MAX_SKILL_PHRASES || requestedReviewTerms.length > MAX_SKILL_PHRASES) {
-      setFormError(`Save up to ${MAX_SKILL_PHRASES} phrases and ${MAX_SKILL_PHRASES} review requests at once. Choose matches or remove extra entries first.`)
+      setFormError({ text: (t) => t('profile.skills.tooMany', { max: MAX_SKILL_PHRASES }) })
       return
     }
     const conflict = requestedReviewTerms.find((term) =>
       skillInputForSave.some((phrase) => skillPhraseKey(phrase) === skillPhraseKey(term)),
     )
     if (conflict) {
-      setFormError(`“${conflict}” is already queued for review. Cancel that review or remove the duplicate phrase.`)
+      setFormError({ text: (t) => t('profile.skills.alreadyQueued', { term: conflict }) })
       return
     }
 
@@ -545,9 +549,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
       setEditNotice(null)
       setIsSaved(true)
     } catch (error) {
-      setFormError(
-        error instanceof ApiError ? toBannerMessage(error) : 'Something went wrong — please try again.',
-      )
+      setFormError({ text: (t) => failureMessage(error, t) })
     } finally {
       setIsSubmitting(false)
     }
@@ -555,12 +557,12 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
 
   return (
     <ProfileSection
-      title="Skills"
-      description="Enter a skill in English or Romanized Nepali, such as &ldquo;wiring ghar&rdquo; or &ldquo;wiring at house&rdquo;."
+      title={t('profile.skills.title')}
+      description={t('profile.skills.hint')}
       onSubmit={handleFormSubmit}
       isSubmitting={isSubmitting}
       isSaved={isSaved}
-      error={formError}
+      error={formError?.text(t) ?? null}
     >
       <fieldset disabled={isSubmitting} className="flex min-w-0 flex-col gap-4">
         <NaturalLanguageSkillAssistant
@@ -577,8 +579,8 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
         />
         <SkillChipInput
           ref={skillInputRef}
-          label="Your skills"
-          hint="Press Add or Enter to compare matches. Choose a skill or leave the phrase for automatic matching when you save."
+          label={t('profile.skills.yours')}
+          hint={t('profile.skills.yoursHint')}
           value={skillInput}
           onChange={markSkillsEdited}
           reviewOnly={escoLabels}
@@ -594,8 +596,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
 
         {matchableCount > 0 && (
           <p className="text-sm font-medium text-neutral-status-text">
-            {matchableCount} {matchableCount === 1 ? 'skill is' : 'skills are'} ready to save.
-            Review the matches above, then click Save.
+            {t('profile.skills.readyToSave', { count: matchableCount })}
           </p>
         )}
 
@@ -608,7 +609,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
             aria-controls={manualPickerId}
             onClick={() => setShowManualPicker((current) => !current)}
           >
-            Choose a skill manually
+            {t('profile.skills.chooseManually')}
           </Button>
         </div>
 
@@ -630,19 +631,20 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                 key={`${match.input_term}-${match.matched_skill?.id ?? 'unmatched'}`}
                 match={match}
                 onAccept={() => {
-                  if (match.matched_skill) {
+                  const kept = match.matched_skill
+                  if (kept) {
                     setProtectedSkillIds((current) => {
                       const next = new Set(current)
-                      next.add(match.matched_skill!.id)
+                      next.add(kept.id)
                       return next
                     })
-                    setEditNotice(`Automatic match kept: ${match.matched_skill.name}.`)
+                    setEditNotice({ text: (t) => t('profile.skills.keptNotice', { skill: kept.name }) })
                   }
                   dismissAcceptedMatch(match)
                   restoreSkillDecisionFocus()
                 }}
                 onChoose={(skill) => replaceAutomaticMatch(match, skill)}
-                reviewLabel="Not the job I was looking for"
+                reviewLabel={t('skills.review.notThis')}
                 onRequestReview={() => queueAutomaticMatchForReview(match)}
               />
             ))}
@@ -652,10 +654,10 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
         {queuedReviews.length > 0 && (
           <section
             role="status"
-            aria-label="Skill reviews waiting to be saved"
+            aria-label={t('profile.skills.queuedLabel')}
             className="rounded-md bg-warning-bg p-3 text-warning-text"
           >
-            <p className="text-sm font-semibold">Admin review queued</p>
+            <p className="text-sm font-semibold">{t('profile.skills.queuedTitle')}</p>
             <ul className="mt-2 flex flex-col gap-2">
               {queuedReviews.map((queued) => (
                 <li
@@ -663,22 +665,23 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                   className="flex flex-wrap items-center justify-between gap-2 text-sm"
                 >
                   <span>
-                    &ldquo;{queued.term}&rdquo; will be sent when you save
                     {queued.match?.matched_skill &&
                     !selectedSkills.some(
                       (skill) => skill.id === queued.match?.matched_skill?.id,
                     )
-                      ? `, and ${queued.match.matched_skill.name} will be removed from your profile`
-                      : ''}
-                    .
+                      ? t('profile.skills.queuedRemoves', {
+                          term: queued.term,
+                          skill: queued.match.matched_skill.name,
+                        })
+                      : t('profile.skills.queued', { term: queued.term })}
                   </span>
                   <Button
                     type="button"
                     variant="secondary"
-                    aria-label={`Cancel review for ${queued.term}`}
+                    aria-label={t('profile.skills.cancelReviewFor', { term: queued.term })}
                     onClick={() => cancelQueuedReview(queued)}
                   >
-                    Cancel review
+                    {t('profile.skills.cancelReview')}
                   </Button>
                 </li>
               ))}
@@ -688,14 +691,14 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
 
         {editNotice && (
           <p role="status" className="text-sm font-medium text-neutral-status-text">
-            {editNotice}
+            {editNotice.text(t)}
           </p>
         )}
 
         {selectedSkills.length > 0 && (
           <div>
-            <p className="mb-1 text-sm font-semibold text-text-primary">Selected standardized skills</p>
-            <ul className="flex flex-col gap-2" aria-label="Selected standardized skills">
+            <p className="mb-1 text-sm font-semibold text-text-primary">{t('profile.skills.selected')}</p>
+            <ul className="flex flex-col gap-2" aria-label={t('profile.skills.selected')}>
               {selectedSkills.map((skill) => {
                 const match = skillMatches.find((candidate) => candidate.matched_skill?.id === skill.id)
                 const alternatives = match?.suggestions.filter((candidate) => candidate.id !== skill.id) ?? []
@@ -712,19 +715,29 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                         onClick={() => setExpandedSkillId(isExpanded ? null : skill.id)}
                       >
                         <span>
-                          <span className="block text-sm font-semibold">{skill.name}</span>
-                          <span className="block text-xs font-normal text-text-secondary">
+                          <span className="block text-sm font-semibold" lang={textLanguage(skill.name)}>
+                            {skill.name}
+                          </span>
+                          <span
+                            className="block text-xs font-normal text-text-secondary"
+                            lang={textLanguage(skill.subcategory)}
+                          >
                             {skill.category ? `${skill.category} → ` : ''}{skill.subcategory}
                           </span>
                         </span>
                         <span className="text-xs font-semibold">
-                          {match ? `${Math.round(match.confidence)}% match` : 'View details'}
+                          {match
+                            ? t('skills.percentMatch', { percent: Math.round(match.confidence) })
+                            : t('profile.skills.viewDetails')}
                         </span>
                       </button>
                       <button
                         type="button"
                         className="flex min-h-touch min-w-touch items-center justify-center rounded-r-md border-l border-text-secondary/20 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
-                        aria-label={`Remove ${skill.name} (${skill.subcategory})`}
+                        aria-label={t('profile.skills.remove', {
+                          skill: skill.name,
+                          subcategory: skill.subcategory,
+                        })}
                         onClick={() => {
                           setSelectedSkills((current) =>
                             current.filter((candidate) => candidate.id !== skill.id),
@@ -741,7 +754,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                           setIsSaved(false)
                           setUnmatchedTerms([])
                           setSubmittedReviewTerms([])
-                          setEditNotice(`${skill.name} removed. Save this section to apply the change.`)
+                          setEditNotice({ text: (t) => t('profile.skills.removedNotice', { skill: skill.name }) })
                           restoreSkillDecisionFocus()
                         }}
                       >
@@ -753,18 +766,28 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                       <div
                         id={`skill-match-details-${skill.id}`}
                         role="region"
-                        aria-label={`Match details for ${skill.name}`}
+                        aria-label={t('profile.skills.detailsLabel', { skill: skill.name })}
                         className="border-t border-text-secondary/20 px-3 py-3"
                       >
                         {match ? (
                           <>
                             <p className="text-sm">
-                              &ldquo;{match.input_term}&rdquo; matched to <strong>{skill.name}</strong> with a{' '}
-                              <strong>{Math.round(match.confidence)}% score</strong>.
+                              <Trans
+                                i18nKey="profile.skills.matched"
+                                values={{
+                                  term: match.input_term,
+                                  skill: skill.name,
+                                  percent: Math.round(match.confidence),
+                                }}
+                                components={{
+                                  skill: <strong lang={textLanguage(skill.name)} />,
+                                  score: <strong />,
+                                }}
+                              />
                             </p>
                             {alternatives.length > 0 ? (
                               <div className="mt-3">
-                                <p className="text-sm font-semibold">Other match options</p>
+                                <p className="text-sm font-semibold">{t('profile.skills.otherOptions')}</p>
                                 <div className="mt-2 flex flex-wrap gap-2">
                                   {alternatives.map((alternative) => (
                                     <Button
@@ -773,18 +796,20 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                                       variant="secondary"
                                       onClick={() => replaceAutomaticMatch(match, alternative)}
                                     >
-                                      {alternative.name} ({Math.round(alternative.confidence)}%)
+                                      <StoredText>
+                                        {`${alternative.name} (${Math.round(alternative.confidence)}%)`}
+                                      </StoredText>
                                     </Button>
                                   ))}
                                 </div>
                               </div>
                             ) : (
-                              <p className="mt-2 text-sm text-text-secondary">No other close matches were found.</p>
+                              <p className="mt-2 text-sm text-text-secondary">{t('profile.skills.noOthers')}</p>
                             )}
                           </>
                         ) : (
                           <p className="text-sm text-text-secondary">
-                            This saved skill has no match score from the current session. Add the phrase again and save to recalculate it.
+                            {t('profile.skills.noScore')}
                           </p>
                         )}
                       </div>
@@ -815,9 +840,10 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
 }
 
 function AvailabilitySection({ profile }: { profile: WorkerProfile }) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [isSaved, setIsSaved] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<LocalizedText | null>(null)
 
   const {
     register,
@@ -855,21 +881,21 @@ function AvailabilitySection({ profile }: { profile: WorkerProfile }) {
             setError(field as keyof WorkerAvailabilityFormValues, { type: 'server', message })
           }
         } else {
-          setFormError(toBannerMessage(error))
+          setFormError({ text: (t) => toBannerMessage(error, t) })
         }
       } else {
-        setFormError('Something went wrong — please try again.')
+        setFormError({ text: (t) => t('errors.generic') })
       }
     }
   }
 
   return (
     <ProfileSection
-      title="Availability & Wage"
+      title={t('profile.worker.availability')}
       onSubmit={handleSubmit(onSubmit)}
       isSubmitting={isSubmitting}
       isSaved={isSaved}
-      error={formError}
+      error={formError?.text(t) ?? null}
     >
       <div className="flex items-center gap-2">
         <input
@@ -879,21 +905,21 @@ function AvailabilitySection({ profile }: { profile: WorkerProfile }) {
           className="h-5 w-5 min-h-touch min-w-touch"
         />
         <label htmlFor="is-available" className="text-base text-text-primary">
-          Available for work
+          {t('profile.worker.available')}
         </label>
       </div>
       <TextField
-        label="Expected wage"
-        hint="Optional — leave blank to remove"
+        label={t('profile.worker.expectedWage')}
+        hint={t('profile.optionalClear')}
         inputMode="decimal"
-        error={errors.expected_wage?.message}
+        error={fieldErrorText(t, errors.expected_wage?.message)}
         {...register('expected_wage')}
       />
       <TextField
-        label="Preferred travel radius (km)"
-        hint="Optional — leave blank to remove"
+        label={t('profile.worker.travelRadius')}
+        hint={t('profile.optionalClear')}
         inputMode="numeric"
-        error={errors.preferred_travel_radius_km?.message}
+        error={fieldErrorText(t, errors.preferred_travel_radius_km?.message)}
         {...register('preferred_travel_radius_km')}
       />
     </ProfileSection>

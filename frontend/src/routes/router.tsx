@@ -1,5 +1,4 @@
 import { createBrowserRouter } from 'react-router-dom'
-import { UntranslatedContent } from '@/i18n/UntranslatedContent'
 import { PublicLayout } from '@/components/layout/PublicLayout'
 import { WorkerLayout } from '@/components/layout/WorkerLayout'
 import { EmployerLayout } from '@/components/layout/EmployerLayout'
@@ -50,22 +49,8 @@ export const routeConfig = [
     element: <PublicLayout />,
     children: [
       { path: '/', element: <Landing /> },
-      {
-        path: '/jobs',
-        element: (
-          <UntranslatedContent>
-            <JobBrowse />
-          </UntranslatedContent>
-        ),
-      },
-      {
-        path: '/jobs/:id',
-        element: (
-          <UntranslatedContent>
-            <JobDetail />
-          </UntranslatedContent>
-        ),
-      },
+      { path: '/jobs', element: <JobBrowse /> },
+      { path: '/jobs/:id', element: <JobDetail /> },
       {
         path: '/login',
         element: (

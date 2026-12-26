@@ -1,5 +1,7 @@
+import { Trans, useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/primitives/ConfirmDialog'
 import type { Application } from '@/types/application'
+import { textLanguage } from '@/i18n/language'
 
 interface WithdrawConfirmDialogProps {
   application: Application | null
@@ -24,19 +26,24 @@ export function WithdrawConfirmDialog({
   onConfirm,
   onCancel,
 }: WithdrawConfirmDialogProps) {
+  const { t } = useTranslation()
   return (
     <ConfirmDialog
       isOpen={application !== null}
-      title="Withdraw this application?"
+      title={t('applications.withdrawDialog.title')}
       description={
-        <>
-          You're about to withdraw your application for{' '}
-          <strong className="text-text-primary">{application?.job_title}</strong>. This can't be
-          undone, and you won't be able to apply to this job again from this account.
-        </>
+        <Trans
+          i18nKey="applications.withdrawDialog.body"
+          values={{ title: application?.job_title ?? '' }}
+          components={{
+            job: (
+              <strong className="text-text-primary" lang={textLanguage(application?.job_title ?? '')} />
+            ),
+          }}
+        />
       }
-      confirmLabel="Withdraw application"
-      cancelLabel="Keep application"
+      confirmLabel={t('applications.withdrawDialog.confirm')}
+      cancelLabel={t('applications.withdrawDialog.cancel')}
       confirmVariant="danger"
       isConfirming={isSubmitting}
       error={error}

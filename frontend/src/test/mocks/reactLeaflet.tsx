@@ -96,6 +96,10 @@ export function TileLayer(props: {
   )
 }
 
+export function ZoomControl({ zoomInTitle, zoomOutTitle }: { zoomInTitle?: string; zoomOutTitle?: string }) {
+  return <div data-testid="zoom-control" title={`${zoomInTitle} / ${zoomOutTitle}`} />
+}
+
 interface MarkerProps {
   position?: [number, number]
   draggable?: boolean

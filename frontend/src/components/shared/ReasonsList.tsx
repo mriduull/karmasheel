@@ -1,4 +1,5 @@
 import { CheckCircle2 } from 'lucide-react'
+import { StoredText } from '@/components/primitives/StoredText'
 
 interface ReasonsListProps {
   reasons: string[]
@@ -16,7 +17,7 @@ export function ReasonsList({ reasons }: ReasonsListProps) {
       {reasons.map((reason) => (
         <li key={reason} className="flex items-start gap-2 text-sm text-success-text">
           <CheckCircle2 size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
-          <span>{reason}</span>
+          <StoredText>{reason}</StoredText>
         </li>
       ))}
     </ul>

@@ -1,13 +1,15 @@
+import { Trans, useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import { useOwnerJob } from '@/hooks/useOwnerJob'
 import { useJobCandidates } from '@/hooks/useJobCandidates'
-import { ApiError, toBannerMessage } from '@/api/errors'
+import { failureMessage } from '@/api/errors'
 import { PageContainer } from '@/components/primitives/PageContainer'
 import { SkeletonCard } from '@/components/primitives/SkeletonCard'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { EmptyState } from '@/components/primitives/EmptyState'
 import { CandidateCard } from '@/components/shared/CandidateCard'
+import { StoredText } from '@/components/primitives/StoredText'
 
 /**
  * `GET /api/jobs/<id>/candidates/` — the coarse, unscored candidate pool
@@ -19,6 +21,7 @@ import { CandidateCard } from '@/components/shared/CandidateCard'
  * simple pre-filter, not the final ranked comparison.
  */
 export function EmployerCandidates() {
+  const { t } = useTranslation()
   const { id } = useParams<{ id: string }>()
   const jobQuery = useOwnerJob(id)
   const candidatesQuery = useJobCandidates(id)
@@ -30,21 +33,26 @@ export function EmployerCandidates() {
         className="mb-4 inline-flex items-center gap-1 text-sm font-semibold text-text-secondary hover:text-text-primary"
       >
         <ArrowLeft size={16} aria-hidden="true" />
-        Back to Job
+        {t('jobs.mine.backToJob')}
       </Link>
 
-      <h1 className="text-2xl font-semibold text-text-primary">Candidates</h1>
-      {jobQuery.isSuccess && <p className="mt-1 text-base text-text-secondary">{jobQuery.data.title}</p>}
+      <h1 className="text-2xl font-semibold text-text-primary">{t('recommendations.candidates.title')}</h1>
+      {jobQuery.isSuccess && <p className="mt-1 text-base text-text-secondary">
+          <StoredText>{jobQuery.data.title}</StoredText>
+        </p>}
       {jobQuery.isLoading && <SkeletonCard />}
       <p className="mt-2 max-w-2xl text-sm text-text-secondary">
-        A simple list of available workers whose skills and distance roughly match this job — not ranked
-        or scored. For a fully explained, ranked comparison, see{' '}
-        {id && (
-          <Link to={`/employer/jobs/${id}/recommendations`} className="font-semibold text-brand-primary hover:underline">
-            Recommended Workers
-          </Link>
-        )}
-        .
+        <Trans
+          i18nKey="recommendations.candidates.intro"
+          components={{
+            page: (
+              <Link
+                to={`/employer/jobs/${id}/recommendations`}
+                className="font-semibold text-brand-primary hover:underline"
+              />
+            ),
+          }}
+        />
       </p>
 
       <div className="mt-6">
@@ -57,19 +65,15 @@ export function EmployerCandidates() {
 
         {candidatesQuery.isError && (
           <ErrorBanner
-            message={
-              candidatesQuery.error instanceof ApiError
-                ? toBannerMessage(candidatesQuery.error)
-                : 'Something went wrong — please try again.'
-            }
+            message={failureMessage(candidatesQuery.error, t)}
             onRetry={() => candidatesQuery.refetch()}
           />
         )}
 
         {candidatesQuery.isSuccess && candidatesQuery.data.length === 0 && (
           <EmptyState
-            title="No candidates found"
-            description="No available workers currently match this job's subcategory and distance."
+            title={t('recommendations.candidates.emptyTitle')}
+            description={t('recommendations.candidates.emptyBody')}
           />
         )}
 

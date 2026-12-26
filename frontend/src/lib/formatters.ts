@@ -1,11 +1,10 @@
 import i18next from '@/i18n'
-import { DEFAULT_LANGUAGE, type Language } from '@/i18n/language'
+import type { Language } from '@/i18n/language'
 import type { WageType, WorkType } from '@/types/job'
 
 /**
- * Every formatter takes the interface language last and defaults to English.
- * Translated components get them already bound from `useFormatters()`; screens
- * that are not translated yet call them directly and stay in English.
+ * Every formatter takes the interface language. Components get them already
+ * bound to it from `useFormatters()`.
  *
  * Both languages use 0-9 digits and the Gregorian calendar. Only the wording,
  * order and digit grouping differ, never the value.
@@ -18,14 +17,14 @@ const TIME_LOCALE: Record<Language, string> = { en: 'en-US', ne: 'en-GB' }
 
 export function formatNumber(
   value: number,
-  language: Language = DEFAULT_LANGUAGE,
+  language: Language,
   options?: Intl.NumberFormatOptions,
 ): string {
   return value.toLocaleString(NUMBER_LOCALE[language], options)
 }
 
 /** Amounts arrive as DRF DecimalField strings (e.g. "1300.00"). */
-export function formatCurrency(value: string, language: Language = DEFAULT_LANGUAGE): string {
+export function formatCurrency(value: string, language: Language): string {
   const amount = Number(value)
   return i18next.getFixedT(language)('format.currency', {
     amount: Number.isFinite(amount)
@@ -37,20 +36,20 @@ export function formatCurrency(value: string, language: Language = DEFAULT_LANGU
 export function formatWage(
   wageType: WageType,
   wageAmount: string,
-  language: Language = DEFAULT_LANGUAGE,
+  language: Language,
 ): string {
   return i18next.getFixedT(language)(`format.wage.${wageType}`, {
     amount: formatCurrency(wageAmount, language),
   })
 }
 
-export function formatWorkType(workType: WorkType, language: Language = DEFAULT_LANGUAGE): string {
+export function formatWorkType(workType: WorkType, language: Language): string {
   return i18next.getFixedT(language)(`format.workType.${workType}`)
 }
 
 export function formatWageTypeLabel(
   wageType: WageType,
-  language: Language = DEFAULT_LANGUAGE,
+  language: Language,
 ): string {
   return i18next.getFixedT(language)(`format.wageType.${wageType}`)
 }
@@ -69,11 +68,11 @@ function dateText(date: Date, language: Language): string {
 }
 
 /** Dates arrive as ISO 8601 strings and are shown in the browser's time zone. */
-export function formatDate(isoString: string, language: Language = DEFAULT_LANGUAGE): string {
+export function formatDate(isoString: string, language: Language): string {
   return dateText(new Date(isoString), language)
 }
 
-export function formatDateTime(isoString: string, language: Language = DEFAULT_LANGUAGE): string {
+export function formatDateTime(isoString: string, language: Language): string {
   const date = new Date(isoString)
   return i18next.getFixedT(language)('format.dateTime', {
     date: dateText(date, language),
@@ -107,8 +106,8 @@ export function fromDatetimeLocalInputValue(value: string): string {
  */
 export function formatPostedRelativeTime(
   isoString: string,
-  now: Date = new Date(),
-  language: Language = DEFAULT_LANGUAGE,
+  now: Date,
+  language: Language,
 ): string {
   const created = new Date(isoString)
   const diffMs = now.getTime() - created.getTime()

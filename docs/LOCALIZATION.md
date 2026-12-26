@@ -6,14 +6,46 @@ app: nothing is sent to a translation service.
 
 ## Current scope
 
-Translated: landing page, login, registration, all navigation, the footer, and
-the "not found" and "not available" pages.
+Every screen, dialog, message and accessibility label written in the frontend is
+in both languages. The Nepali text is a draft: see
+[NEPALI_TERMINOLOGY.md](NEPALI_TERMINOLOGY.md).
 
-Every other screen stays in English inside `<UntranslatedContent>`
-(`src/i18n/UntranslatedContent.tsx`), including shared components that already
-have Nepali text. This avoids half-translated screens.
+Still English in the Nepali interface:
 
-The Nepali text is a draft: see [NEPALI_TERMINOLOGY.md](NEPALI_TERMINOLOGY.md).
+| Text | Why |
+|---|---|
+| Reasons and warnings under "किन मिल्यो?", and advice on near-miss jobs | Sentences written by the backend; need message codes |
+| Most API validation and permission messages | Same |
+| Category, subcategory and skill names | Stored in English; need Nepali names in the taxonomy |
+| CV preview and PDF, Django admin | Not translated yet |
+| File chooser, date and time pickers | Drawn by the browser, in the browser's language |
+| Map credits | Required attribution |
+| Job posts, names, notes, reviews, addresses | Users' own words, never translated |
+
+## Nepali style
+
+Write natural, conversational, everyday Nepali that ordinary people understand
+easily, above all blue-collar and local service workers. **The objective is
+comprehension, not linguistic purity.**
+
+- Translate the meaning and intent, not word by word.
+- Avoid formal, bureaucratic and Sanskrit-heavy words.
+- Keep familiar borrowed words: लग इन, लग आउट, पासवर्ड, प्रोफाइल, फोटो, सीभी,
+  डाउनलोड. Do not just spell an unfamiliar technical word in Devanagari; say
+  what it means in practice.
+- Be respectful and friendly: तपाईं and -नुहोस्.
+- Keep labels short, above all in the mobile navigation.
+- Keep the exact meaning of money, eligibility, application statuses,
+  verification and warnings. Never suggest that a job is guaranteed or that a
+  qualification has been verified.
+
+| English | Not | But |
+|---|---|---|
+| Recommended Jobs | सिफारिस गरिएका कामहरू | तपाईंलाई मिल्ने कामहरू |
+| Opportunity Advisory | अवसर सल्लाह | थप काम पाउने सुझाव |
+| Skill gap | सीप अन्तर | सिक्नुपर्ने थप सीप |
+| Availability | उपलब्धता | काम गर्न सक्ने समय |
+| Loading | लोड हुँदैछ | एकछिन पर्खनुहोस् |
 
 ## How it works
 
@@ -30,14 +62,18 @@ The Nepali text is a draft: see [NEPALI_TERMINOLOGY.md](NEPALI_TERMINOLOGY.md).
   logout do not affect it. The browser's own language is ignored.
 - **Keys are typed.** A missing or extra Nepali key, or an unknown key in
   `t('...')`, fails the build.
-- **Errors keep a key or the error object in state**, never finished text, so an
-  open message changes language with the page.
+- **State never holds finished text.** Validation errors keep a key. Other
+  messages are a `LocalizedText` (`i18n/messages.ts`), a function called with `t`
+  while rendering, so an open message changes language with the page.
 - **Server messages:** the API sends English only. Fixed login and registration
   sentences are recognised by their exact text (`en.server`). If the backend
   wording changes, that message appears in English until the text is updated.
   Message codes from the API should replace this.
-- **Data stays as stored:** taxonomy names, job posts and addresses. Mark them
-  with `lang={textLanguage(text)}` so screen readers pronounce them correctly.
+- **Data stays as stored:** taxonomy names, job posts and addresses. Show them
+  with `<StoredText>`, or `lang={textLanguage(text)}` on the element, so screen
+  readers pronounce them correctly.
+- **Addresses:** a map point without an address is saved as "Selected map
+  location", as before. `addressText()` shows that in the reader's language.
 - **Formats:** 0-9 digits and Gregorian dates in both languages. Nepali groups
   large numbers as 12,34,567.
 
@@ -62,19 +98,22 @@ for weight in Regular Bold; do
 done
 ```
 
-## Translating a screen
+## Adding text
 
-1. Move its text into a module file in `locales/en/`, and add the Nepali text to
-   the same file in `locales/ne/`. A new module must also be added to both
-   `index.ts` files.
+1. Add it to a module file in `locales/en/` and to the same file in
+   `locales/ne/`. A new module must also be added to both `index.ts` files.
 2. Use `t('...')`, and `useFormatters()` instead of the plain formatters. Pass
-   `t` to `toBannerMessage` or `failureMessage` while rendering.
-3. Remove `<UntranslatedContent>` around that screen. Worker and employer pages
-   are wrapped together in their layout; wrap the remaining routes one by one.
-4. Update the list of remaining English text, and check that it only got shorter:
-   `npx vitest run src/i18n/hardcodedText.test.ts -u`
-5. Add new recurring terms to the terminology review.
+   `t` to `toBannerMessage` or `failureMessage` while rendering. When a sentence
+   contains a link or bold text, use `<Trans>` so Nepali can order the words.
+3. Do not recognise backend sentences by their English text. Show them with
+   `<StoredText>` until the API sends codes.
+4. Add new recurring terms to the terminology review.
 
-`catalog.test.ts` checks that both languages have the same keys and
-placeholders. `hardcodedText.test.ts` fails when new text is written directly in
-a component instead of the text files.
+Tests in `frontend/src/i18n`:
+
+- `catalog.test.ts`: both languages have the same keys and placeholders.
+- `hardcodedText.test.ts`: no interface text is written directly in the source.
+  The few exceptions are listed there, each with its reason.
+- `translatedScreens.test.tsx`: opens every screen in Nepali and fails on
+  English text that is not marked as stored data. Add new screens to its list.
+  It also changes language in the middle of tasks.

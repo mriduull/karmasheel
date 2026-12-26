@@ -9,6 +9,7 @@ export const common = {
     loading: 'Loading',
     loadingApp: 'Loading Workforce Matching',
     retry: 'Try again',
+    cancel: 'Cancel',
     backHome: 'Back to Workforce Matching',
     unknown: 'Unknown',
     role: {

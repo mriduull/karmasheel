@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { updateEmployerProfile } from '@/api/endpoints/profiles'
-import { ApiError, toBannerMessage, toFieldErrors } from '@/api/errors'
+import { ApiError, failureMessage, toBannerMessage, toFieldErrors } from '@/api/errors'
 import { useEmployerProfile, EMPLOYER_PROFILE_QUERY_KEY } from '@/hooks/useEmployerProfile'
 import {
   employerDetailsSchema,
@@ -19,6 +20,8 @@ import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { ProfileSection } from '@/components/shared/ProfileSection'
 import { VerificationStatusBanner } from '@/components/shared/VerificationStatusBanner'
 import { LocationPicker } from '@/components/shared/LocationPicker'
+import type { LocalizedText } from '@/i18n/messages'
+import { fieldErrorText } from '@/i18n/messages'
 
 /**
  * Two independently-PATCHable sections — same verified pattern as the
@@ -29,11 +32,12 @@ import { LocationPicker } from '@/components/shared/LocationPicker'
  * (`EmployerProfileSerializer.Meta.read_only_fields`).
  */
 export function EmployerProfile() {
+  const { t } = useTranslation()
   const profileQuery = useEmployerProfile()
 
   return (
     <PageContainer>
-      <h1 className="mb-6 text-2xl font-semibold text-text-primary">Employer Profile</h1>
+      <h1 className="mb-6 text-2xl font-semibold text-text-primary">{t('profile.employer.title')}</h1>
 
       {profileQuery.isLoading && (
         <div className="flex flex-col gap-4">
@@ -44,11 +48,7 @@ export function EmployerProfile() {
 
       {profileQuery.isError && (
         <ErrorBanner
-          message={
-            profileQuery.error instanceof ApiError
-              ? toBannerMessage(profileQuery.error)
-              : 'Something went wrong — please try again.'
-          }
+          message={failureMessage(profileQuery.error, t)}
           onRetry={() => profileQuery.refetch()}
         />
       )}
@@ -65,9 +65,10 @@ export function EmployerProfile() {
 }
 
 function DetailsSection({ profile }: { profile: EmployerProfile }) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [isSaved, setIsSaved] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<LocalizedText | null>(null)
 
   const {
     register,
@@ -107,33 +108,33 @@ function DetailsSection({ profile }: { profile: EmployerProfile }) {
             setError(field as keyof EmployerDetailsFormValues, { type: 'server', message })
           }
         } else {
-          setFormError(toBannerMessage(error))
+          setFormError({ text: (t) => toBannerMessage(error, t) })
         }
       } else {
-        setFormError('Something went wrong — please try again.')
+        setFormError({ text: (t) => t('errors.generic') })
       }
     }
   }
 
   return (
     <ProfileSection
-      title="Business Details"
-      description="Your organization name, address, and PAN/VAT registration number."
+      title={t('profile.employer.details')}
+      description={t('profile.employer.detailsHint')}
       onSubmit={handleSubmit(onSubmit)}
       isSubmitting={isSubmitting}
       isSaved={isSaved}
-      error={formError}
+      error={formError?.text(t) ?? null}
     >
       <TextField
-        label="Organization name"
-        hint="Optional"
-        error={errors.organization_name?.message}
+        label={t('profile.employer.organization')}
+        hint={t('profile.optional')}
+        error={fieldErrorText(t, errors.organization_name?.message)}
         {...register('organization_name')}
       />
       <PanVatField
-        label="PAN/VAT number"
-        hint="9 digits, e.g. 123456789 — optional"
-        error={errors.pan_vat_number?.message}
+        label={t('profile.employer.panVat')}
+        hint={t('profile.employer.panVatHint')}
+        error={fieldErrorText(t, errors.pan_vat_number?.message)}
         {...register('pan_vat_number')}
       />
     </ProfileSection>
@@ -141,9 +142,10 @@ function DetailsSection({ profile }: { profile: EmployerProfile }) {
 }
 
 function LocationSection({ profile }: { profile: EmployerProfile }) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [isSaved, setIsSaved] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<LocalizedText | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   // Address now travels with latitude/longitude as one LocationPicker-owned
   // value (validation/employerProfile.ts) rather than a separate always-on
@@ -193,9 +195,7 @@ function LocationSection({ profile }: { profile: EmployerProfile }) {
       queryClient.setQueryData(EMPLOYER_PROFILE_QUERY_KEY, updated)
       setIsSaved(true)
     } catch (error) {
-      setFormError(
-        error instanceof ApiError ? toBannerMessage(error) : 'Something went wrong — please try again.',
-      )
+      setFormError({ text: (t) => failureMessage(error, t) })
     } finally {
       setIsSubmitting(false)
     }
@@ -203,15 +203,15 @@ function LocationSection({ profile }: { profile: EmployerProfile }) {
 
   return (
     <ProfileSection
-      title="Location"
-      description="Optional — used only for distance-based matching. Never guessed from your address."
+      title={t('profile.location')}
+      description={t('profile.employer.locationHint')}
       onSubmit={handleFormSubmit}
       isSubmitting={isSubmitting}
       isSaved={isSaved}
-      error={formError}
+      error={formError?.text(t) ?? null}
     >
       <LocationPicker
-        label="Business location"
+        label={t('profile.employer.locationLabel')}
         value={location}
         onChange={(value) => {
           setLocation(value)

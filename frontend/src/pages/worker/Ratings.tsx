@@ -1,6 +1,7 @@
+import { Trans, useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { useRatingSummary } from '@/hooks/useRatingSummary'
-import { ApiError, toBannerMessage } from '@/api/errors'
+import { failureMessage } from '@/api/errors'
 import { PageContainer } from '@/components/primitives/PageContainer'
 import { SkeletonCard } from '@/components/primitives/SkeletonCard'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
@@ -14,13 +15,14 @@ import { RatingSummaryCard } from '@/components/shared/RatingSummaryCard'
  * (docs/FRONTEND_IMPLEMENTATION_PLAN.md §1/§3, correction #3).
  */
 export function WorkerRatings() {
+  const { t } = useTranslation()
   const summaryQuery = useRatingSummary()
 
   return (
     <PageContainer>
-      <h1 className="text-2xl font-semibold text-text-primary">Your Ratings</h1>
+      <h1 className="text-2xl font-semibold text-text-primary">{t('ratings.title')}</h1>
       <p className="mt-1 text-base text-text-secondary">
-        How employers have rated you after completed jobs.
+        {t('ratings.introWorker')}
       </p>
 
       <div className="mt-6 max-w-sm">
@@ -28,11 +30,7 @@ export function WorkerRatings() {
 
         {summaryQuery.isError && (
           <ErrorBanner
-            message={
-              summaryQuery.error instanceof ApiError
-                ? toBannerMessage(summaryQuery.error)
-                : 'Something went wrong — please try again.'
-            }
+            message={failureMessage(summaryQuery.error, t)}
             onRetry={() => summaryQuery.refetch()}
           />
         )}
@@ -41,11 +39,10 @@ export function WorkerRatings() {
       </div>
 
       <p className="mt-6 text-sm text-text-secondary">
-        You can rate an employer from a completed job on your{' '}
-        <Link to="/worker/applications" className="font-semibold text-brand-primary hover:underline">
-          Applications
-        </Link>{' '}
-        page.
+        <Trans
+          i18nKey="ratings.whereWorker"
+          components={{ page: <Link to="/worker/applications" className="font-semibold text-brand-primary hover:underline" /> }}
+        />
       </p>
     </PageContainer>
   )

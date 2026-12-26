@@ -1,6 +1,15 @@
 import type { TFunction } from 'i18next'
 import { en } from './locales/en'
 
+/**
+ * A message kept in state: how to word it, not the finished text, so one that
+ * is already open changes language with the page. It is an object because React
+ * would call a plain function given to a state setter.
+ */
+export interface LocalizedText {
+  text: (t: TFunction) => string
+}
+
 /** Form schemas use a key as their message, so an error already on screen
  * changes language with the page. */
 export type ValidationKey = `validation.${keyof typeof en.validation}`

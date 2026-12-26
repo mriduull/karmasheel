@@ -1,5 +1,4 @@
 import type { TFunction } from 'i18next'
-import { englishT } from '@/i18n'
 import { translateMessage } from '@/i18n/messages'
 import type { ApiErrorKind, ApiErrorShape } from '@/types/api'
 
@@ -95,11 +94,10 @@ export async function parseErrorResponse(response: Response): Promise<ApiError> 
  * Banner text for a failed request. Backend `detail` text is shown wherever it
  * exists; the rest covers what the backend can't describe itself.
  *
- * Translated screens keep the error in state and pass their own `t` while
- * rendering, so an open banner follows the language. Without `t` the text is
- * English, for screens that are not translated yet.
+ * Keep the error, not this text, in state and call this while rendering, so an
+ * open banner follows the language.
  */
-export function toBannerMessage(error: ApiError, t: TFunction = englishT): string {
+export function toBannerMessage(error: ApiError, t: TFunction): string {
   switch (error.kind) {
     case 'network':
       return t('errors.offline')

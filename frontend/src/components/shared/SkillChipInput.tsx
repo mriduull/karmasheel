@@ -1,8 +1,12 @@
 import { forwardRef, useId, useImperativeHandle, useState, type KeyboardEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import { X } from 'lucide-react'
 import { skillPhraseKey, skillPhraseSchema } from '@/validation/workerProfile'
 import { includesSkill } from '@/lib/skillNames'
 import { Button } from '@/components/primitives/Button'
+import { textLanguage } from '@/i18n/language'
+import { fieldErrorText } from '@/i18n/messages'
+import { validationKey } from '@/i18n/messages'
 
 interface SkillChipInputProps {
   label: string
@@ -27,6 +31,7 @@ export interface SkillChipInputHandle {
  */
 export const SkillChipInput = forwardRef<SkillChipInputHandle, SkillChipInputProps>(
   function SkillChipInput({ label, hint, value, onChange, reviewOnly = [] }, ref) {
+  const { t } = useTranslation()
     const pendingReview = value.filter((skill) => includesSkill(reviewOnly, skill))
     const [draft, setDraft] = useState('')
     const [error, setError] = useState<string | null>(null)
@@ -38,13 +43,13 @@ export const SkillChipInput = forwardRef<SkillChipInputHandle, SkillChipInputPro
       const result = skillPhraseSchema.safeParse(draft)
 
       if (!result.success) {
-        setError(result.error.issues[0]?.message ?? 'Enter a skill.')
+        setError(result.error.issues[0]?.message ?? validationKey('validation.skillRequired'))
         return null
       }
 
       const key = skillPhraseKey(result.data)
       if (value.some((existing) => skillPhraseKey(existing) === key)) {
-        setError('You already added that skill.')
+        setError(validationKey('validation.skillAlreadyAdded'))
         return null
       }
 
@@ -110,29 +115,31 @@ export const SkillChipInput = forwardRef<SkillChipInputHandle, SkillChipInputPro
             onKeyDown={handleKeyDown}
             aria-describedby={[hintId, error ? errorId : null].filter(Boolean).join(' ') || undefined}
             aria-invalid={Boolean(error)}
-            placeholder="e.g. House Wiring, ghar wiring"
+            placeholder={t('skills.placeholder')}
             className="min-h-touch flex-1 rounded-sm border border-text-secondary/30 bg-surface px-3 text-base text-text-primary focus:border-brand-primary"
           />
           <Button type="button" variant="secondary" onClick={addDraft}>
-            Add
+            {t('skills.add')}
           </Button>
         </div>
 
         {error && (
           <span id={errorId} role="alert" className="text-sm font-medium text-danger-text">
-            {error}
+            {fieldErrorText(t, error)}
           </span>
         )}
 
         {value.length > 0 && (
-          <ul className="flex flex-wrap gap-2" aria-label={`${label} waiting to be saved`}>
+          <ul className="flex flex-wrap gap-2" aria-label={t('skills.waitingToSave', { label })}>
             {value.map((skill, index) => (
               <li key={skill} className="flex items-center gap-1 rounded-sm bg-surface-muted px-2 py-1">
-                <span className="text-sm text-text-primary">{skill}</span>
+                <span className="text-sm text-text-primary" lang={textLanguage(skill)}>
+                  {skill}
+                </span>
                 <button
                   type="button"
                   onClick={() => removeAt(index)}
-                  aria-label={`Remove ${skill}`}
+                  aria-label={t('skills.remove', { skill })}
                   className="flex min-h-touch min-w-touch items-center justify-center rounded-sm text-text-secondary hover:text-danger-text"
                 >
                   <X size={16} aria-hidden="true" />
@@ -143,8 +150,9 @@ export const SkillChipInput = forwardRef<SkillChipInputHandle, SkillChipInputPro
         )}
         {pendingReview.length > 0 && (
           <p className="text-sm text-text-secondary">
-            Not submitted yet. When you save, our team will be asked to review{' '}
-            {pendingReview.map((skill) => `“${skill}”`).join(', ')}. This does not add a matching skill.
+            {t('skills.pendingReview', {
+              skills: pendingReview.map((skill) => `“${skill}”`).join(', '),
+            })}
           </p>
         )}
       </div>

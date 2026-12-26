@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { LocateFixed } from 'lucide-react'
 import type { WorkType } from '@/types/job'
 import type { GeolocationStatus } from '@/lib/useGeolocation'
@@ -48,6 +49,7 @@ export function JobFilterPanel({
   onClearFilters,
   hasActiveFilters,
 }: JobFilterPanelProps) {
+  const { t } = useTranslation()
   const hasLocation = geolocationStatus === 'success'
 
   return (
@@ -65,7 +67,7 @@ export function JobFilterPanel({
         <WorkTypeSelect value={workType} onChange={onWorkTypeChange} />
 
         <div className="flex flex-col gap-1">
-          <span className="text-base font-semibold text-text-primary">Distance</span>
+          <span className="text-base font-semibold text-text-primary">{t('jobs.filter.distance')}</span>
           <div className="flex min-w-0 flex-col gap-2">
             <Button
               type="button"
@@ -75,10 +77,10 @@ export function JobFilterPanel({
               className="w-full whitespace-nowrap"
             >
               <LocateFixed size={18} aria-hidden="true" />
-              {hasLocation ? 'Update my location' : 'Use my location'}
+              {hasLocation ? t('jobs.filter.updateLocation') : t('jobs.filter.useLocation')}
             </Button>
             <select
-              aria-label="Maximum distance"
+              aria-label={t('jobs.filter.maximumDistance')}
               className="min-h-touch w-full min-w-0 rounded-sm border border-text-secondary/30 bg-surface px-3 text-base text-text-primary focus:border-brand-primary disabled:cursor-not-allowed disabled:opacity-60"
               value={maxDistanceKm ?? ''}
               onChange={(event) =>
@@ -86,36 +88,34 @@ export function JobFilterPanel({
               }
               disabled={!hasLocation}
             >
-              <option value="">Any distance</option>
+              <option value="">{t('jobs.filter.anyDistance')}</option>
               {DISTANCE_OPTIONS_KM.map((km) => (
                 <option key={km} value={km}>
-                  Within {km} km
+                  {t('jobs.filter.within', { km })}
                 </option>
               ))}
             </select>
           </div>
           {hasLocation && (
             <p role="status" className="text-sm font-medium text-success-text">
-              Location found
               {maxDistanceKm !== null
-                ? ` — showing jobs within ${maxDistanceKm} km.`
-                : ' — choose a distance to filter jobs.'}{' '}
-              Used only for this search, not saved.
+                ? t('jobs.filter.locationFoundWithin', { km: maxDistanceKm })
+                : t('jobs.filter.locationFound')}
             </p>
           )}
           {geolocationStatus === 'denied' && (
             <p className="text-sm text-text-secondary">
-              Location permission is blocked. Allow it in your browser settings, then try again.
+              {t('jobs.filter.locationDenied')}
             </p>
           )}
           {geolocationStatus === 'error' && (
             <p className="text-sm text-text-secondary">
-              We couldn't get your location — you can still browse without distance filtering.
+              {t('jobs.filter.locationError')}
             </p>
           )}
           {geolocationStatus === 'unsupported' && (
             <p className="text-sm text-text-secondary">
-              Your browser doesn't support location — you can still browse without distance filtering.
+              {t('jobs.filter.locationUnsupported')}
             </p>
           )}
         </div>
@@ -124,7 +124,7 @@ export function JobFilterPanel({
       {hasActiveFilters && (
         <div className="mt-4">
           <Button type="button" variant="secondary" onClick={onClearFilters}>
-            Clear filters
+            {t('jobs.browse.clearFilters')}
           </Button>
         </div>
       )}

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 interface CVPreviewFrameProps {
   html: string
 }
@@ -12,9 +13,10 @@ interface CVPreviewFrameProps {
  * never parsed into the live DOM.
  */
 export function CVPreviewFrame({ html }: CVPreviewFrameProps) {
+  const { t } = useTranslation()
   return (
     <iframe
-      title="CV preview"
+      title={t('cv.preview')}
       srcDoc={html}
       sandbox=""
       className="h-[70vh] w-full rounded-md border border-text-secondary/10 bg-white"

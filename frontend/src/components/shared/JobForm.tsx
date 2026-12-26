@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useNavigate } from 'react-router-dom'
@@ -16,7 +17,7 @@ import {
   jobFormSchema,
   type JobFormValues,
 } from '@/validation/job'
-import { formatWageTypeLabel, formatWorkType, fromDatetimeLocalInputValue, toDatetimeLocalInputValue } from '@/lib/formatters'
+import { fromDatetimeLocalInputValue, toDatetimeLocalInputValue } from '@/lib/formatters'
 import { includesSkill, replaceSkill, withoutSkills } from '@/lib/skillNames'
 import type { EmployerJobPost, WageType, WorkType } from '@/types/job'
 import type { LocationValue } from '@/types/location'
@@ -32,6 +33,11 @@ import { JobFormSection } from './JobFormSection'
 import { JobSkillDecisionScreen } from './JobSkillDecisionScreen'
 import { JobSkillInferenceResults } from './JobSkillInferenceResults'
 import { NaturalLanguageSkillAssistant } from './NaturalLanguageSkillAssistant'
+import type { LocalizedText } from '@/i18n/messages'
+import { useFormatters } from '@/lib/useFormatters'
+import { textLanguage } from '@/i18n/language'
+import { fieldErrorText } from '@/i18n/messages'
+import { validationKey } from '@/i18n/messages'
 
 const WAGE_TYPES: WageType[] = ['HOURLY', 'DAILY', 'MONTHLY', 'FIXED']
 const WORK_TYPES: WorkType[] = ['FULL_TIME', 'PART_TIME', 'CONTRACT', 'ONE_TIME']
@@ -79,11 +85,13 @@ function jobFormValues(job?: EmployerJobPost, clearDates = false): JobFormValues
  * always the form's own current state, never a stale fragment).
  */
 export function JobForm({ mode, job }: JobFormProps) {
+  const { t } = useTranslation()
+  const format = useFormatters()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const requiredSkillsRef = useRef<SkillChipInputHandle>(null)
   const preferredSkillsRef = useRef<SkillChipInputHandle>(null)
-  const [formError, setFormError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<LocalizedText | null>(null)
   const [requiredSkills, setRequiredSkills] = useState<string[]>(
     () => job?.required_skills.map((skill) => skill.name) ?? [],
   )
@@ -96,7 +104,7 @@ export function JobForm({ mode, job }: JobFormProps) {
   const [savedJob, setSavedJob] = useState<EmployerJobPost | null>(null)
   const [inferenceInput, setInferenceInput] = useState<JobTaxonomyInferenceRequest | null>(null)
   const [selectedPreviousJobId, setSelectedPreviousJobId] = useState('')
-  const [duplicateNotice, setDuplicateNotice] = useState<string | null>(null)
+  const [duplicatedTitle, setDuplicatedTitle] = useState<string | null>(null)
   const [location, setLocation] = useState<LocationValue | null>(() =>
     job
       ? {
@@ -107,7 +115,7 @@ export function JobForm({ mode, job }: JobFormProps) {
         }
       : null,
   )
-  const [locationError, setLocationError] = useState<string | null>(null)
+  const [isLocationMissing, setIsLocationMissing] = useState(false)
 
   const employerProfileQuery = useEmployerProfile()
   const employerProfile = employerProfileQuery.data
@@ -176,6 +184,7 @@ export function JobForm({ mode, job }: JobFormProps) {
   })
 
   const inference = inferenceQuery.data
+  const inferredSubcategory = inference?.subcategory_name ?? ''
 
   useEffect(() => {
     if (!inference?.category || !inference.subcategory) return
@@ -248,7 +257,7 @@ export function JobForm({ mode, job }: JobFormProps) {
       longitude: Number(previousJob.longitude),
       placeId: null,
     })
-    setLocationError(null)
+    setIsLocationMissing(false)
     requiredSkillsRef.current?.clearDraft()
     preferredSkillsRef.current?.clearDraft()
     setRequiredSkills(nextRequiredSkills)
@@ -261,21 +270,19 @@ export function JobForm({ mode, job }: JobFormProps) {
       preferred_skills: nextPreferredSkills,
     })
     setFormError(null)
-    setDuplicateNotice(
-      `Copied reusable details from “${previousJob.title}”. Enter a new scheduled start and application deadline before publishing.`,
-    )
+    setDuplicatedTitle(previousJob.title)
   }
 
   const onSubmit = async (values: JobFormValues) => {
     setFormError(null)
 
     if (!isValidJobLocation(location) || !location) {
-      setLocationError('Select a location for this job.')
+      setIsLocationMissing(true)
       return
     }
 
     if (mode === 'create' && isDeadlineInPast(values.application_deadline)) {
-      setError('application_deadline', { message: 'Application deadline cannot be in the past.' })
+      setError('application_deadline', { message: validationKey('validation.deadlinePast') })
       return
     }
 
@@ -286,7 +293,7 @@ export function JobForm({ mode, job }: JobFormProps) {
       )
     ) {
       setError('application_deadline', {
-        message: 'Application deadline must be earlier than the scheduled start.',
+        message: validationKey('validation.deadlineAfterStart'),
       }, { shouldFocus: true })
       return
     }
@@ -353,9 +360,7 @@ export function JobForm({ mode, job }: JobFormProps) {
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 403) {
-          setFormError(
-            error.detail ?? 'Only verified employers can post jobs. Check your verification status.',
-          )
+          setFormError({ text: (t) => error.detail ?? t('jobForm.onlyVerified') })
           return
         }
 
@@ -366,14 +371,14 @@ export function JobForm({ mode, job }: JobFormProps) {
             if (knownFields.has(field)) {
               setError(field as keyof JobFormValues, { type: 'server', message })
             } else {
-              setFormError(message)
+              setFormError({ text: (t) => fieldErrorText(t, message) ?? '' })
             }
           }
         } else {
-          setFormError(toBannerMessage(error))
+          setFormError({ text: (t) => toBannerMessage(error, t) })
         }
       } else {
-        setFormError('Something went wrong — please try again.')
+        setFormError({ text: (t) => t('errors.generic') })
       }
     }
   }
@@ -383,9 +388,7 @@ export function JobForm({ mode, job }: JobFormProps) {
   // wrapper, a missing location would only surface once every other field
   // already passed validation, instead of alongside them on the same click.
   const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
-    setLocationError(
-      location && isValidJobLocation(location) ? null : 'Select a location for this job.',
-    )
+    setIsLocationMissing(!(location && isValidJobLocation(location)))
     return handleSubmit(onSubmit)(event)
   }
 
@@ -397,40 +400,39 @@ export function JobForm({ mode, job }: JobFormProps) {
     <form onSubmit={handleFormSubmit} noValidate className="flex flex-col gap-6">
       {mode === 'create' && (
         <p className="text-sm text-text-secondary">
-          This job will be visible to workers immediately once you publish it — there is no draft
-          state.
+          {t('jobForm.noDraft')}
         </p>
       )}
 
-      {formError && <ErrorBanner message={formError} />}
+      {formError && <ErrorBanner message={formError.text(t)} />}
 
       {mode === 'create' && (
         <JobFormSection
-          title="Duplicate Job"
-          description="Choose one of your previous jobs to reuse its details. Scheduled start and application deadline are never copied."
+          title={t('jobForm.duplicate.title')}
+          description={t('jobForm.duplicate.body')}
         >
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
             <div className="flex flex-1 flex-col gap-1">
               <label htmlFor="previous-job" className="text-base font-semibold text-text-primary">
-                Previous job
+                {t('jobForm.duplicate.previousJob')}
               </label>
               <select
                 id="previous-job"
                 value={selectedPreviousJobId}
                 onChange={(event) => {
                   setSelectedPreviousJobId(event.target.value)
-                  setDuplicateNotice(null)
+                  setDuplicatedTitle(null)
                 }}
                 disabled={previousJobsQuery.isPending || previousJobsQuery.isError}
                 className="min-h-touch rounded-sm border border-text-secondary/30 bg-surface px-3 text-base text-text-primary focus:border-brand-primary disabled:opacity-60"
               >
                 <option value="">
                   {previousJobsQuery.isPending
-                    ? 'Loading previous jobs…'
-                    : 'Select a previous job'}
+                    ? t('jobForm.duplicate.loading')
+                    : t('jobForm.duplicate.select')}
                 </option>
                 {(previousJobsQuery.data ?? []).map((previousJob) => (
-                  <option key={previousJob.id} value={previousJob.id}>
+                  <option key={previousJob.id} value={previousJob.id} lang={textLanguage(previousJob.title)}>
                     {previousJob.title}
                   </option>
                 ))}
@@ -442,30 +444,30 @@ export function JobForm({ mode, job }: JobFormProps) {
               onClick={duplicatePreviousJob}
               disabled={!selectedPreviousJobId || previousJobsQuery.isPending}
             >
-              Use Previous Job
+              {t('jobForm.duplicate.use')}
             </Button>
           </div>
           {previousJobsQuery.isSuccess && previousJobsQuery.data.length === 0 && (
-            <p className="text-sm text-text-secondary">You do not have any previous jobs to duplicate.</p>
+            <p className="text-sm text-text-secondary">{t('jobForm.duplicate.none')}</p>
           )}
           {previousJobsQuery.isError && (
             <p role="alert" className="text-sm font-medium text-danger-text">
-              Previous jobs could not be loaded. Please try again.
+              {t('jobForm.duplicate.failed')}
             </p>
           )}
-          {duplicateNotice && (
+          {duplicatedTitle !== null && (
             <p role="status" className="text-sm font-medium text-success-text">
-              {duplicateNotice}
+              {t('jobForm.duplicate.copied', { title: duplicatedTitle })}
             </p>
           )}
         </JobFormSection>
       )}
 
-      <JobFormSection title="Basics">
-        <TextField label="Title" error={errors.title?.message} {...register('title')} />
+      <JobFormSection title={t('jobForm.basics.title')}>
+        <TextField label={t('jobForm.basics.jobTitle')} error={fieldErrorText(t, errors.title?.message)} {...register('title')} />
         <div className="flex flex-col gap-1">
           <label htmlFor="job-description" className="text-base font-semibold text-text-primary">
-            Description
+            {t('jobForm.basics.description')}
           </label>
           <textarea
             id="job-description"
@@ -477,15 +479,15 @@ export function JobForm({ mode, job }: JobFormProps) {
           />
           {errors.description && (
             <span id="job-description-error" role="alert" className="text-sm font-medium text-danger-text">
-              {errors.description.message}
+              {fieldErrorText(t, errors.description.message)}
             </span>
           )}
         </div>
         <div className="flex flex-col gap-4 rounded-md border border-text-secondary/10 bg-surface-muted p-4">
           <div>
-            <h3 className="text-base font-semibold text-text-primary">Skills</h3>
+            <h3 className="text-base font-semibold text-text-primary">{t('jobForm.basics.skills')}</h3>
             <p className="mt-1 text-sm text-text-secondary">
-              Add required or preferred skills first. Recognized skills automatically select the matching category and subcategory.
+              {t('jobForm.basics.skillsHint')}
             </p>
           </div>
           <NaturalLanguageSkillAssistant
@@ -498,13 +500,13 @@ export function JobForm({ mode, job }: JobFormProps) {
               includesSkill(requiredSkills, name) ? 'required' : includesSkill(preferredSkills, name) ? 'preferred' : null
             }
           />
-          <SkillChipInput ref={requiredSkillsRef} label="Required skills" value={requiredSkills} onChange={(next) => changeSkills('required', next)} reviewOnly={escoLabels} />
+          <SkillChipInput ref={requiredSkillsRef} label={t('jobForm.basics.requiredSkills')} value={requiredSkills} onChange={(next) => changeSkills('required', next)} reviewOnly={escoLabels} />
           <JobSkillInferenceResults
             matches={requiredSkillMatches}
             selectedSubcategoryId={subcategoryValue ? Number(subcategoryValue) : null}
             onSelectSkill={(match, skillName) => selectMappedSkill(match, skillName, 'required')}
           />
-          <SkillChipInput ref={preferredSkillsRef} label="Preferred skills" value={preferredSkills} onChange={(next) => changeSkills('preferred', next)} reviewOnly={escoLabels} />
+          <SkillChipInput ref={preferredSkillsRef} label={t('jobForm.basics.preferredSkills')} value={preferredSkills} onChange={(next) => changeSkills('preferred', next)} reviewOnly={escoLabels} />
           <JobSkillInferenceResults
             matches={preferredSkillMatches}
             selectedSubcategoryId={subcategoryValue ? Number(subcategoryValue) : null}
@@ -520,7 +522,7 @@ export function JobForm({ mode, job }: JobFormProps) {
         />
         {errors.category && (
           <p role="alert" className="text-sm font-medium text-danger-text">
-            {errors.category.message}
+            {fieldErrorText(t, errors.category.message)}
           </p>
         )}
         <SubcategorySelect
@@ -530,18 +532,22 @@ export function JobForm({ mode, job }: JobFormProps) {
         />
         {inference?.subcategory && subcategoryValue === String(inference.subcategory) && (
           <p className="text-sm font-medium text-success-text">
-            Auto-selected {inference.subcategory_name}
-            {inferredSkillNames.length > 0 ? ` based on ${inferredSkillNames.join(', ')}.` : '.'}
+            {inferredSkillNames.length > 0
+              ? t('jobForm.basics.autoSelectedFrom', {
+                  subcategory: inferredSubcategory,
+                  skills: inferredSkillNames.join(', '),
+                })
+              : t('jobForm.basics.autoSelected', { subcategory: inferredSubcategory })}
           </p>
         )}
         {errors.subcategory && (
           <p role="alert" className="text-sm font-medium text-danger-text">
-            {errors.subcategory.message}
+            {fieldErrorText(t, errors.subcategory.message)}
           </p>
         )}
       </JobFormSection>
 
-      <JobFormSection title="Location">
+      <JobFormSection title={t('jobForm.location.title')}>
         {employerLocation && (
           <Button
             type="button"
@@ -549,29 +555,29 @@ export function JobForm({ mode, job }: JobFormProps) {
             className="self-start"
             onClick={() => {
               setLocation(employerLocation)
-              setLocationError(null)
+              setIsLocationMissing(false)
             }}
           >
-            Use employer profile location
+            {t('jobForm.location.useProfile')}
           </Button>
         )}
         <LocationPicker
-          label="Job location"
-          description="Search, tap the map, or use your current location — required."
+          label={t('jobForm.location.label')}
+          description={t('jobForm.location.hint')}
           value={location}
           onChange={(value) => {
             setLocation(value)
-            setLocationError(null)
+            setIsLocationMissing(false)
           }}
-          error={locationError ?? undefined}
+          error={isLocationMissing ? t('validation.jobLocationRequired') : undefined}
         />
       </JobFormSection>
 
-      <JobFormSection title="Work terms">
+      <JobFormSection title={t('jobForm.terms.title')}>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1">
             <label htmlFor="wage_type" className="text-base font-semibold text-text-primary">
-              Wage type
+              {t('jobForm.terms.wageType')}
             </label>
             <select
               id="wage_type"
@@ -580,21 +586,21 @@ export function JobForm({ mode, job }: JobFormProps) {
             >
               {WAGE_TYPES.map((type) => (
                 <option key={type} value={type}>
-                  {formatWageTypeLabel(type)}
+                  {format.wageType(type)}
                 </option>
               ))}
             </select>
           </div>
           <TextField
-            label="Wage amount"
+            label={t('jobForm.terms.wageAmount')}
             inputMode="decimal"
-            hint="Rs."
-            error={errors.wage_amount?.message}
+            hint={t('jobForm.terms.currency')}
+            error={fieldErrorText(t, errors.wage_amount?.message)}
             {...register('wage_amount')}
           />
           <div className="flex flex-col gap-1">
             <label htmlFor="work_type" className="text-base font-semibold text-text-primary">
-              Work type
+              {t('match.workType')}
             </label>
             <select
               id="work_type"
@@ -603,49 +609,49 @@ export function JobForm({ mode, job }: JobFormProps) {
             >
               {WORK_TYPES.map((type) => (
                 <option key={type} value={type}>
-                  {formatWorkType(type)}
+                  {format.workType(type)}
                 </option>
               ))}
             </select>
           </div>
           <TextField
-            label="Required experience (years)"
+            label={t('jobForm.terms.experience')}
             inputMode="numeric"
-            error={errors.required_experience_years?.message}
+            error={fieldErrorText(t, errors.required_experience_years?.message)}
             {...register('required_experience_years')}
           />
           <TextField
-            label="Number of workers needed"
+            label={t('jobForm.terms.workers')}
             inputMode="numeric"
-            error={errors.number_of_workers_required?.message}
+            error={fieldErrorText(t, errors.number_of_workers_required?.message)}
             {...register('number_of_workers_required')}
           />
           <TextField
-            label="Scheduled start"
+            label={t('jobForm.terms.start')}
             type="datetime-local"
-            hint="Optional"
-            error={errors.scheduled_datetime?.message}
+            hint={t('jobForm.terms.optional')}
+            error={fieldErrorText(t, errors.scheduled_datetime?.message)}
             {...register('scheduled_datetime')}
           />
           <TextField
-            label="Duration (days)"
+            label={t('jobForm.terms.duration')}
             inputMode="numeric"
-            hint="Optional — leave blank to remove"
-            error={errors.duration_days?.message}
+            hint={t('jobForm.terms.optionalClear')}
+            error={fieldErrorText(t, errors.duration_days?.message)}
             {...register('duration_days')}
           />
           <TextField
-            label="Application deadline"
+            label={t('jobForm.terms.deadline')}
             type="datetime-local"
-            hint="Optional"
-            error={errors.application_deadline?.message}
+            hint={t('jobForm.terms.optional')}
+            error={fieldErrorText(t, errors.application_deadline?.message)}
             {...register('application_deadline')}
           />
         </div>
       </JobFormSection>
 
       <Button type="submit" variant="primary" isLoading={isSubmitting} className="self-start">
-        {mode === 'create' ? 'Publish job' : 'Save changes'}
+        {mode === 'create' ? t('jobForm.publish') : t('jobForm.save')}
       </Button>
     </form>
   )
