@@ -88,7 +88,8 @@ near-miss behavior while the richer signals are introduced and evaluated.
    caching and quotas, explicit failure states, travel preferences, and privacy-
    preserving maps. Phase 3B added the adapter for single routes
    (`backend/recommendations/geoapify_routing.py`), disabled and not yet used by
-   recommendations or endpoints; it has no cache and no quota ledger.
+   recommendations or endpoints; it has no cache and no quota ledger. Phase 3C.1
+   added the matrix adapter beside it (`docs/GEOAPIFY_ROUTING.md`).
 5. **Phase 4 — multilingual E5:** benchmark, embedding lifecycle/versioning,
    persisted vectors, bidirectional retrieval, and relevance evaluation.
 6. **Phase 5 — BGE reranker:** hardware benchmark, feature-flagged reranking,

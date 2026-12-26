@@ -334,7 +334,8 @@ class DeadlineTests(SimpleTestCase):
 class RoutingSettingsTests(SimpleTestCase):
     def load(self, **environment):
         # Without .env, which may set the same names.
-        names = ("GEOAPIFY_ROUTING_ENABLED", "GEOAPIFY_ROUTING_API_KEY", "GEOAPIFY_ROUTING_TIMEOUT_SECONDS")
+        names = ("GEOAPIFY_ROUTING_ENABLED", "GEOAPIFY_ROUTING_API_KEY",
+                 "GEOAPIFY_ROUTING_TIMEOUT_SECONDS", "GEOAPIFY_MATRIX_MAX_PAIRS")
         code = (
             "import dotenv; dotenv.load_dotenv = lambda *a, **k: None\n"
             "import json, config.test_settings, config.settings as s; print(json.dumps(s.GEOAPIFY_ROUTING))"
@@ -346,7 +347,9 @@ class RoutingSettingsTests(SimpleTestCase):
 
     def test_off_by_default_and_the_frontend_key_is_not_used(self):
         result = self.load(VITE_GEOAPIFY_API_KEY=KEY)
-        self.assertEqual(json.loads(result.stdout), {"ENABLED": False, "API_KEY": "", "TIMEOUT_SECONDS": 10.0})
+        self.assertEqual(json.loads(result.stdout), {
+            "ENABLED": False, "API_KEY": "", "TIMEOUT_SECONDS": 10.0, "MATRIX_MAX_PAIRS": 100,
+        })
 
     def test_timeout_must_be_sensible(self):
         for value in ("0", "-1", "61", "nan", "inf"):
@@ -354,3 +357,10 @@ class RoutingSettingsTests(SimpleTestCase):
                 result = self.load(GEOAPIFY_ROUTING_TIMEOUT_SECONDS=value)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("GEOAPIFY_ROUTING_TIMEOUT_SECONDS must be", result.stderr)
+
+    def test_matrix_limit_stays_within_that_of_geoapify(self):
+        for value in ("0", "1001"):
+            with self.subTest(value):
+                result = self.load(GEOAPIFY_MATRIX_MAX_PAIRS=value)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("GEOAPIFY_MATRIX_MAX_PAIRS must be", result.stderr)

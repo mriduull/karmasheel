@@ -472,16 +472,21 @@ EMBEDDINGS = {
     "INDEX_DIR": os.getenv("EMBEDDINGS_INDEX_DIR", str(BASE_DIR / "var" / "embeddings_index")).strip(),
 }
 
-# Phase 3B: road distances from Geoapify (recommendations/geoapify_routing.py).
+# Phase 3B: road distances from Geoapify (recommendations/geoapify_routing.py
+# and geoapify_matrix.py, see docs/GEOAPIFY_ROUTING.md).
 # Nothing in the application uses them yet. The key is separate from the public
 # VITE_GEOAPIFY_API_KEY of the frontend.
 GEOAPIFY_ROUTING = {
     "ENABLED": env_bool("GEOAPIFY_ROUTING_ENABLED", False),
     "API_KEY": os.getenv("GEOAPIFY_ROUTING_API_KEY", "").strip(),
     "TIMEOUT_SECONDS": float(os.getenv("GEOAPIFY_ROUTING_TIMEOUT_SECONDS", "10")),
+    # Origins x destinations in one matrix. Geoapify itself allows 1000.
+    "MATRIX_MAX_PAIRS": int(os.getenv("GEOAPIFY_MATRIX_MAX_PAIRS", "100")),
 }
 if not 0 < GEOAPIFY_ROUTING["TIMEOUT_SECONDS"] <= 60:
     raise ImproperlyConfigured("GEOAPIFY_ROUTING_TIMEOUT_SECONDS must be above 0 and at most 60.")
+if not 1 <= GEOAPIFY_ROUTING["MATRIX_MAX_PAIRS"] <= 1000:
+    raise ImproperlyConfigured("GEOAPIFY_MATRIX_MAX_PAIRS must be from 1 to 1000.")
 
 # Read only by "manage.py test": keeps tests away from live AI providers and the
 # internet whatever .env enables. See config/offline_tests.py.

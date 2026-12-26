@@ -53,6 +53,20 @@ class RouteStatus(StrEnum):
     PROVIDER_ERROR = "provider_error"
     REQUEST_REJECTED = "request_rejected"
     INVALID_RESPONSE = "invalid_response"
+    # Only for a matrix (geoapify_matrix.py).
+    EMPTY_MATRIX = "empty_matrix"
+    MATRIX_TOO_LARGE = "matrix_too_large"
+    DISTANCE_LIMIT_EXCEEDED = "distance_limit_exceeded"
+
+
+# How the message of an HTTP 400 begins. Nothing else tells "there is no route"
+# from "the request is wrong".
+ROUTE_ERRORS = {
+    "No path could be found": RouteStatus.NO_ROUTE,
+    "No suitable edges near location": RouteStatus.NO_ROUTE,
+    "Too long distance between": RouteStatus.NO_ROUTE,
+    "Failed to parse location": RouteStatus.INVALID_COORDINATES,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,7 +96,7 @@ class RouteResult:
 
 
 class _HideRoutingRequests(logging.Filter):
-    """httpx logs every URL, and this one holds the API key and both points."""
+    """httpx logs every URL, and that of a route holds the API key and both points."""
 
     def filter(self, record):
         return HOST not in record.getMessage()
@@ -123,22 +137,10 @@ def find_route(origin, destination, mode, *, transport=None):
         "format": "json",
         "apiKey": config["API_KEY"],
     }
-    try:
-        status_code, body = asyncio.run(_get(params, config["TIMEOUT_SECONDS"], transport))
-    except (TimeoutError, httpx.TimeoutException):
-        result = RouteResult(RouteStatus.TIMEOUT)
-    except httpx.DecodingError:
-        result = RouteResult(RouteStatus.INVALID_RESPONSE)
-    except httpx.HTTPError:
-        result = RouteResult(RouteStatus.NETWORK_ERROR)
-    else:
-        if body is None:
-            result = RouteResult(RouteStatus.INVALID_RESPONSE)
-        elif status_code == 200:
-            result = _parse_route(body, origin, destination, mode)
-        else:
-            result = RouteResult(_error_status(status_code, body))
-
+    error, body = _send(
+        "GET", URL, config["TIMEOUT_SECONDS"], transport, ROUTE_ERRORS, params=params
+    )
+    result = RouteResult(error) if error else _parse_route(body, origin, destination, mode)
     if result.status not in (RouteStatus.OK, RouteStatus.NO_ROUTE):
         # Only the category: exceptions and error messages may quote the request.
         logger.warning("Geoapify routing failed: %s", result.status.value)
@@ -160,7 +162,25 @@ def _format(point):
     return f"{point.latitude:.{COORDINATE_DECIMALS}f},{point.longitude:.{COORDINATE_DECIMALS}f}"
 
 
-async def _get(params, timeout, transport):
+def _send(method, url, timeout, transport, messages, **request):
+    """Send one request and return ``(None, body)``, or ``(status, None)`` if it failed."""
+
+    try:
+        status_code, body = asyncio.run(_exchange(method, url, timeout, transport, request))
+    except (TimeoutError, httpx.TimeoutException):
+        return RouteStatus.TIMEOUT, None
+    except httpx.DecodingError:
+        return RouteStatus.INVALID_RESPONSE, None
+    except httpx.HTTPError:
+        return RouteStatus.NETWORK_ERROR, None
+    if body is None:
+        return RouteStatus.INVALID_RESPONSE, None
+    if status_code != 200:
+        return _error_status(status_code, body, messages), None
+    return None, body
+
+
+async def _exchange(method, url, timeout, transport, request):
     """Return the status code and the body, or ``None`` for a body that is too large.
 
     httpx limits each wait separately, so many short ones could add up to any length.
@@ -175,7 +195,7 @@ async def _get(params, timeout, transport):
         # Starts here: loading the certificates above is local work.
         deadline = time.monotonic() + timeout
         async with asyncio.timeout(timeout):
-            async with client.stream("GET", URL, params=params) as response:
+            async with client.stream(method, url, **request) as response:
                 body = bytearray()
                 async for chunk in response.aiter_bytes():
                     body += chunk
@@ -196,7 +216,7 @@ def _load(body):
     return data if isinstance(data, dict) else None
 
 
-def _error_status(status_code, body):
+def _error_status(status_code, body, messages):
     if status_code in (401, 403):
         return RouteStatus.AUTHENTICATION_FAILED
     if status_code == 429:
@@ -204,14 +224,10 @@ def _error_status(status_code, body):
     if status_code >= 500:
         return RouteStatus.PROVIDER_ERROR
     if status_code == 400:
-        # Only the message tells "there is no route" from "the request is wrong".
         message = str((_load(body) or {}).get("message", ""))
-        if message.startswith(
-            ("No path could be found", "No suitable edges near location", "Too long distance between")
-        ):
-            return RouteStatus.NO_ROUTE
-        if message.startswith("Failed to parse location"):
-            return RouteStatus.INVALID_COORDINATES
+        for start, status in messages.items():
+            if message.startswith(start):
+                return status
     if status_code >= 400:
         return RouteStatus.REQUEST_REJECTED
     return RouteStatus.INVALID_RESPONSE
@@ -266,7 +282,7 @@ def _snapped(geometry, origin, destination):
 
 
 def _metres_between(a, b):
-    """Straight-line distance. Only for ``snapped_metres``, never for a route."""
+    """Straight-line distance, for ``snapped_metres`` and limits. Never a route."""
 
     if not (_is_valid(a) and _is_valid(b)):
         raise ValueError("not a point")

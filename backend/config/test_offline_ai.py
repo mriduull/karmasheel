@@ -193,7 +193,8 @@ class LiveEnvironmentTests(SimpleTestCase):
         self.assertIs(loaded["GROQ_NLP"]["ENABLED"], True)
         self.assertEqual(loaded["GROQ_NLP"]["API_KEY"], FAKE_KEY)
         self.assertEqual(
-            loaded["GEOAPIFY_ROUTING"], {"ENABLED": True, "API_KEY": FAKE_KEY, "TIMEOUT_SECONDS": 10.0}
+            loaded["GEOAPIFY_ROUTING"],
+            {"ENABLED": True, "API_KEY": FAKE_KEY, "TIMEOUT_SECONDS": 10.0, "MATRIX_MAX_PAIRS": 100},
         )
         self.assertIs(loaded["EMBEDDINGS"]["ENABLED"], True)
 
