@@ -22,8 +22,8 @@ export const recommendations = {
     skills: 'Skills that would help',
     skillsIntro: 'Learning these would help you qualify for more of the jobs above.',
     updateSkills: 'Update your skills',
-    neededFor_one: "<skill>{{skill}}</skill> — needed for {{count}} job you're close to qualifying for.",
-    neededFor_other: "<skill>{{skill}}</skill> — needed for {{count}} jobs you're close to qualifying for.",
+    neededFor_one: "<skill/> — needed for {{count}} job you're close to qualifying for.",
+    neededFor_other: "<skill/> — needed for {{count}} jobs you're close to qualifying for.",
     jobNumber: 'Job #{{id}}',
   },
   workers: {

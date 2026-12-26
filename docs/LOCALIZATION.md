@@ -140,6 +140,8 @@ done
 2. Use `t('...')`, and `useFormatters()` instead of the plain formatters. Pass
    `t` to `toBannerMessage` or `failureMessage` while rendering. When a sentence
    contains a link or bold text, use `<Trans>` so Nepali can order the words.
+   `<Trans>` reads tags in its `values` as markup, so pass category and skill
+   names, and other stored text, as `<TransText>` components instead.
 3. For a sentence written by the backend, add a message code
    ([API_MESSAGES.md](API_MESSAGES.md#adding-a-message)). Do not recognise
    backend sentences by their English text.

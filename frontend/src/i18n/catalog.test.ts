@@ -14,8 +14,8 @@ function flatten(catalog: Catalog, prefix = ''): Record<string, string> {
   )
 }
 
-/** `{{name}}` placeholders and `<name>` tags. Order may differ, not the set. */
-const placeholders = (text: string) => (text.match(/\{\{.*?\}\}|<\/?\w+>/g) ?? []).sort()
+/** `{{name}}` placeholders and `<name>` or `<name/>` tags. Order may differ, not the set. */
+const placeholders = (text: string) => (text.match(/\{\{.*?\}\}|<\/?\w+\/?>/g) ?? []).sort()
 
 const english = flatten(en)
 const nepali = flatten(ne)
@@ -32,7 +32,7 @@ describe('translation catalogs', () => {
     expect(english[key].trim()).not.toBe('')
     expect(placeholders(nepali[key])).toEqual(placeholders(english[key]))
 
-    const words = nepali[key].replace(/\{\{.*?\}\}|<\/?\w+>/g, '')
+    const words = nepali[key].replace(/\{\{.*?\}\}|<\/?\w+\/?>/g, '')
     if (!NOT_TRANSLATED.includes(key) && /\p{L}/u.test(english[key].replace(/\{\{.*?\}\}/g, ''))) {
       expect(words).toMatch(/\p{Script=Devanagari}/u)
     }

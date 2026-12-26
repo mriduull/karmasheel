@@ -42,6 +42,7 @@ import { ProfilePhotoUpload } from '@/components/shared/ProfilePhotoUpload'
 import { NaturalLanguageSkillAssistant } from '@/components/shared/NaturalLanguageSkillAssistant'
 import type { LocalizedText } from '@/i18n/messages'
 import { StoredText } from '@/components/primitives/StoredText'
+import { TransText } from '@/components/primitives/TransText'
 import { textLanguage } from '@/i18n/language'
 import { fieldErrorText } from '@/i18n/messages'
 
@@ -784,11 +785,10 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                                 i18nKey="profile.skills.matched"
                                 values={{
                                   term: match.input_term,
-                                  skill: taxonomyName(t, skill),
                                   percent: Math.round(match.confidence),
                                 }}
                                 components={{
-                                  skill: <strong lang={textLanguage(taxonomyName(t, skill))} />,
+                                  skill: <TransText as="strong" text={taxonomyName(t, skill)} />,
                                   score: <strong />,
                                 }}
                               />

@@ -36,8 +36,8 @@ export const skills: Translation<typeof en.skills> = {
   review: {
     label: '{{term}} सँग मिलाइएको सीप हेर्नुहोस्',
     title: 'आफैं मिलाइएको यो सीप ठीक छ?',
-    matched: '“{{term}}” लाई <skill>{{skill}}</skill> सँग मिलाइयो।',
-    matchedPercent: '“{{term}}” लाई <skill>{{skill}}</skill> सँग मिलाइयो ({{percent}}% मिल्छ)।',
+    matched: '“{{term}}” लाई <skill/> सँग मिलाइयो।',
+    matchedPercent: '“{{term}}” लाई <skill/> सँग मिलाइयो ({{percent}}% मिल्छ)।',
     similar: 'उस्तै सीप',
     keep: 'ठीक छ, यही राख्नुहोस्',
     chooseAnother: 'अर्को सीप छान्नुहोस्',
@@ -49,14 +49,14 @@ export const skills: Translation<typeof en.skills> = {
     possible: 'यो हुन सक्छ: {{skill}}',
     howMatched: 'कसरी मिल्यो, हेर्न यहाँ थिच्नुहोस्',
     entered:
-      'तपाईंले <term>“{{term}}”</term> लेख्नुभयो। यो <skill>{{skill}}</skill> सँग {{percent}}% मिल्यो।',
+      'तपाईंले <term>“<name/>”</term> लेख्नुभयो। यो <skill/> सँग {{percent}}% मिल्यो।',
     enteredAlias:
-      'तपाईंले <term>“{{term}}”</term> लेख्नुभयो। यो <skill>{{skill}}</skill> सँग {{percent}}% मिल्यो, किनकि यो त्यही सीपको अर्को नाम हो।',
+      'तपाईंले <term>“<name/>”</term> लेख्नुभयो। यो <skill/> सँग {{percent}}% मिल्यो, किनकि यो त्यही सीपको अर्को नाम हो।',
     enteredReordered:
-      'तपाईंले <term>“{{term}}”</term> लेख्नुभयो। यो <skill>{{skill}}</skill> सँग {{percent}}% मिल्यो, किनकि शब्द उही छन्, क्रम मात्र फरक छ।',
+      'तपाईंले <term>“<name/>”</term> लेख्नुभयो। यो <skill/> सँग {{percent}}% मिल्यो, किनकि शब्द उही छन्, क्रम मात्र फरक छ।',
     enteredTypo:
-      'तपाईंले <term>“{{term}}”</term> लेख्नुभयो। यो <skill>{{skill}}</skill> सँग {{percent}}% मिल्यो। लेखाइ अलि फरक भए पनि मिलाइएको हो।',
-    taxonomy: 'कामको क्षेत्र: <path>{{category}} — {{subcategory}}</path>',
+      'तपाईंले <term>“<name/>”</term> लेख्नुभयो। यो <skill/> सँग {{percent}}% मिल्यो। लेखाइ अलि फरक भए पनि मिलाइएको हो।',
+    taxonomy: 'कामको क्षेत्र: <path><category/> — <subcategory/></path>',
     differentSubcategory: 'यो सीप तपाईंले छानेको कामको क्षेत्रभन्दा फरक क्षेत्रको हो।',
     others: 'अरू मिल्न सक्ने सीप',
     useSuggested: '{{skill}} सीप राख्नुहोस्',

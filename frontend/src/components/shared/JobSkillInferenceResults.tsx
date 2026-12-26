@@ -2,6 +2,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import type { SkillMatchMethod } from '@/types/skill'
 import type { JobTaxonomyMatchedTerm } from '@/types/taxonomy'
 import { StoredText } from '@/components/primitives/StoredText'
+import { TransText } from '@/components/primitives/TransText'
 import { textLanguage } from '@/i18n/language'
 import { categoryName, subcategoryName, taxonomyName } from '@/i18n/taxonomy'
 
@@ -50,14 +51,11 @@ export function JobSkillInferenceResults({ matches, selectedSubcategoryId, onSel
               <p>
                 <Trans
                   i18nKey={EXPLANATION[match.method] ?? 'skills.inference.entered'}
-                  values={{
-                    term,
-                    skill: skillLabel,
-                    percent: Math.round(match.confidence),
-                  }}
+                  values={{ percent: Math.round(match.confidence) }}
                   components={{
                     term: <strong lang={textLanguage(term)} />,
-                    skill: <strong lang={textLanguage(skillLabel)} />,
+                    name: <TransText text={term} />,
+                    skill: <TransText as="strong" text={skillLabel} />,
                   }}
                 />
               </p>
@@ -73,8 +71,11 @@ export function JobSkillInferenceResults({ matches, selectedSubcategoryId, onSel
               <p>
                 <Trans
                   i18nKey="skills.inference.taxonomy"
-                  values={{ category: categoryName(t, match), subcategory: subcategoryName(t, match) }}
-                  components={{ path: <strong lang={textLanguage(categoryName(t, match))} /> }}
+                  components={{
+                    path: <strong lang={textLanguage(categoryName(t, match))} />,
+                    category: <TransText text={categoryName(t, match)} />,
+                    subcategory: <TransText text={subcategoryName(t, match)} />,
+                  }}
                 />
               </p>
               {differsFromSelected && (

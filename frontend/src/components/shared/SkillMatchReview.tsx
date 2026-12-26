@@ -5,7 +5,7 @@ import type { SkillTagSummary } from '@/types/skill'
 import { Button } from '@/components/primitives/Button'
 import { ManualSkillPicker } from './ManualSkillPicker'
 import { StoredText } from '@/components/primitives/StoredText'
-import { textLanguage } from '@/i18n/language'
+import { TransText } from '@/components/primitives/TransText'
 import { taxonomyName } from '@/i18n/taxonomy'
 
 interface SkillMatchReviewProps {
@@ -48,8 +48,8 @@ export function SkillMatchReview({
                 ? 'skills.review.matchedPercent'
                 : 'skills.review.matched'
             }
-            values={{ term: match.input_term, skill: taxonomyName(t, matchedSkill), percent: confidence }}
-            components={{ skill: <strong lang={textLanguage(taxonomyName(t, matchedSkill))} /> }}
+            values={{ term: match.input_term, percent: confidence }}
+            components={{ skill: <TransText as="strong" text={taxonomyName(t, matchedSkill)} /> }}
           />
         </p>
       </div>

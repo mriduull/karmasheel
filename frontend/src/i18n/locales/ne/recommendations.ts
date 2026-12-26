@@ -24,8 +24,8 @@ export const recommendations: Translation<typeof en.recommendations> = {
     skills: 'सिक्नुपर्ने थप सीप',
     skillsIntro: 'यी सीप सिक्दा माथिका अझ धेरै काम तपाईंसँग मिल्न सक्छन्।',
     updateSkills: 'आफ्नो सीप थप्नुहोस्',
-    neededFor_one: '<skill>{{skill}}</skill> — तपाईंलाई मिल्न थोरै मात्र नपुगेको {{count}} वटा काममा चाहिन्छ।',
-    neededFor_other: '<skill>{{skill}}</skill> — तपाईंलाई मिल्न थोरै मात्र नपुगेका {{count}} वटा काममा चाहिन्छ।',
+    neededFor_one: '<skill/> — तपाईंलाई मिल्न थोरै मात्र नपुगेको {{count}} वटा काममा चाहिन्छ।',
+    neededFor_other: '<skill/> — तपाईंलाई मिल्न थोरै मात्र नपुगेका {{count}} वटा काममा चाहिन्छ।',
     jobNumber: 'काम नम्बर {{id}}',
   },
   workers: {

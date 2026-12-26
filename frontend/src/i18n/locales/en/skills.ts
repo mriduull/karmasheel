@@ -34,8 +34,8 @@ export const skills = {
   review: {
     label: 'Review match for {{term}}',
     title: 'Check this automatic match',
-    matched: '“{{term}}” was matched to <skill>{{skill}}</skill>.',
-    matchedPercent: '“{{term}}” was matched to <skill>{{skill}}</skill> ({{percent}}% match).',
+    matched: '“{{term}}” was matched to <skill/>.',
+    matchedPercent: '“{{term}}” was matched to <skill/> ({{percent}}% match).',
     similar: 'Similar skills',
     keep: 'Keep this match',
     chooseAnother: 'Choose another skill',
@@ -47,14 +47,14 @@ export const skills = {
     possible: 'Possible match: {{skill}}',
     howMatched: 'Click to see how this was matched',
     entered:
-      'You entered <term>“{{term}}”</term>. It mapped to <skill>{{skill}}</skill> with {{percent}}% confidence.',
+      'You entered <term>“<name/>”</term>. It mapped to <skill/> with {{percent}}% confidence.',
     enteredAlias:
-      'You entered <term>“{{term}}”</term>. It mapped to <skill>{{skill}}</skill> with {{percent}}% confidence using a saved alias.',
+      'You entered <term>“<name/>”</term>. It mapped to <skill/> with {{percent}}% confidence using a saved alias.',
     enteredReordered:
-      'You entered <term>“{{term}}”</term>. It mapped to <skill>{{skill}}</skill> with {{percent}}% confidence using the same words in another order.',
+      'You entered <term>“<name/>”</term>. It mapped to <skill/> with {{percent}}% confidence using the same words in another order.',
     enteredTypo:
-      'You entered <term>“{{term}}”</term>. It mapped to <skill>{{skill}}</skill> with {{percent}}% confidence using typo-tolerant matching.',
-    taxonomy: 'Taxonomy: <path>{{category}} — {{subcategory}}</path>',
+      'You entered <term>“<name/>”</term>. It mapped to <skill/> with {{percent}}% confidence using typo-tolerant matching.',
+    taxonomy: 'Taxonomy: <path><category/> — <subcategory/></path>',
     differentSubcategory:
       'This skill belongs to a different subcategory than the one currently selected for the job.',
     others: 'Other suggestions',
