@@ -2,7 +2,7 @@ import type { Translation } from '../../types'
 import type * as en from '../en/dashboard'
 
 export const dashboard: Translation<typeof en.dashboard> = {
-  welcome: 'नमस्ते, <name>{{name}}</name>',
+  welcome: 'नमस्ते, <name><value/></name>',
   worker: {
     editProfile: 'प्रोफाइल पूरा गर्नुहोस् / बदल्नुहोस्',
     browseJobs: 'काम खोज्नुहोस्',

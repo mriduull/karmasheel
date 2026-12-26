@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Trans, useTranslation } from 'react-i18next'
+import { TransText } from '@/components/primitives/TransText'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { register as registerAccount } from '@/api/endpoints/auth'
 import { ApiError, failureMessage, toFieldErrors } from '@/api/errors'
@@ -98,8 +99,10 @@ export function Register() {
         <p className="text-base text-text-secondary">
           <Trans
             i18nKey="auth.register.createdBody"
-            values={{ name: registeredName }}
-            components={{ name: <strong className="text-text-primary" /> }}
+            components={{
+              name: <strong className="text-text-primary" />,
+              value: <TransText text={registeredName} />,
+            }}
           />
         </p>
         <Button

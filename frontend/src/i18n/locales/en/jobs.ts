@@ -78,7 +78,7 @@ export const jobs = {
   },
   closeDialog: {
     title: 'Close this job?',
-    body: "You're about to close <job>{{title}}</job>. New applications will stop immediately, and this can't be undone — a closed job can't be reopened.",
+    body: "You're about to close <job/>. New applications will stop immediately, and this can't be undone — a closed job can't be reopened.",
     confirm: 'Close job',
     cancel: 'Keep it open',
   },

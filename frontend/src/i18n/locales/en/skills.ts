@@ -34,8 +34,8 @@ export const skills = {
   review: {
     label: 'Review match for {{term}}',
     title: 'Check this automatic match',
-    matched: '“{{term}}” was matched to <skill/>.',
-    matchedPercent: '“{{term}}” was matched to <skill/> ({{percent}}% match).',
+    matched: '“<term/>” was matched to <skill/>.',
+    matchedPercent: '“<term/>” was matched to <skill/> ({{percent}}% match).',
     similar: 'Similar skills',
     keep: 'Keep this match',
     chooseAnother: 'Choose another skill',

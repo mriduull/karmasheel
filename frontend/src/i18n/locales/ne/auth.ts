@@ -24,7 +24,7 @@ export const auth: Translation<typeof en.auth> = {
     loginLink: 'लग इन गर्नुहोस्',
     createdTitle: 'खाता खुल्यो',
     createdBody:
-      'स्वागत छ, <name>{{name}}</name> — तपाईंको खाता तयार छ। अब आफ्नो प्रोफाइल बनाउन लग इन गर्नुहोस्।',
+      'स्वागत छ, <name><value/></name> — तपाईंको खाता तयार छ। अब आफ्नो प्रोफाइल बनाउन लग इन गर्नुहोस्।',
     continueToLogin: 'लग इनमा जानुहोस्',
   },
 }

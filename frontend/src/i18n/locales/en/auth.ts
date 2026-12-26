@@ -21,7 +21,7 @@ export const auth = {
     loginLink: 'Log In',
     createdTitle: 'Account created',
     createdBody:
-      'Welcome, <name>{{name}}</name> — your account is ready. Log in to set up your profile next.',
+      'Welcome, <name><value/></name> — your account is ready. Log in to set up your profile next.',
     continueToLogin: 'Continue to Log In',
   },
 } as const

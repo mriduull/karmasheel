@@ -70,7 +70,7 @@ export const profile: Translation<typeof en.profile> = {
     viewDetails: 'विवरण हेर्नुहोस्',
     remove: '{{skill}} ({{subcategory}}) हटाउनुहोस्',
     detailsLabel: '{{skill}} कसरी मिल्यो',
-    matched: '“{{term}}” लाई <skill/> सँग मिलाइयो, <score>{{percent}}% मिल्छ</score>।',
+    matched: '“<term/>” लाई <skill/> सँग मिलाइयो, <score>{{percent}}% मिल्छ</score>।',
     otherOptions: 'अरू मिल्ने सीप',
     noOthers: 'अरू मिल्ने सीप भेटिएन।',
     noScore: 'यो सीप पहिले नै सेभ भएको हो, त्यसैले कति मिल्छ भन्ने अहिले देखाउन मिल्दैन। हेर्न मन लागे फेरि लेखेर सेभ गर्नुहोस्।',

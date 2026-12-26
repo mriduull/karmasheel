@@ -36,8 +36,8 @@ export const skills: Translation<typeof en.skills> = {
   review: {
     label: '{{term}} सँग मिलाइएको सीप हेर्नुहोस्',
     title: 'आफैं मिलाइएको यो सीप ठीक छ?',
-    matched: '“{{term}}” लाई <skill/> सँग मिलाइयो।',
-    matchedPercent: '“{{term}}” लाई <skill/> सँग मिलाइयो ({{percent}}% मिल्छ)।',
+    matched: '“<term/>” लाई <skill/> सँग मिलाइयो।',
+    matchedPercent: '“<term/>” लाई <skill/> सँग मिलाइयो ({{percent}}% मिल्छ)।',
     similar: 'उस्तै सीप',
     keep: 'ठीक छ, यही राख्नुहोस्',
     chooseAnother: 'अर्को सीप छान्नुहोस्',

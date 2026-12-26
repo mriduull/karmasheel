@@ -1,4 +1,5 @@
 import { Trans, useTranslation } from 'react-i18next'
+import { TransText } from '@/components/primitives/TransText'
 import { Link } from 'react-router-dom'
 import { Briefcase, PlusCircle, Star, User } from 'lucide-react'
 import { useAuthStore } from '@/state/authStore'
@@ -31,8 +32,10 @@ export function EmployerDashboard() {
       <h1 className="text-2xl font-semibold text-text-primary">
         <Trans
           i18nKey="dashboard.welcome"
-          values={{ name: user?.display_name || user?.full_name || user?.username || '' }}
-          components={{ name: <span className="break-all" /> }}
+          components={{
+            name: <span className="break-all" />,
+            value: <TransText text={user?.display_name || user?.full_name || user?.username || ''} />,
+          }}
         />
         {profileQuery.data?.organization_name ? ` · ${profileQuery.data.organization_name}` : ''}
       </h1>

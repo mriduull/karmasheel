@@ -783,11 +783,9 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                             <p className="text-sm">
                               <Trans
                                 i18nKey="profile.skills.matched"
-                                values={{
-                                  term: match.input_term,
-                                  percent: Math.round(match.confidence),
-                                }}
+                                values={{ percent: Math.round(match.confidence) }}
                                 components={{
+                                  term: <TransText text={match.input_term} />,
                                   skill: <TransText as="strong" text={taxonomyName(t, skill)} />,
                                   score: <strong />,
                                 }}

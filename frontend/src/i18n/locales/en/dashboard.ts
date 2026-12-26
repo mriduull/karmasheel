@@ -1,5 +1,5 @@
 export const dashboard = {
-  welcome: 'Welcome, <name>{{name}}</name>',
+  welcome: 'Welcome, <name><value/></name>',
   worker: {
     editProfile: 'Complete / Edit Profile',
     browseJobs: 'Browse Jobs',

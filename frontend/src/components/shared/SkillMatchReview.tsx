@@ -48,8 +48,11 @@ export function SkillMatchReview({
                 ? 'skills.review.matchedPercent'
                 : 'skills.review.matched'
             }
-            values={{ term: match.input_term, percent: confidence }}
-            components={{ skill: <TransText as="strong" text={taxonomyName(t, matchedSkill)} /> }}
+            values={{ percent: confidence }}
+            components={{
+              term: <TransText text={match.input_term} />,
+              skill: <TransText as="strong" text={taxonomyName(t, matchedSkill)} />,
+            }}
           />
         </p>
       </div>

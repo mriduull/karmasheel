@@ -54,7 +54,7 @@ export const applications = {
   withdraw: 'Withdraw',
   withdrawDialog: {
     title: 'Withdraw this application?',
-    body: "You're about to withdraw your application for <job>{{title}}</job>. This can't be undone, and you won't be able to apply to this job again from this account.",
+    body: "You're about to withdraw your application for <job/>. This can't be undone, and you won't be able to apply to this job again from this account.",
     confirm: 'Withdraw application',
     cancel: 'Keep application',
   },

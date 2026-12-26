@@ -1,7 +1,7 @@
 import { Trans, useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/primitives/ConfirmDialog'
 import type { EmployerJobPost } from '@/types/job'
-import { textLanguage } from '@/i18n/language'
+import { TransText } from '@/components/primitives/TransText'
 
 interface CloseJobConfirmDialogProps {
   job: EmployerJobPost | null
@@ -31,9 +31,8 @@ export function CloseJobConfirmDialog({
       description={
         <Trans
           i18nKey="jobs.closeDialog.body"
-          values={{ title: job?.title ?? '' }}
           components={{
-            job: <strong className="text-text-primary" lang={textLanguage(job?.title ?? '')} />,
+            job: <TransText as="strong" className="text-text-primary" text={job?.title ?? ''} />,
           }}
         />
       }

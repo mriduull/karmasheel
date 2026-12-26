@@ -1,7 +1,7 @@
 import { Trans, useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/primitives/ConfirmDialog'
 import type { Application } from '@/types/application'
-import { textLanguage } from '@/i18n/language'
+import { TransText } from '@/components/primitives/TransText'
 
 interface WithdrawConfirmDialogProps {
   application: Application | null
@@ -34,10 +34,9 @@ export function WithdrawConfirmDialog({
       description={
         <Trans
           i18nKey="applications.withdrawDialog.body"
-          values={{ title: application?.job_title ?? '' }}
           components={{
             job: (
-              <strong className="text-text-primary" lang={textLanguage(application?.job_title ?? '')} />
+              <TransText as="strong" className="text-text-primary" text={application?.job_title ?? ''} />
             ),
           }}
         />

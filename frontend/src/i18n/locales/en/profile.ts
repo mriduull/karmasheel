@@ -69,7 +69,7 @@ export const profile = {
     viewDetails: 'View details',
     remove: 'Remove {{skill}} ({{subcategory}})',
     detailsLabel: 'Match details for {{skill}}',
-    matched: '“{{term}}” matched to <skill/> with a <score>{{percent}}% score</score>.',
+    matched: '“<term/>” matched to <skill/> with a <score>{{percent}}% score</score>.',
     otherOptions: 'Other match options',
     noOthers: 'No other close matches were found.',
     noScore:
