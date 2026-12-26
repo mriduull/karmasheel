@@ -63,12 +63,13 @@ class MatrixResult:
         return self.status is RouteStatus.OK
 
 
-def find_matrix(sources, destinations, mode, *, transport=None, not_after=None):
+def find_matrix(sources, destinations, mode, *, transport=None, not_after=None, sent=None):
     """Look up every route from ``sources`` to ``destinations`` in one request.
 
     A matrix that is too large is refused, never shortened or split. The deadline
     has the limits described in ``find_route``, and async code must call this in a
-    thread as well. ``transport`` and ``not_after`` are those of ``find_route``.
+    thread as well. ``transport`` and ``not_after`` are those of ``find_route``,
+    and ``sent`` is explained in ``_send``.
     """
 
     sources, destinations = tuple(sources), tuple(destinations)
@@ -82,7 +83,7 @@ def find_matrix(sources, destinations, mode, *, transport=None, not_after=None):
     mode = TravelMode(mode)
     sent_sources, sent_destinations = _locations(sources), _locations(destinations)
     error, body = _send(
-        "POST", URL, config["TIMEOUT_SECONDS"], transport, MATRIX_ERRORS, not_after,
+        "POST", URL, config["TIMEOUT_SECONDS"], transport, MATRIX_ERRORS, not_after, sent,
         # Not in the URL, where it could be logged on the way.
         headers={"x-api-key": config["API_KEY"]},
         json={
@@ -102,6 +103,12 @@ def find_matrix(sources, destinations, mode, *, transport=None, not_after=None):
     return failed(error)
 
 
+def is_admitted(source, destination, mode):
+    """Whether this pair may be part of a matrix. A single one that is not spoils all others."""
+
+    return _metres_between(source, destination) <= MAX_PAIR_METRES.get(mode, MAX_SUM_METRES)
+
+
 def _refusal(sources, destinations, mode, config):
     """Return why this matrix must not be sent, or ``None``."""
 
@@ -118,8 +125,10 @@ def _refusal(sources, destinations, mode, config):
     if not all(map(_is_valid, sources + destinations)):
         return RouteStatus.INVALID_COORDINATES
     # A road is never shorter than the straight line, so Geoapify would refuse these.
-    straight = [_metres_between(a, b) for a in sources for b in destinations]
-    if max(straight) > MAX_PAIR_METRES.get(mode, MAX_SUM_METRES) or sum(straight) > MAX_SUM_METRES:
+    pairs = [(a, b) for a in sources for b in destinations]
+    if not all(is_admitted(a, b, mode) for a, b in pairs) or (
+        sum(_metres_between(a, b) for a, b in pairs) > MAX_SUM_METRES
+    ):
         return RouteStatus.DISTANCE_LIMIT_EXCEEDED
     return None
 

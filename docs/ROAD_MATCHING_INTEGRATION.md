@@ -121,7 +121,7 @@ employer's rows locked in the existing order.
 | `mode_unspecified`, `mode_unsupported` | the same | not verified | choose a way; public transport cannot be calculated |
 | `budget_exhausted` | the same, and `quota_exceeded` | not verified | today's limit is used up |
 | `temporarily_unavailable` | all other failures of `RouteStatus`, and `changed` | not verified | try again later |
-| `too_far` | not looked up: `box` above 70 km (section 4) | not verified | too far to be calculated |
+| `too_far` | not looked up: `box` above 70 km, or refused by Geoapify (section 4) | not verified | too far to be calculated |
 | `not_checked` | not looked up, ranking `limited` | not verified | not calculated yet |
 
 `no_route` is an answer, but the map may be incomplete, so it neither becomes 0 points
@@ -179,13 +179,17 @@ is also what the database query uses, so no straight-line distance is calculated
 5. **Check everything once more,** also skipped jobs. If the worker, a job, its employer's
    profile, skills or an application has changed, start again at 1, at most twice. Before
    a request is sent and before a result is accepted, the same is compared under locks.
-   After the third attempt the result is `interrupted`, and every changed job counts in
-   `not_checked`.
+   This includes the subcategories of the skills. If the third attempt also finds a change,
+   the result is `interrupted`, and every changed job counts in `not_checked`, also one that
+   was closed and is no longer listed.
 
-The 2 requests are for all attempts together. Every request that was sent counts, also if it
-failed or its result could not be used; the cache does not. After a failure nothing more is
+The 2 requests are for all attempts together. Every request that was given to the network
+counts, also if it failed, if it is not certain that it arrived, or if its result could not be
+used. The cache and a refusal before sending do not count; such a refusal starts a new attempt. After a failure nothing more is
 sent, also not in a new attempt. Pairs with `box > 70` are never looked up: they can be 100 km apart, the
-limit of Geoapify for walking, and one such pair makes it refuse the whole matrix.
+limit of Geoapify for walking, and one such pair makes it refuse the whole matrix. Near the
+poles `box` can be small for a long straight line, so each pair is also compared with the limits
+of the adapter (`geoapify_matrix.is_admitted`), without a change to `low` or `upper`.
 
 Example: `K=2`, verified scores 85.25 and 81.5. The next job has `N=60`, no `p`, and is 18 km
 away by `box`: `low = 17.17`, `upper = 60 + 2.83 + 3.75 + 0.02 = 66.60`. It and all
@@ -444,6 +448,10 @@ tool for administrators, still calculates straight lines until 3E.5.
 applications (`applications.services.create_application`), which check the job and its
 employer again under locks. Not compared during a ranking: ratings, completed jobs and the
 contact verification of accounts. They are from the one moment at which the ranking was read.
+
+**3E.2-R2, corrections after the second review:** a change found by the last check, the count of
+requests, the subcategories of skills, the deadline at the moment of the permission, and pairs
+that a matrix cannot have (all in section 4; locks in `GEOAPIFY_ROUTING.md`).
 
 **3E.2, recommendations for workers:** built behind `ROAD_MATCHING_ENABLED`, which must stay off
 until the frontend (Phase 3F) reads the new format. The rules for employers and

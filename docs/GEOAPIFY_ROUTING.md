@@ -234,6 +234,14 @@ an employer's verification, therefore either ends before the permission to send,
 waits until it has been given. An application locks its worker, job, employer and accounts in
 the same order (`applications/services.py`). Nothing is locked while the request is running.
 
+A ranking also locks the worker's skills, after the accounts and before the gate, because their
+subcategories decide which jobs are eligible. This lock is shared and never waits: if somebody
+is changing one of these skills, nothing is sent, and the ranking starts again. So the
+administration may lock skills in any order. It waits for a ranking only until the permission is given.
+
+Waiting for the gate takes time, so deadlines of jobs are compared once more at the gate,
+as the last thing before the permission (`final_check`). This reads and locks nothing else.
+
 `is_current(commute)` checks a result that was kept, just before it is used.
 
 **A request that was sent cannot be called back.** A withdrawal between step 2 and the

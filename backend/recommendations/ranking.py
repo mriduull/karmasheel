@@ -98,7 +98,7 @@ class _Lookups:
     """What all attempts of one call share."""
 
     transport: object
-    sent: list = field(default_factory=list)  # the status of every request, also if its result was lost
+    sent: list = field(default_factory=list)  # one entry for every request given to the network
     failure: object = None  # nothing is asked for after it
 
 
@@ -130,8 +130,10 @@ def _recommend(worker_id, limit, lookups, last):
         changed = _add_answers(batch, done, look_up_commutes(
             plan, _ids(batch), transport=lookups.transport, sent=lookups.sent), lookups)
         waiting = [candidate for candidate in waiting if candidate.commute is None]
-    if changed and not last:
-        return None
+    if changed:
+        if not last:
+            return None
+        state = CommuteState.TEMPORARILY_UNAVAILABLE
 
     # The last look at everything, also at jobs that were skipped or left out.
     reasons = recheck(plan)
@@ -143,9 +145,8 @@ def _recommend(worker_id, limit, lookups, last):
         candidate.view = CommuteView(scoring.state_of(outdated[candidate.id]), candidate.view.mode)
     done, waiting, unknown = (
         [candidate for candidate in group if candidate.id not in reasons] for group in (done, waiting, unknown))
-    if changed or outdated or (
-        ranking is Ranking.COMPLETE and waiting and not _is_certain(done, limit, waiting[0].upper)
-    ):
+    if changed or reasons:
+        # Nothing is certain any more, also if the job was only closed and others look better.
         ranking = Ranking.INTERRUPTED
     if ranking in (Ranking.LIMITED, Ranking.INTERRUPTED):
         for candidate in waiting:
@@ -159,8 +160,8 @@ def _recommend(worker_id, limit, lookups, last):
         (_road_match(candidate) for candidate in done + unknown + unresolved
          if candidate.view.state is not CommuteState.VERIFIED),
         key=lambda road: (-road.score_without_commute, road.match.job.id))
-    # The bound of an outdated job says nothing any more, so all of them count.
-    not_checked = len(outdated) + sum(
+    # The bound of a job that changed says nothing any more, so all of them count.
+    not_checked = len(reasons) + sum(
         len(verified) < limit or candidate.upper >= verified[limit - 1].final_score
         for candidate in unresolved if candidate.id not in outdated)
     return RoadRecommendations(ranking, not_checked, verified[:limit], others[:limit])
@@ -181,7 +182,7 @@ def _candidates(worker, jobs, plan):
         match = evaluate_match(worker, job, direction="worker_to_job", use_places=False)
         points = scoring.other_points(match)
         candidate = _Candidate(match, points, points + scoring.commute_points(lowest, radius_km) + scoring.ROUNDING)
-        if box > scoring.LOOKUP_BOX_KM:
+        if box > scoring.LOOKUP_BOX_KM or not (reason or plan.is_admitted(job.id)):
             state, group = CommuteState.TOO_FAR, too_far
         elif reason or off:
             state, group = scoring.state_of(reason or off), unknown
@@ -194,7 +195,7 @@ def _candidates(worker, jobs, plan):
 
 
 def _add_answers(candidates, done, commutes, lookups):
-    """Move the answered candidates to ``done``. Return whether anything has changed meanwhile."""
+    """Move the answered candidates to ``done``. Return whether to start again."""
 
     changed, failure = False, None
     for candidate in candidates:
@@ -206,15 +207,14 @@ def _add_answers(candidates, done, commutes, lookups):
             worker = candidate.match.worker
             candidate.view = scoring.view(commute, worker.transport_preference, worker.preferred_travel_radius_km)
             done.append(candidate)
-        elif isinstance(commute.status, CommuteStatus):
-            changed = True
+        elif isinstance(commute.status, CommuteStatus) or commute.status is RouteStatus.RESERVATION_LOST:
+            changed = True  # or refused at the last moment; nothing was sent then
         else:
             failure = failure or commute.status
     # A request that failed must not be repeated, even if all its jobs have changed.
     if lookups.sent and lookups.sent[-1] is not RouteStatus.OK:
         lookups.failure = lookups.sent[-1]
-    # A reservation that was given up because of a change is no failure.
-    elif failure and not (changed and failure is RouteStatus.RESERVATION_LOST):
+    elif failure:
         lookups.failure = failure
     return changed
 

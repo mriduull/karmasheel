@@ -114,7 +114,7 @@ def guarded_route(origin, destination, mode, *, transport=None):
     return _look_up([pair], TravelMode(mode), send)[1][pair]
 
 
-def guarded_matrix(sources, destinations, mode, *, transport=None, scope="", check=None, sent=None):
+def guarded_matrix(sources, destinations, mode, *, transport=None, scope="", check=None, final_check=None, sent=None):
     """Return every route between the points, asking Geoapify only for unknown ones.
 
     At most one request is sent: the smallest matrix that covers all unknown pairs.
@@ -122,8 +122,10 @@ def guarded_matrix(sources, destinations, mode, *, transport=None, scope="", che
     result. The rules of ``guarded_route`` apply.
 
     Lookups with another ``scope`` never share results. ``check`` is called in the
-    transaction that allows the request; if it returns false, nothing is sent. ``sent`` is
-    a list that gets the status of a request that was sent, whatever becomes of its result.
+    transaction that allows the request; if it returns false, nothing is sent. ``final_check``
+    is the same for what the time alone can change, see ``_authorize``. ``sent`` is a list that
+    gets an entry for a request that was given to the network, whatever becomes of its result:
+    the status, or ``None`` if the call ended with an exception.
     """
 
     sources, destinations = tuple(sources), tuple(destinations)
@@ -132,16 +134,19 @@ def guarded_matrix(sources, destinations, mode, *, transport=None, scope="", che
         return GuardedMatrix(refusal)
 
     def send(origins, targets, not_after):
-        result = find_matrix(origins, targets, mode, transport=transport, not_after=not_after)
-        if sent is not None:
-            sent.append(result.status)
+        attempts = [] if sent is None else sent
+        before = len(attempts)
+        result = find_matrix(
+            origins, targets, mode, transport=transport, not_after=not_after, sent=attempts)
+        if len(attempts) > before:
+            attempts[-1] = result.status
         return result.status, {
             (origins[pair.source_index], targets[pair.destination_index]): pair for pair in result.pairs
         }
 
     sources, destinations = list(map(_rounded, sources)), list(map(_rounded, destinations))
     pairs = [(origin, destination) for origin in sources for destination in destinations]
-    status, routes = _look_up(list(dict.fromkeys(pairs)), TravelMode(mode), send, scope, check)
+    status, routes = _look_up(list(dict.fromkeys(pairs)), TravelMode(mode), send, scope, check, final_check)
     return GuardedMatrix(status, tuple(
         tuple(routes[origin, destination] for destination in destinations) for origin in sources
     ))
@@ -192,7 +197,7 @@ def prune(limit=1000):
         return tuple(deleted)
 
 
-def _look_up(pairs, mode, send, scope="", check=None):
+def _look_up(pairs, mode, send, scope="", check=None, final_check=None):
     keys = {pair: _pair_key(pair, mode, scope) for pair in pairs}
     known, plan, permit = {}, None, None
     try:
@@ -203,7 +208,7 @@ def _look_up(pairs, mode, send, scope="", check=None):
         if plan is not None:
             # Read before the lease begins, so that it never ends later than the lease.
             not_after = time.time() + _lease_seconds()
-            permit = _authorize(plan, check)
+            permit = _authorize(plan, check, final_check)
             if permit is None:
                 status = RouteStatus.RESERVATION_LOST
     except Error as error:
@@ -273,7 +278,7 @@ def _begin(keys):
     return RouteStatus.OK, known, _Plan(request.pk, origins, destinations, missing, claimed, base)
 
 
-def _authorize(plan, check=None):
+def _authorize(plan, check=None, final_check=None):
     """Allow the request of this plan to be sent, once. Return a permit, or ``None``.
 
     Refused if the reservation is gone, too old, used or finished, or if its claims
@@ -282,6 +287,8 @@ def _authorize(plan, check=None):
 
     ``check`` may lock rows, which are always locked before the gate, so that nobody
     waits at the gate for them. Nothing may lock such rows while it holds the gate.
+    That wait can be long, so ``final_check`` is called at the gate, as the last thing before
+    the permit. It must not lock anything.
     """
 
     allowed = True
@@ -296,6 +303,8 @@ def _authorize(plan, check=None):
         owned = RouteClaim.objects.filter(request_id=plan.request_id)
         permit = uuid.uuid4()
         if set(owned.values_list("key", "origin_key", "destination_key")) == plan.claims and allowed and (
+            final_check is None or final_check()
+        ) and (
             unused.filter(lease_expires_at__gt=now).update(
                 authorized_at=now, permit=permit, lease_expires_at=now + timedelta(seconds=_lease_seconds()))
         ):

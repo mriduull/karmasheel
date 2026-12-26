@@ -33,8 +33,10 @@ from applications.models import Application
 from jobs.models import JobPost
 from profiles.commute_consent import POLICY_VERSION
 from profiles.models import CommuteConsent, EmployerProfile, WorkerProfile
+from taxonomy.models import SkillTag
 
 from . import route_service
+from .geoapify_matrix import is_admitted
 from .geoapify_routing import Coordinates, RouteStatus, TravelMode
 from .models import CommuteUse, EmployerCommuteLabel, RoutingRevision
 
@@ -159,6 +161,12 @@ class WorkerPlan:
 
     def pairs(self, job_ids):
         return [(self.worker_id, job_id) for job_id in job_ids]
+
+    def is_admitted(self, job_id):
+        """Whether Geoapify accepts this pair. Only for jobs with a basis."""
+
+        basis = self.bases[self.worker_id, job_id]
+        return is_admitted(basis.home, basis.workplace, basis.mode)
 
     def reason(self, job_id):
         """Why there can be no commute, or ``None``."""
@@ -313,14 +321,18 @@ def _look_up(context, user_id, mode, bases, transport, inputs=None, sent=None, w
     def unchanged():
         # The bases hold the workplace, so the locked job is still there.
         return _locked_bases(context, user_id, pairs) == bases and (
-            inputs is None or _inputs(pairs) == {pair: inputs[pair] for pair in pairs}
+            inputs is None or _hold_skills(pairs) and _inputs(pairs) == {pair: inputs[pair] for pair in pairs}
         ) and (workplace is None or _is_fixed(user_id, pairs, workplace))
+
+    def still_open():
+        return context is not Context.WORKER or not _late_jobs({job_id for _, job_id in pairs})
 
     # One side is always a single point.
     homes = list(dict.fromkeys(basis.home for basis in bases.values()))
     places = list(dict.fromkeys(basis.workplace for basis in bases.values()))
     result = route_service.guarded_matrix(
-        homes, places, mode, transport=transport, scope=context.value, check=unchanged, sent=sent,
+        homes, places, mode, transport=transport, scope=context.value, check=unchanged,
+        final_check=still_open, sent=sent,
     )
     row_of = {home: row for row, home in enumerate(homes)}
     column_of = {place: column for column, place in enumerate(places)}
@@ -329,6 +341,28 @@ def _look_up(context, user_id, mode, bases, transport, inputs=None, sent=None, w
         route = result.routes[row_of[basis.home]][column_of[basis.workplace]] if result.routes else None
         found[pair] = Commute(*pair, result.status) if route is None else _commute(pair, route, basis)
     return _accept(context, user_id, bases, found, inputs)
+
+
+def _hold_skills(pairs):
+    """Keep the skills of these workers in their subcategories until the transaction ends.
+
+    They decide which jobs are eligible. Returns false if somebody is changing one now.
+    Call it after ``_locked_bases``: a worker's list of skills is saved with the worker.
+
+    The administration and the seed commands lock skills in any order. So this must be
+    the last lock before the gate and never waits. It is shared, because many workers have
+    the same skills, and only an update or a deletion has to wait for it.
+    """
+
+    if connection.vendor != "postgresql":
+        return True
+    own = WorkerProfile.skills.through.objects.filter(workerprofile_id__in={pair[0] for pair in pairs})
+    ids = sorted(set(own.values_list("skilltag_id", flat=True)))
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT id FROM {connection.ops.quote_name(SkillTag._meta.db_table)}"
+            " WHERE id = ANY(%s) ORDER BY id FOR SHARE SKIP LOCKED", [ids])
+        return [row[0] for row in cursor.fetchall()] == ids
 
 
 def _is_fixed(user_id, pairs, workplace):
@@ -407,9 +441,9 @@ def _locked_bases(context, user_id, pairs):
     """The current bases. The locked rows stay as they are until the transaction ends.
 
     Waits for a change that is being made. Everybody locks in this order: workers,
-    their permissions, jobs, the profiles of the employers, all accounts together, and only
-    then the gate of route_service.py. Rows of one kind are locked in the order of their
-    IDs. A withdrawal and every save of a worker or job lock that row first as well.
+    their permissions, jobs, the profiles of the employers, all accounts together, for a
+    ranking the skills (``_hold_skills``), and only then the gate of route_service.py. Rows of
+    one kind are locked in the order of their IDs. A withdrawal and every save of a worker or job lock that row first as well.
     """
 
     workers, jobs = {pair[0] for pair in pairs}, {pair[1] for pair in pairs}
@@ -447,7 +481,7 @@ def _bases(context, user_id, pairs):
     jobs = {
         row["pk"]: row for row in JobPost.objects.filter(
             pk__in=job_ids, status=JobPost.Status.ACTIVE,
-        ).values("pk", "application_deadline", "employer__user_id", "employer__user__is_active", "employer__user__role",
+        ).values("pk", "employer__user_id", "employer__user__is_active", "employer__user__role",
                  "employer__verification_status", "latitude", "longitude", "routingrevision__revision")
     }
     consents = dict(CommuteConsent.objects.filter(
@@ -456,8 +490,7 @@ def _bases(context, user_id, pairs):
     closed = set()
     if context is Context.WORKER:
         # Jobs that this worker cannot apply to (applications.services.create_application).
-        now = timezone.now()
-        late = {pk for pk, job in jobs.items() if job["application_deadline"] and job["application_deadline"] <= now}
+        late = _late_jobs(job_ids)
         closed = {pair for pair in pairs if pair[1] in late} | set(Application.objects.filter(
             worker_id__in=worker_ids, job_id__in=job_ids).values_list("worker_id", "job_id"))
     return {
@@ -467,10 +500,19 @@ def _bases(context, user_id, pairs):
     }
 
 
+def _late_jobs(job_ids):
+    """Those whose deadline has passed at this moment, as in applications.services."""
+
+    return set(JobPost.objects.filter(
+        pk__in=job_ids, application_deadline__lte=timezone.now()).values_list("pk", flat=True))
+
+
 def _inputs(pairs):
     """Everything else about each worker and job that matching uses or shows, to compare it.
 
-    Whole rows, so that no field can be forgotten. Ratings and completed jobs are not here.
+    Whole rows, so that no field can be forgotten, and of each skill also its subcategory,
+    which decides about eligibility, and what is shown of it. Ratings and completed jobs are
+    not here.
     """
 
     worker_ids, job_ids = {pair[0] for pair in pairs}, {pair[1] for pair in pairs}
@@ -480,8 +522,9 @@ def _inputs(pairs):
 
     def skills(relation, owner, ids):
         found = {}
-        for pk, skill in relation.through.objects.filter(**{f"{owner}__in": ids}).values_list(owner, "skilltag_id"):
-            found.setdefault(pk, set()).add(skill)
+        for pk, *skill in relation.through.objects.filter(**{f"{owner}__in": ids}).values_list(owner, *(
+            f"skilltag__{name}" for name in ("pk", "subcategory_id", "name", "name_ne", "is_active"))):
+            found.setdefault(pk, set()).add(tuple(skill))
         return found
 
     workers, jobs = rows(WorkerProfile, worker_ids), rows(JobPost, job_ids)

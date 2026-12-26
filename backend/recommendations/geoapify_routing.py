@@ -189,11 +189,15 @@ class _TooLate(Exception):
     pass
 
 
-def _send(method, url, timeout, transport, messages, not_after, **request):
-    """Send one request and return ``(None, body)``, or ``(status, None)`` if it failed."""
+def _send(method, url, timeout, transport, messages, not_after, sent=None, **request):
+    """Send one request and return ``(None, body)``, or ``(status, None)`` if it failed.
+
+    ``sent`` is a list that gets a ``None`` when the request is given to the network, and
+    nothing if it was refused before. Whether it then arrived is not certain.
+    """
 
     try:
-        status_code, body = asyncio.run(_exchange(method, url, timeout, transport, not_after, request))
+        status_code, body = asyncio.run(_exchange(method, url, timeout, transport, not_after, sent, request))
     except _TooLate:
         return RouteStatus.RESERVATION_LOST, None
     except (TimeoutError, httpx.TimeoutException):
@@ -209,7 +213,7 @@ def _send(method, url, timeout, transport, messages, not_after, **request):
     return None, body
 
 
-async def _exchange(method, url, timeout, transport, not_after, request):
+async def _exchange(method, url, timeout, transport, not_after, sent, request):
     """Return the status code and the body, or ``None`` for a body that is too large.
 
     httpx limits each wait separately, so many short ones could add up to any length.
@@ -226,6 +230,8 @@ async def _exchange(method, url, timeout, transport, not_after, request):
             raise _TooLate
         # Starts here: loading the certificates above is local work.
         deadline = time.monotonic() + timeout
+        if sent is not None:
+            sent.append(None)
         async with asyncio.timeout(timeout):
             async with client.stream(method, url, **request) as response:
                 body = bytearray()
