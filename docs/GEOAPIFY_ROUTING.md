@@ -250,3 +250,44 @@ to several jobs narrow it down further. Employer results are therefore for inter
 no distance, time, score or order made from them may be shown until protection against
 this is built and tested together with matching. The distances that employers already see
 today are a separate open problem (see DEPLOYMENT.md).
+
+## Evaluation
+
+`scripts/evaluate_routing.py` checks the adapters, the guarded service and the commutes
+against Geoapify, between eight public landmarks in Kathmandu, Lalitpur and Bhaktapur.
+The workers, employers and jobs are made up. The fixed plan and the landmarks with their
+sources are in `recommendations/routing_evaluation.py`.
+
+```
+python scripts/evaluate_routing.py                               # dry run, nothing is sent
+python scripts/evaluate_routing.py --live --confirm-credits 44   # real requests, only once
+```
+
+The dry run uses a fake provider. **Its distances and times are made up.**
+
+| Part | Requests | Pairs | Reserved credits |
+|---|---|---|---|
+| Single routes: 4 modes, a short and a long way | 8 | 8 | 16 |
+| Matrix 1 x 2 of the same pairs, 4 modes | 4 | 8 | 16 |
+| `worker_commutes`: 1 driver, 2 jobs | 1 | 2 | 4 |
+| `employer_commutes`: 1 job, one worker for each mode | 4 | 4 | 8 |
+| Cache, transit, unspecified, no consent, withdrawn consent | 0 | 0 | 0 |
+| **Total** | **17** | **22** | **44** of at most 50 |
+
+About 22 credits are expected to be billed. Only the dashboard of Geoapify shows it.
+
+- **Database:** SQLite, in memory or in the folder of the live run. The script cannot
+  open the database of the application, so its ledger is separate too: these credits are
+  not part of the 2000 of the application.
+- **Key:** `GEOAPIFY_ROUTING_API_KEY` in `~/karmasheel-evaluation/routing.env`, readable
+  only by you (`chmod 600`). The key of the frontend is refused. The `.env` of the
+  application is not needed and needs no change.
+- **Stops** at the first result that is not `ok` or `no_route`, or if a request, the
+  ledger or a check differs from the plan. Nothing is sent again.
+- **Once:** a live run creates `~/karmasheel-evaluation/routing-live/`, with the database
+  and `report.json`, and does not start if that folder exists.
+
+The report holds distance, duration, speed, snapping, HTTP status, latency, the
+differences between the two APIs, cache results and credits. It has no key, no request
+and no raw answer. For `worker` and `employer`, the places are rounded before they are
+sent, as for real commutes, so `times_straight_line` and snapping are less exact there.
