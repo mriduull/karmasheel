@@ -2,6 +2,7 @@ import { Outlet } from 'react-router-dom'
 import { Briefcase, Home, Plus, Star, User } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useEmployerVerificationStatus } from '@/hooks/useEmployerVerificationStatus'
+import { UntranslatedContent } from '@/i18n/UntranslatedContent'
 import { NavShell, type NavItem } from './NavShell'
 
 /**
@@ -34,7 +35,9 @@ export function EmployerLayout() {
 
   return (
     <NavShell items={items} brandHref="/employer">
-      <Outlet />
+      <UntranslatedContent>
+        <Outlet />
+      </UntranslatedContent>
     </NavShell>
   )
 }

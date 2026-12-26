@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { formatPostedRelativeTime } from './formatters'
+import {
+  formatCurrency,
+  formatDate,
+  formatDateTime,
+  formatNumber,
+  formatPostedRelativeTime,
+  formatWage,
+  formatWageTypeLabel,
+  formatWorkType,
+} from './formatters'
 
 describe('formatPostedRelativeTime', () => {
   const now = new Date('2026-08-24T12:00:00Z')
@@ -14,5 +23,54 @@ describe('formatPostedRelativeTime', () => {
 
   it('uses plural phrasing for multiple days ago', () => {
     expect(formatPostedRelativeTime('2026-08-19T12:00:00Z', now)).toBe('Posted 5 days ago')
+  })
+})
+
+describe('formatting in English and Nepali', () => {
+  // Built from local parts, so the expected text does not depend on the time zone.
+  const afternoon = new Date(2026, 11, 26, 15, 45).toISOString()
+
+  it('formats wages with the unit of each language', () => {
+    expect(formatWage('DAILY', '1300.00')).toBe('Rs. 1,300 / day')
+    expect(formatWage('FIXED', '1300.50')).toBe('Rs. 1,300.5 (fixed)')
+    expect(formatWage('DAILY', '1300.00', 'ne')).toBe('रु. 1,300 / दिन')
+    expect(formatWage('FIXED', '1300.50', 'ne')).toBe('रु. 1,300.5 (एकमुष्ट)')
+  })
+
+  it('groups large amounts the way each language does, with 0-9 digits', () => {
+    expect(formatNumber(1234567.5)).toBe('1,234,567.5')
+    expect(formatNumber(1234567.5, 'ne')).toBe('12,34,567.5')
+    expect(formatCurrency('150000.00', 'ne')).toBe('रु. 1,50,000')
+  })
+
+  it('shows an amount it cannot read as received', () => {
+    expect(formatCurrency('unknown')).toBe('Rs. unknown')
+  })
+
+  it('keeps Gregorian dates and localizes the month', () => {
+    expect(formatDate(afternoon)).toBe('Dec 26, 2026')
+    expect(formatDate(afternoon, 'ne')).toBe('2026 डिसेम्बर 26')
+    expect(formatDateTime(afternoon, 'ne')).toBe('2026 डिसेम्बर 26, 15:45')
+  })
+
+  it('leaves English dates exactly as they were before localization', () => {
+    for (let month = 0; month < 12; month += 1) {
+      const isoString = new Date(2026, month, 5, 9, 7).toISOString()
+      expect(formatDateTime(isoString)).toBe(
+        new Date(isoString).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+      )
+    }
+  })
+
+  it('names fixed choices', () => {
+    expect(formatWorkType('FULL_TIME')).toBe('Full-time')
+    expect(formatWorkType('FULL_TIME', 'ne')).toBe('पूर्णकालीन')
+    expect(formatWageTypeLabel('MONTHLY', 'ne')).toBe('मासिक')
+  })
+
+  it('tells how long ago a job was posted', () => {
+    const now = new Date('2026-08-24T12:00:00Z')
+    expect(formatPostedRelativeTime('2026-08-24T06:00:00Z', now, 'ne')).toBe('आज राखिएको')
+    expect(formatPostedRelativeTime('2026-08-19T12:00:00Z', now, 'ne')).toBe('5 दिन अघि राखिएको')
   })
 })

@@ -1,3 +1,6 @@
+import type { TFunction } from 'i18next'
+import { englishT } from '@/i18n'
+import { translateMessage } from '@/i18n/messages'
 import type { ApiErrorKind, ApiErrorShape } from '@/types/api'
 
 /**
@@ -89,30 +92,38 @@ export async function parseErrorResponse(response: Response): Promise<ApiError> 
 }
 
 /**
- * Backend `detail`/field-error text is already plain English (per
- * FRONTEND_CONTEXT.md §12's examples) and is shown verbatim wherever it
- * exists — this only supplies wrapper copy for cases the backend can't
- * describe itself (network failure) and a last-resort generic fallback.
- * Page-specific components MAY still choose friendlier copy for a
- * particular known case (e.g. Login's own "that username or password
- * isn't right" message in Phase F1) instead of this generic banner text.
+ * Banner text for a failed request. Backend `detail` text is shown wherever it
+ * exists; the rest covers what the backend can't describe itself.
+ *
+ * Translated screens keep the error in state and pass their own `t` while
+ * rendering, so an open banner follows the language. Without `t` the text is
+ * English, for screens that are not translated yet.
  */
-export function toBannerMessage(error: ApiError): string {
+export function toBannerMessage(error: ApiError, t: TFunction = englishT): string {
   switch (error.kind) {
     case 'network':
-      return "You appear to be offline — some actions won't work until you're back online."
+      return t('errors.offline')
     case 'unreachable':
-      return "Cannot reach the server. It may be down, or this address may be blocked — please try again in a moment."
-    case 'unauthorized':
-      return error.detail ?? 'Your session ended — please log in again.'
-    case 'forbidden':
-      return error.detail ?? "You don't have permission to do that."
-    case 'validation':
-      return error.detail ?? 'Please check the highlighted fields and try again.'
-    case 'server':
-    default:
-      return error.detail ?? 'Something went wrong — please try again.'
+      return t('errors.unreachable')
   }
+
+  if (error.detail) return translateMessage(t, error.detail)
+
+  switch (error.kind) {
+    case 'unauthorized':
+      return t('errors.sessionEnded')
+    case 'forbidden':
+      return t('errors.forbidden')
+    case 'validation':
+      return t('errors.invalidForm')
+    default:
+      return t('errors.generic')
+  }
+}
+
+/** Banner text for anything a request can throw, not only an `ApiError`. */
+export function failureMessage(error: unknown, t: TFunction): string {
+  return error instanceof ApiError ? toBannerMessage(error, t) : t('errors.generic')
 }
 
 /** Flattens `fieldErrors` to one message per field, for `setError` in a

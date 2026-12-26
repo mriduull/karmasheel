@@ -1,4 +1,5 @@
 import { Briefcase, HardHat } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import type { Role } from '@/types/user'
 
 interface RoleToggleProps {
@@ -7,17 +8,19 @@ interface RoleToggleProps {
   label: string
 }
 
-const OPTIONS: { role: Role; label: string; icon: typeof HardHat }[] = [
-  { role: 'WORKER', label: 'Worker', icon: HardHat },
-  { role: 'EMPLOYER', label: 'Employer', icon: Briefcase },
+const OPTIONS: { role: Role; icon: typeof HardHat }[] = [
+  { role: 'WORKER', icon: HardHat },
+  { role: 'EMPLOYER', icon: Briefcase },
 ]
 
 /** Prominent Worker/Employer selector — a real radiogroup (keyboard- and
  * screen-reader-accessible), styled as two large segmented buttons. */
 export function RoleToggle({ value, onChange, label }: RoleToggleProps) {
+  const { t } = useTranslation()
+
   return (
     <div role="radiogroup" aria-label={label} className="grid grid-cols-2 gap-3">
-      {OPTIONS.map(({ role, label: optionLabel, icon: Icon }) => {
+      {OPTIONS.map(({ role, icon: Icon }) => {
         const isSelected = value === role
 
         return (
@@ -34,7 +37,7 @@ export function RoleToggle({ value, onChange, label }: RoleToggleProps) {
             }`}
           >
             <Icon size={28} aria-hidden="true" />
-            {optionLabel}
+            {t(`common.role.${role}`)}
           </button>
         )
       })}

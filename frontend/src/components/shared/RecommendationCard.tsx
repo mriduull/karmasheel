@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { MatchScoreBadge } from './MatchScoreBadge'
 import { MutualFitBadge } from './MutualFitBadge'
@@ -29,6 +30,7 @@ interface RecommendationCardProps {
  * engine (recommendations/services.py, design spec §11).
  */
 export function RecommendationCard({ rank, result, header, footer }: RecommendationCardProps) {
+  const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
 
   return (
@@ -44,7 +46,9 @@ export function RecommendationCard({ rank, result, header, footer }: Recommendat
       </div>
 
       <p className="mt-2 text-sm text-text-secondary">
-        {result.distance_km !== null ? `${result.distance_km.toFixed(1)} km away` : 'Distance unknown'}
+        {result.distance_km !== null
+          ? t('match.kmAway', { distance: result.distance_km.toFixed(1) })
+          : t('match.distanceUnknown')}
       </p>
 
       <button
@@ -54,23 +58,25 @@ export function RecommendationCard({ rank, result, header, footer }: Recommendat
         className="mt-3 inline-flex min-h-touch items-center gap-1 text-sm font-semibold text-brand-primary hover:underline"
       >
         {expanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
-        {expanded ? 'Hide details' : 'Why this match?'}
+        {expanded ? t('match.hideDetails') : t('match.why')}
       </button>
 
       {expanded && (
         <div className="mt-3 flex flex-col gap-4 border-t border-text-secondary/10 pt-3">
           <div className="flex flex-col gap-3">
-            <ScoreBar label="Skills" score={result.skill.skill_score} />
-            <ScoreBar label="Distance" score={result.distance_score} />
-            <ScoreBar label="Experience" score={result.experience_score} />
-            <ScoreBar label="Availability & wage fit" score={result.availability_preference_score} />
-            <ScoreBar label="Trust & reliability" score={result.reliability_verification_score} />
+            <ScoreBar label={t('match.score.skills')} score={result.skill.skill_score} />
+            <ScoreBar label={t('match.score.distance')} score={result.distance_score} />
+            <ScoreBar label={t('match.score.experience')} score={result.experience_score} />
+            <ScoreBar label={t('match.score.availability')} score={result.availability_preference_score} />
+            <ScoreBar label={t('match.score.trust')} score={result.reliability_verification_score} />
           </div>
 
           <div>
             <p className="text-sm font-semibold text-text-primary">
-              Required skills matched: {result.skill.matched_required_skills.length} · coverage{' '}
-              {Math.round(result.skill.required_skill_coverage)}%
+              {t('match.requiredMatched', {
+                matched: result.skill.matched_required_skills.length,
+                coverage: Math.round(result.skill.required_skill_coverage),
+              })}
             </p>
             {result.skill.matched_required_skills.length > 0 && (
               <div className="mt-1">
@@ -79,7 +85,7 @@ export function RecommendationCard({ rank, result, header, footer }: Recommendat
             )}
             {result.skill.missing_required_skills.length > 0 && (
               <div className="mt-2">
-                <p className="text-sm text-text-secondary">Missing required skills:</p>
+                <p className="text-sm text-text-secondary">{t('match.missingRequired')}</p>
                 <SkillChipList skills={result.skill.missing_required_skills} />
               </div>
             )}

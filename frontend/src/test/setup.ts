@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/vitest'
+import i18next from '@/i18n'
 import { toHaveNoViolations } from 'jest-axe'
 import { afterAll, afterEach, beforeAll, expect } from 'vitest'
 import { server } from './msw/server'
@@ -12,8 +13,9 @@ beforeAll(() => {
   // of a file spends most of its 1,000 ms limit on it.
   window.getComputedStyle(document.body)
 })
-afterEach(() => {
+afterEach(async () => {
   server.resetHandlers()
   localStorage.clear()
+  if (i18next.language !== 'en') await i18next.changeLanguage('en')
 })
 afterAll(() => server.close())

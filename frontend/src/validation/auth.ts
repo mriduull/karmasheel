@@ -1,9 +1,13 @@
 import { z } from 'zod'
-import { nonEmptyString } from './common'
+import { validationKey, type ValidationKey } from '@/i18n/messages'
+
+/** Messages are translation keys; `fieldErrorText` turns them into text when
+ * the form renders. */
+const required = (key: ValidationKey) => z.string().trim().min(1, validationKey(key))
 
 export const loginSchema = z.object({
-  username: nonEmptyString('Phone number'),
-  password: nonEmptyString('Password'),
+  username: required('validation.phoneRequired'),
+  password: required('validation.passwordRequired'),
 })
 
 export type LoginFormValues = z.infer<typeof loginSchema>
@@ -25,28 +29,30 @@ const FULL_NAME_PATTERN = /^(?=.*\p{L})(?:\p{L}[\p{M}\u200c\u200d]*|[\s.'\u2019-
  *   with `MinimumLengthValidator` (default threshold 8) as the only rule
  *   checkable client-side; `UserAttributeSimilarityValidator`,
  *   `CommonPasswordValidator`, and `NumericPasswordValidator` can only be
- *   evaluated server-side — their messages surface via field-error
- *   translation (src/api/errors.ts:toFieldErrors) on submit.
+ *   evaluated server-side — their messages surface as field
+ *   errors on submit.
  * - `role`: `WORKER` | `EMPLOYER` only, enforced by the RoleToggle UI
  *   itself (no free-text role input exists to validate).
  */
 export const registerSchema = z.object({
-  full_name: nonEmptyString('Full name').max(150, 'Must be at most 150 characters.').regex(
-    FULL_NAME_PATTERN,
-    'Name can only contain letters, spaces, hyphens, apostrophes and full stops.',
-  ),
+  full_name: required('validation.fullNameRequired')
+    .max(150, validationKey('validation.fullNameTooLong'))
+    .regex(FULL_NAME_PATTERN, validationKey('validation.fullNameCharacters')),
   email: z
     .string()
     .trim()
     .optional()
     .refine((value) => !value || EMAIL_PATTERN.test(value), {
-      message: 'Enter a valid email address.',
+      message: validationKey('validation.emailInvalid'),
     }),
-  phone_number: nonEmptyString('Phone number').regex(
+  phone_number: required('validation.phoneRequired').regex(
     /^[0-9]{10}$/,
-    'Phone number must contain exactly 10 digits.',
+    validationKey('validation.phoneDigits'),
   ),
-  password: nonEmptyString('Password').min(8, 'Must be at least 8 characters.'),
+  password: required('validation.passwordRequired').min(
+    8,
+    validationKey('validation.passwordTooShort'),
+  ),
   role: z.enum(['WORKER', 'EMPLOYER']),
 })
 

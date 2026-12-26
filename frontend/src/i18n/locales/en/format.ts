@@ -1,0 +1,41 @@
+/** Units, dates and fixed choices (src/lib/formatters.ts). */
+export const format = {
+  currency: 'Rs. {{amount}}',
+  wage: {
+    HOURLY: '{{amount}} / hour',
+    DAILY: '{{amount}} / day',
+    MONTHLY: '{{amount}} / month',
+    FIXED: '{{amount}} (fixed)',
+  },
+  wageType: {
+    HOURLY: 'Hourly',
+    DAILY: 'Daily',
+    MONTHLY: 'Monthly',
+    FIXED: 'Fixed',
+  },
+  workType: {
+    FULL_TIME: 'Full-time',
+    PART_TIME: 'Part-time',
+    CONTRACT: 'Contract',
+    ONE_TIME: 'One-time',
+  },
+  postedToday: 'Posted today',
+  postedDaysAgo_one: 'Posted {{count}} day ago',
+  postedDaysAgo_other: 'Posted {{count}} days ago',
+  date: '{{month}} {{day}}, {{year}}',
+  dateTime: '{{date}}, {{time}}',
+  month: {
+    jan: 'Jan',
+    feb: 'Feb',
+    mar: 'Mar',
+    apr: 'Apr',
+    may: 'May',
+    jun: 'Jun',
+    jul: 'Jul',
+    aug: 'Aug',
+    sep: 'Sep',
+    oct: 'Oct',
+    nov: 'Nov',
+    dec: 'Dec',
+  },
+} as const

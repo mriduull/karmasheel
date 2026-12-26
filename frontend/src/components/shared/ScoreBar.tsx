@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+
 interface ScoreBarProps {
   label: string
   /** `null` renders "Unknown" text instead of a 0% bar — a missing
@@ -10,12 +12,14 @@ interface ScoreBarProps {
  * spec §11: "Skills," "Distance," "Experience," "Availability & wage fit,"
  * "Trust & reliability"). */
 export function ScoreBar({ label, score }: ScoreBarProps) {
+  const { t } = useTranslation()
+
   if (score === null) {
     return (
       <div>
         <div className="flex items-center justify-between text-sm">
           <span className="font-medium text-text-primary">{label}</span>
-          <span className="text-text-secondary">Unknown</span>
+          <span className="text-text-secondary">{t('common.unknown')}</span>
         </div>
       </div>
     )

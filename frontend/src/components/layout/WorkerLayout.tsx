@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom'
 import { Briefcase, ClipboardList, FileText, Home, Lightbulb, Star, TrendingUp, User } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { UntranslatedContent } from '@/i18n/UntranslatedContent'
 import { NavShell, type NavItem } from './NavShell'
 
 export function WorkerLayout() {
@@ -19,7 +20,9 @@ export function WorkerLayout() {
 
   return (
     <NavShell items={items} brandHref="/worker">
-      <Outlet />
+      <UntranslatedContent>
+        <Outlet />
+      </UntranslatedContent>
     </NavShell>
   )
 }
