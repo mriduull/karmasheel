@@ -44,8 +44,10 @@ class CachedRoute(models.Model):
 class RouteRequest(models.Model):
     """One provider request and the credits it may cost. The credit ledger.
 
-    Reserved before the request is sent. Without ``finished_at`` it is still
-    running or its process died, and it keeps its credits.
+    Reserved, then authorized just before the request is sent, then finished. Each
+    step happens once. Without ``authorized_at`` nothing was sent. With it but without
+    ``finished_at`` the request is running, or its process died or is suspended:
+    nobody knows whether it was sent, so the row is never deleted automatically.
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4)
@@ -55,6 +57,7 @@ class RouteRequest(models.Model):
     outcome = models.CharField(max_length=32, blank=True)  # a RouteStatus
     reserved_at = models.DateTimeField()
     lease_expires_at = models.DateTimeField()
+    authorized_at = models.DateTimeField(null=True)
     finished_at = models.DateTimeField(null=True)
 
 

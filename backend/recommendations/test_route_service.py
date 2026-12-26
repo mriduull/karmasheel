@@ -91,7 +91,7 @@ class ServiceTests(TestCase):
         clock.start()
         self.addCleanup(clock.stop)
         self.provider = Provider()
-        self.during = None  # called once, after the reservation and before the request
+        self.during = None  # called once, after the authorization and before the request
         for name in ("find_route", "find_matrix"):
             adapter = patch.object(route_service, name, self.interrupted(getattr(route_service, name)))
             adapter.start()
@@ -409,7 +409,7 @@ class ServiceTests(TestCase):
         def second_is_working():
             first = RouteRequest.objects.order_by("reserved_at")[2]
             plan = stalled["plan"]
-            route_service._finish(plan, stalled["keys"], RouteStatus.OK, {plan.missing[0]: GuardedRoute(
+            route_service._finish(plan, stalled["permit"], stalled["keys"], RouteStatus.OK, {plan.missing[0]: GuardedRoute(
                 RouteStatus.OK, 1111, 11)})
             first.refresh_from_db()
             self.assertIsNotNone(first.finished_at)
@@ -419,10 +419,140 @@ class ServiceTests(TestCase):
         pair = (route_service._rounded(A), route_service._rounded(X))
         stalled["keys"] = {pair: route_service._pair_key(pair, route_service.TravelMode.WALK)}
         stalled["plan"] = route_service._begin(stalled["keys"])[2]
+        stalled["permit"] = route_service._authorize(stalled["plan"])
         self.later(minutes=5)
         self.during = second_is_working
         guarded_route(A, X, "walk", transport=newer.transport)
         self.assertEqual(self.route(A, X).distance_metres, 7777)
+
+    # Lifecycle of a reservation
+
+    def after_reserving(self, action):
+        """Do something between the reservation and everything that follows it."""
+
+        begin = route_service._begin
+
+        def wrapper(*args):
+            result = begin(*args)
+            action()
+            return result
+
+        return patch.object(route_service, "_begin", wrapper)
+
+    def test_a_pruned_reservation_is_not_used(self):
+        def suspended():
+            self.later(hours=49)
+            prune()
+            self.assertFalse(RouteRequest.objects.exists())
+
+        for look_up in (self.route, lambda: self.matrix([A], [X, Y])):
+            with self.after_reserving(suspended):
+                result = look_up()
+            self.assertEqual(self.provider.requests, [])
+            self.assertEqual(result.status, "reservation_lost")
+            self.assertFalse(RouteRequest.objects.exists() or CachedRoute.objects.exists())
+
+    def test_settling_twice_changes_nothing(self):
+        far = Coordinates(27.7, 95.0)
+        self.provider = Provider(distances={(at(A), at(far)): 2_600_000})
+        finish = route_service._finish
+
+        def twice(*args):
+            finish(*args)
+            before = list(RouteRequest.objects.values()), list(CachedRoute.objects.values())
+            self.assertEqual(before[0][0]["credits"], 6)
+            self.later(minutes=1)
+            for status, answers in ((RouteStatus.DISABLED, {}), (RouteStatus.TIMEOUT, {}), args[-2:]):
+                finish(*args[:-2], status, answers)
+                self.assertEqual((list(RouteRequest.objects.values()), list(CachedRoute.objects.values())), before)
+
+        with patch.object(route_service, "_finish", twice):
+            self.assertEqual(self.route(A, far, "drive").status, RouteStatus.OK)
+
+    def test_reservations_that_are_refused_cost_nothing(self):
+        lease = ROUTING["TIMEOUT_SECONDS"] + route_service.LEASE_MARGIN_SECONDS
+
+        def finish():
+            RouteRequest.objects.filter(finished_at=None).update(finished_at=self.time, credits=0)
+            RouteClaim.objects.all().delete()
+
+        for name, action in {
+            "expired": lambda: self.later(seconds=lease),
+            "one place forgotten": lambda: forget_location(X),
+            "finished": finish,
+        }.items():
+            for look_up in (lambda: self.route(B, X), lambda: self.matrix([A, B], [X, Y])):
+                with self.subTest(name), self.after_reserving(action):
+                    self.assertEqual(look_up().status, RouteStatus.RESERVATION_LOST)
+                    self.assertEqual((self.provider.requests, set(self.credits())), ([], {0}))
+                    self.assertFalse(RouteClaim.objects.exists() or CachedRoute.objects.exists())
+
+    def test_a_reservation_that_was_taken_over_is_not_used(self):
+        begin = route_service._begin
+
+        def taken_over(*args):
+            plan = begin(*args)
+            self.later(minutes=5)
+            with patch.object(route_service, "_begin", begin):
+                self.assertEqual(self.route().status, RouteStatus.OK)
+            return plan
+
+        with patch.object(route_service, "_begin", taken_over):
+            self.assertEqual(self.route(), GuardedRoute(RouteStatus.RESERVATION_LOST))
+        self.assertEqual((len(self.provider.requests), self.credits()), (1, [0, 1]))
+        self.assertTrue(self.route().from_cache)
+
+    def test_permission_is_given_once_and_only_its_holder_can_finish(self):
+        pair = (route_service._rounded(A), route_service._rounded(X))
+        keys = {pair: route_service._pair_key(pair, route_service.TravelMode.WALK)}
+        plan = route_service._begin(keys)[2]
+        finish = lambda permit: route_service._finish(plan, permit, keys, RouteStatus.DISABLED, {})
+        finish(None)
+        self.assertEqual(self.credits(), [2])
+        permit = route_service._authorize(plan)
+        self.assertIsNotNone(permit)
+        self.assertIsNone(route_service._authorize(plan))
+        for wrong in (None, permit + timedelta(microseconds=1)):
+            finish(wrong)
+            self.assertEqual((self.credits(), RouteClaim.objects.count()), ([2], 1))
+        self.assertIsNone(RouteRequest.objects.get().finished_at)
+        finish(permit)
+        self.assertEqual(self.credits(), [0])
+
+    def test_suspended_after_the_permission(self):
+        """The row survives, and the request counts in full once it is finished."""
+
+        for look_up, credits in ((lambda: self.route(A, X), 1), (lambda: self.matrix([B], [X, Y]), 2)):
+            with self.subTest(credits=credits):
+                RouteRequest.objects.all().delete()
+
+                def suspended():
+                    self.later(hours=49)
+                    prune()
+                    self.assertEqual(self.credits(), [2 * credits])
+                    self.assertIsNotNone(RouteRequest.objects.get().authorized_at)
+
+                self.during = suspended
+                self.assertEqual(look_up().status, RouteStatus.OK)
+                request = RouteRequest.objects.get()
+                self.assertEqual((request.credits, request.finished_at), (credits, self.time))
+                with self.policy(CREDITS_PER_DAY=credits + 1):
+                    self.assertEqual(self.route(C, X).status, RouteStatus.BUDGET_EXHAUSTED)
+
+    def test_the_adapter_sends_nothing_after_the_lease(self):
+        real = time.time
+        for look_up in (self.route, lambda: self.matrix([A], [X, Y])):
+            shift = {"seconds": 0}
+            self.during = lambda: shift.update(seconds=36)
+            with patch("recommendations.geoapify_routing.time.time", lambda: real() + shift["seconds"]):
+                self.assertEqual(look_up().status, RouteStatus.RESERVATION_LOST)
+        self.assertEqual((self.provider.requests, self.credits()), ([], [0, 0]))
+
+    def test_a_failing_authorization_sends_nothing(self):
+        with patch.object(route_service, "_authorize", side_effect=OperationalError("x")), \
+                self.assertLogs("recommendations.route_service", "WARNING"):
+            self.assertEqual(self.route(), GuardedRoute(RouteStatus.UNAVAILABLE))
+        self.assertEqual((self.provider.requests, self.credits()), ([], [2]))
 
     def test_cache_is_read_again_after_waiting_for_the_gate(self):
         begin = route_service._begin
@@ -578,6 +708,23 @@ class ProcessTests(TransactionTestCase):
         RouteRequest.objects.update(lease_expires_at=route_service._now() - timedelta(seconds=2))
         self.assertEqual(guarded_route(A, X, "walk", transport=transport).status, RouteStatus.OK)
         self.assertEqual(sorted(RouteRequest.objects.values_list("credits", flat=True)), [1, 2])
+
+    def test_only_one_process_can_authorize_or_finish(self):
+        pair = (route_service._rounded(A), route_service._rounded(X))
+        keys = {pair: route_service._pair_key(pair, route_service.TravelMode.WALK)}
+        plan = route_service._begin(keys)[2]
+        permits = self.run_together(8, lambda n: route_service._authorize(plan))
+        permit, = [permit for permit in permits if permit is not None]
+
+        def finish(n):
+            answer = GuardedRoute(RouteStatus.OK, 1000 * (500 * n + 1), 60)  # costs 1 + n
+            route_service._finish(plan, permit, keys, RouteStatus.OK, {pair: answer})
+            return RouteRequest.objects.get().credits, CachedRoute.objects.get().distance_metres
+
+        seen = set(self.run_together(8, finish))
+        self.assertEqual(len(seen), 1)  # the first one, and never anything else
+        credits, distance = seen.pop()
+        self.assertEqual(distance, 1000 * (500 * (credits - 1) + 1))
 
     def test_waiting_for_the_gate_is_limited(self):
         guarded_route(B, X, "walk", transport=self.provider().transport)  # creates the row

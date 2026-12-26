@@ -63,12 +63,12 @@ class MatrixResult:
         return self.status is RouteStatus.OK
 
 
-def find_matrix(sources, destinations, mode, *, transport=None):
+def find_matrix(sources, destinations, mode, *, transport=None, not_after=None):
     """Look up every route from ``sources`` to ``destinations`` in one request.
 
     A matrix that is too large is refused, never shortened or split. The deadline
     has the limits described in ``find_route``, and async code must call this in a
-    thread as well. ``transport`` replaces the network in tests.
+    thread as well. ``transport`` and ``not_after`` are those of ``find_route``.
     """
 
     sources, destinations = tuple(sources), tuple(destinations)
@@ -82,7 +82,7 @@ def find_matrix(sources, destinations, mode, *, transport=None):
     mode = TravelMode(mode)
     sent_sources, sent_destinations = _locations(sources), _locations(destinations)
     error, body = _send(
-        "POST", URL, config["TIMEOUT_SECONDS"], transport, MATRIX_ERRORS,
+        "POST", URL, config["TIMEOUT_SECONDS"], transport, MATRIX_ERRORS, not_after,
         # Not in the URL, where it could be logged on the way.
         headers={"x-api-key": config["API_KEY"]},
         json={

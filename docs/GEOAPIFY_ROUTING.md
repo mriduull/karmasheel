@@ -87,6 +87,12 @@ The ledger is shared by all processes that use the database, and does not start 
 with a new key or a restart. The limits are ours, not those of Geoapify: 2000 credits
 in any 24 hours, 2 requests a second and 2 at the same time.
 
+0. **Life of a reservation:** reserved, authorized, finished. Each step happens once.
+   The permission is given just before sending, and only if the reservation still
+   exists, is younger than the timeout plus 30 seconds, and still owns all its claims.
+   Otherwise the lookup ends with `reservation_lost`, sends nothing and costs nothing.
+   Only the holder of the permission can finish the request; a second time changes
+   nothing.
 1. **Reserved before sending:** the base cost of the matrix that is sent, and for
    each of its pairs `1 + floor(3 x straight line / 500 km)` for the surcharge.
 2. **Corrected afterwards**, from the distances in the answer, down or up.
@@ -115,12 +121,27 @@ A lookup claims its unknown pairs in the same short transaction that reserves th
 credits. A second lookup of a claimed pair gets `in_progress` at once; nothing waits
 or tries again. No transaction is open during the request, and the service refuses to
 run inside one. A claim ends with its request, or after the timeout plus 30 seconds
-if the process died. Whoever comes later may take it over, and the first owner can
-then no longer store its result.
+(counted again from the permission) if the process died. Whoever comes later may take
+it over, and the first owner can then no longer store its result.
 
-A process that is suspended for longer than that between the reservation and the
-request would still send it. Its credits are counted, but there could then be one
-request more at the same time than allowed.
+`prune_routes` deletes finished requests, and reservations that were never authorized,
+after 48 hours. **A request that was authorized but never finished is never deleted
+automatically**, because nobody knows whether it was sent. Each crash during a request
+leaves one such row. Its credits count until 24 hours after its claim ended, so that
+crashes do not use up the budget for ever.
+
+**What remains possible:** the last check of the time is made in the adapter, after
+the certificates are loaded and just before the connection is opened. No check can be
+made in the same instant as the sending. A process, or a computer, that is suspended
+exactly between that check and the end of the sending may still send its request when
+it wakes up, however late. Then:
+
+- there can be one request more at a time, or a second, than allowed;
+- after more than 24 hours its credits no longer counted, so others may have used
+  them. The budget can be passed by what was reserved for this request;
+- its row still exists, and when it finishes, its cost counts in full from then on.
+
+Only the provider could exclude this, by refusing requests that are too old.
 
 ### Matrices with known pairs
 
@@ -131,6 +152,7 @@ its cached result. A matrix above the size limit is refused as a whole.
 ### Results
 
 `ok` and `no_route` are answers, and `from_cache` tells where they come from. The
-service adds `budget_exhausted`, `rate_limited`, `busy`, `in_progress` and
-`unavailable` (the database cannot be used) to the failures of the adapters. In all of
-these nothing was sent, and every number is null.
+service adds these to the failures of the adapters: `budget_exhausted`,
+`rate_limited`, `busy`, `in_progress`, `unavailable` (the database cannot be used) and
+`reservation_lost` (it took too long to start, or its place was forgotten meanwhile).
+In all of these nothing was sent, and every number is null.

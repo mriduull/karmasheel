@@ -65,6 +65,7 @@ class RouteStatus(StrEnum):
     BUSY = "busy"  # too many requests at the same time
     IN_PROGRESS = "in_progress"  # another process is looking up the same pair
     UNAVAILABLE = "unavailable"  # the cache and the ledger cannot be used
+    RESERVATION_LOST = "reservation_lost"  # it took too long to start, or was cancelled
 
 
 # How the message of an HTTP 400 begins. Nothing else tells "there is no route"
@@ -113,7 +114,7 @@ class _HideRoutingRequests(logging.Filter):
 logging.getLogger("httpx").addFilter(_HideRoutingRequests())
 
 
-def find_route(origin, destination, mode, *, transport=None):
+def find_route(origin, destination, mode, *, transport=None, not_after=None):
     """Look up one route. ``transport`` replaces the network in tests.
 
     The synchronous function applies a network deadline covering connection
@@ -123,6 +124,8 @@ def find_route(origin, destination, mode, *, transport=None):
     therefore not an unconditional wall-clock bound.
 
     It blocks, so async code must call it in a thread.
+
+    After ``not_after`` (as in ``time.time()``) nothing is sent any more.
     """
 
     config = settings.GEOAPIFY_ROUTING
@@ -144,7 +147,7 @@ def find_route(origin, destination, mode, *, transport=None):
         "apiKey": config["API_KEY"],
     }
     error, body = _send(
-        "GET", URL, config["TIMEOUT_SECONDS"], transport, ROUTE_ERRORS, params=params
+        "GET", URL, config["TIMEOUT_SECONDS"], transport, ROUTE_ERRORS, not_after, params=params
     )
     result = RouteResult(error) if error else _parse_route(body, origin, destination, mode)
     if result.status not in (RouteStatus.OK, RouteStatus.NO_ROUTE):
@@ -182,11 +185,17 @@ def _format(point):
     return f"{point.latitude:.{COORDINATE_DECIMALS}f},{point.longitude:.{COORDINATE_DECIMALS}f}"
 
 
-def _send(method, url, timeout, transport, messages, **request):
+class _TooLate(Exception):
+    pass
+
+
+def _send(method, url, timeout, transport, messages, not_after, **request):
     """Send one request and return ``(None, body)``, or ``(status, None)`` if it failed."""
 
     try:
-        status_code, body = asyncio.run(_exchange(method, url, timeout, transport, request))
+        status_code, body = asyncio.run(_exchange(method, url, timeout, transport, not_after, request))
+    except _TooLate:
+        return RouteStatus.RESERVATION_LOST, None
     except (TimeoutError, httpx.TimeoutException):
         return RouteStatus.TIMEOUT, None
     except httpx.DecodingError:
@@ -200,7 +209,7 @@ def _send(method, url, timeout, transport, messages, **request):
     return None, body
 
 
-async def _exchange(method, url, timeout, transport, request):
+async def _exchange(method, url, timeout, transport, not_after, request):
     """Return the status code and the body, or ``None`` for a body that is too large.
 
     httpx limits each wait separately, so many short ones could add up to any length.
@@ -212,6 +221,9 @@ async def _exchange(method, url, timeout, transport, request):
     async with httpx.AsyncClient(
         timeout=timeout, transport=transport, follow_redirects=False
     ) as client:
+        # The clock of the day, because others stand still while a computer sleeps.
+        if not_after is not None and time.time() > not_after:
+            raise _TooLate
         # Starts here: loading the certificates above is local work.
         deadline = time.monotonic() + timeout
         async with asyncio.timeout(timeout):

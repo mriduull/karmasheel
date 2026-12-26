@@ -4,16 +4,18 @@ The only intended way to the adapters ``geoapify_routing`` and ``geoapify_matrix
 Not used by the recommendation engine or by any endpoint yet, and it knows nothing
 about consent: callers must not pass real homes before Phase 3C.3.
 
-A lookup has three steps. ``_begin`` reads the cache, claims the missing pairs and
-reserves credits in one short transaction. The request is then sent outside any
-transaction. ``_finish`` stores the result and corrects the credits. Every failure
-of the database before the request means that nothing is sent. The policy is
-explained in docs/GEOAPIFY_ROUTING.md.
+A lookup has four steps. ``_begin`` reads the cache, claims the missing pairs and
+reserves credits in one short transaction. ``_authorize`` allows the request, once,
+if the reservation is still valid. The request is then sent outside any transaction.
+``_finish`` stores the result and corrects the credits, also once. Every failure of
+the database before the request means that nothing is sent. The policy, and what a
+suspended process can still do, is explained in docs/GEOAPIFY_ROUTING.md.
 """
 
 import hashlib
 import hmac
 import logging
+import time
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -48,7 +50,7 @@ ASSUMED_DETOUR = 3
 # alike, such as MATRIX_TOO_LARGE, may also be an answer of the provider.
 NOT_SENT = {
     RouteStatus.DISABLED, RouteStatus.NOT_CONFIGURED, RouteStatus.INVALID_API_KEY,
-    RouteStatus.UNSUPPORTED_MODE, RouteStatus.EMPTY_MATRIX,
+    RouteStatus.UNSUPPORTED_MODE, RouteStatus.EMPTY_MATRIX, RouteStatus.RESERVATION_LOST,
 }
 
 
@@ -100,8 +102,8 @@ def guarded_route(origin, destination, mode, *, transport=None):
     if refusal:
         return GuardedRoute(refusal)
 
-    def send(origins, destinations):
-        result = find_route(origins[0], destinations[0], mode, transport=transport)
+    def send(origins, destinations, not_after):
+        result = find_route(origins[0], destinations[0], mode, transport=transport, not_after=not_after)
         if result.status not in (RouteStatus.OK, RouteStatus.NO_ROUTE):
             return result.status, {}
         return RouteStatus.OK, {(origins[0], destinations[0]): result}
@@ -123,8 +125,8 @@ def guarded_matrix(sources, destinations, mode, *, transport=None):
     if refusal:
         return GuardedMatrix(refusal)
 
-    def send(origins, targets):
-        result = find_matrix(origins, targets, mode, transport=transport)
+    def send(origins, targets, not_after):
+        result = find_matrix(origins, targets, mode, transport=transport, not_after=not_after)
         return result.status, {
             (origins[pair.source_index], targets[pair.destination_index]): pair for pair in result.pairs
         }
@@ -152,7 +154,10 @@ def forget_location(point):
 
 
 def prune(limit=1000):
-    """Delete at most ``limit`` expired routes and as many old requests."""
+    """Delete at most ``limit`` expired routes and as many old requests.
+
+    Not requests that were authorized and never finished: see ``RouteRequest``.
+    """
 
     with _gate():
         now = _now()
@@ -162,6 +167,7 @@ def prune(limit=1000):
             CachedRoute.objects.filter(expires_at__lte=now).order_by("expires_at"),
             RouteRequest.objects.annotate(ended=Coalesce("finished_at", "lease_expires_at"))
             .filter(ended__lte=now - KEEP_REQUESTS, lease_expires_at__lte=now - KEEP_REQUESTS)
+            .exclude(finished_at=None, authorized_at__isnull=False)
             .order_by("reserved_at"),
         ):
             chosen = list(expired.values_list("pk", flat=True)[:limit])
@@ -172,24 +178,30 @@ def prune(limit=1000):
 
 def _look_up(pairs, mode, send):
     keys = {pair: _pair_key(pair, mode) for pair in pairs}
-    known, plan = {}, None
+    known, plan, permit = {}, None, None
     try:
         known = _read(keys, _now())
         if len(known) == len(keys):
             return RouteStatus.OK, known
         status, known, plan = _begin(keys)
+        if plan is not None:
+            # Read before the lease begins, so that it never ends later than the lease.
+            not_after = time.time() + _lease_seconds()
+            permit = _authorize(plan)
+            if permit is None:
+                status = RouteStatus.RESERVATION_LOST
     except Error as error:
         # Only the type: the message may quote the statement.
         logger.warning("Route storage failed: %s", type(error).__name__)
         status = RouteStatus.UNAVAILABLE
 
-    if plan is not None:
+    if permit is not None:
         try:
-            status, answers = send(plan.origins, plan.destinations)
+            status, answers = send(plan.origins, plan.destinations, not_after)
         except BaseException:
-            _finish(plan, keys, "error", {})
+            _finish(plan, permit, keys, "error", {})
             raise
-        _finish(plan, keys, status, answers)
+        _finish(plan, permit, keys, status, answers)
         if status is RouteStatus.OK:
             for pair in plan.missing:
                 answer = answers[pair]
@@ -232,10 +244,9 @@ def _begin(keys):
         if used + credits > policy["CREDITS_PER_DAY"]:
             return RouteStatus.BUDGET_EXHAUSTED, known, None
 
-        lease = settings.GEOAPIFY_ROUTING["TIMEOUT_SECONDS"] + LEASE_MARGIN_SECONDS
         request = RouteRequest.objects.create(
             pair_count=len(sent), reserved_credits=credits, credits=credits, reserved_at=now,
-            lease_expires_at=now + timedelta(seconds=lease),
+            lease_expires_at=now + timedelta(seconds=_lease_seconds()),
         )
         claims.delete()  # left behind by a request whose lease has ended
         RouteClaim.objects.bulk_create(
@@ -246,16 +257,40 @@ def _begin(keys):
     return RouteStatus.OK, known, _Plan(request.pk, origins, destinations, missing, base)
 
 
-def _finish(plan, keys, status, answers):
-    """Store the answers and what the request really cost. Failing is safe.
+def _authorize(plan):
+    """Allow the request of this plan to be sent, once. Return a permit, or ``None``.
 
-    Without it, the credits stay reserved and the claims end with the lease.
+    Refused if the reservation is gone, too old, used or finished, or if any of its
+    claims was taken over or deleted. The permit is needed to finish the request.
+    """
+
+    with _gate():
+        now = _now()
+        unused = RouteRequest.objects.filter(pk=plan.request_id, authorized_at=None, finished_at=None)
+        if RouteClaim.objects.filter(request_id=plan.request_id).count() == len(plan.missing) and (
+            unused.filter(lease_expires_at__gt=now).update(
+                authorized_at=now, lease_expires_at=now + timedelta(seconds=_lease_seconds()))
+        ):
+            return now
+        # It can never be authorized from now on, so nothing was or will be sent.
+        if unused.update(finished_at=now, credits=0, outcome=RouteStatus.RESERVATION_LOST.value):
+            RouteClaim.objects.filter(request_id=plan.request_id).delete()
+        return None
+
+
+def _finish(plan, permit, keys, status, answers):
+    """Store the answers and what the request really cost, once. Failing is safe.
+
+    Without it, the credits stay reserved and the claims end with the lease. Without
+    the permit, or if the request is already finished, nothing changes.
     """
 
     try:
         with _gate():
             now = _now()
-            request = RouteRequest.objects.get(pk=plan.request_id)
+            # Without isnull, a permit of None would match a request never authorized.
+            request = RouteRequest.objects.get(
+                pk=plan.request_id, authorized_at=permit, authorized_at__isnull=False, finished_at=None)
             if status in NOT_SENT:
                 request.credits = 0
             elif answers:
@@ -284,6 +319,10 @@ def _finish(plan, keys, status, answers):
             claims.delete()
     except (Error, RouteRequest.DoesNotExist) as error:
         logger.warning("Route result was not stored: %s", type(error).__name__)
+
+
+def _lease_seconds():
+    return settings.GEOAPIFY_ROUTING["TIMEOUT_SECONDS"] + LEASE_MARGIN_SECONDS
 
 
 def _cached(claim, answer, now):
