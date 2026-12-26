@@ -1,6 +1,6 @@
 from django.urls import path
 
-from applications.views import JobApplicationsView
+from applications.views import CommuteConfirmationView, JobApplicationsView
 
 from .views import (
     ActiveJobBrowseView,
@@ -17,4 +17,9 @@ urlpatterns = [
     path("<int:pk>/", JobPostDetailView.as_view(), name="detail"),
     path("<int:pk>/candidates/", JobCandidatesView.as_view(), name="candidates"),
     path("<int:job_id>/applications/", JobApplicationsView.as_view(), name="job_applications"),
+    path(
+        "<int:job_id>/commute-confirmation/",
+        CommuteConfirmationView.as_view(),
+        name="commute_confirmation",
+    ),
 ]

@@ -162,12 +162,12 @@ class CandidateReliabilitySerializer(serializers.Serializer):
 
 class CandidateRecommendationSerializer(serializers.Serializer):
     """One worker for an employer. A fixed list of fields on purpose: nothing here may
-    depend on a place, except ``commute`` (commute_labels.py). There is no
+    depend on a place, except ``commute``, which only the worker decides. There is no
     ``final_score``, which only the worker sees."""
 
     worker = RecommendedWorkerSerializer(source="match.worker")
     non_commute_compatibility = serializers.FloatField()
-    commute = serializers.CharField()  # workable or not_confirmed; information only
+    commute = serializers.CharField()  # confirmed or not_confirmed; information only
     skill = SkillScoreSerializer(source="match.skill")
     experience_score = serializers.FloatField(source="match.experience_score")
     wage_compatibility_score = serializers.FloatField(

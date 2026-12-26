@@ -57,29 +57,41 @@ def check_open_for_applications(job):
         raise ValidationError(message("application_deadline_passed"))
 
 
+def lock_worker_and_job(worker_id, job_id):
+    """Lock a worker, a job, its employer and both accounts until the transaction ends.
+
+    In the order that ``recommendations.commute_service._locked_bases`` describes. Returns
+    the worker and the job as they are then, or ``None`` for one that does not exist.
+    """
+
+    def lock(model, **where):
+        # no_key: what is stored next itself refers to these rows.
+        return {row.pk: row for row in model.objects.select_for_update(no_key=True).filter(**where).order_by("pk")}
+
+    worker = lock(WorkerProfile, pk=worker_id).get(worker_id)
+    job = lock(JobPost, pk=job_id).get(job_id)
+    if worker is None or job is None:
+        return worker, job
+    employer = lock(EmployerProfile, pk=job.employer_id)[job.employer_id]
+    users = lock(User, pk__in={worker.user_id, employer.user_id})
+    worker.user, employer.user, job.employer = users[worker.user_id], users[employer.user_id], employer
+    return worker, job
+
+
 def create_application(worker_id, job_id, **values):
     """Apply to a job, if that is allowed at the moment when the application is stored.
 
     A change of the job or its employer either is finished before, and is then seen here,
-    or waits until the application exists. The rows are locked in the order that
-    ``recommendations.commute_service._locked_bases`` describes.
+    or waits until the application exists.
     """
-
-    def lock(model, **where):
-        # no_key: the application itself refers to these rows.
-        return {row.pk: row for row in model.objects.select_for_update(no_key=True).filter(**where).order_by("pk")}
 
     try:
         with transaction.atomic():
-            worker = lock(WorkerProfile, pk=worker_id).get(worker_id)
-            job = lock(JobPost, pk=job_id).get(job_id)
+            worker, job = lock_worker_and_job(worker_id, job_id)
             if worker is None:
                 raise ValidationError(message("worker_profile_required"))
             if job is None:
                 raise ValidationError(message("application_job_closed"))
-            employer = lock(EmployerProfile, pk=job.employer_id)[job.employer_id]
-            users = lock(User, pk__in={worker.user_id, employer.user_id})
-            worker.user, employer.user, job.employer = users[worker.user_id], users[employer.user_id], employer
             if not worker.user.is_active or worker.user.role != User.Role.WORKER:
                 raise ValidationError(message("worker_profile_required"))
             check_open_for_applications(job)

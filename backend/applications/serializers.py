@@ -1,7 +1,7 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
-from config.api_messages import message
+from config.api_messages import message, reference
 
 from .models import Application, Rating
 from .services import check_open_for_applications, create_application
@@ -139,6 +139,40 @@ class ApplicationCreateSerializer(serializers.ModelSerializer):
             return create_application(self.context["worker_profile"].pk, job.pk, **validated_data)
         except DjangoValidationError as error:
             raise serializers.ValidationError({"job": error.error_list[0].message})
+
+
+class WorkplaceSerializer(serializers.Serializer):
+    """The place of a job as the worker was shown it."""
+
+    address = serializers.CharField(max_length=255, trim_whitespace=False)
+    latitude = serializers.DecimalField(max_digits=9, decimal_places=6)
+    longitude = serializers.DecimalField(max_digits=9, decimal_places=6)
+
+
+class CommuteConfirmSerializer(serializers.Serializer):
+    workplace = WorkplaceSerializer()
+
+
+class CommuteConfirmationSerializer(serializers.Serializer):
+    """The worker's own view of ``commute_confirmations``. Never for an employer."""
+
+    job = serializers.IntegerField()
+    job_title = serializers.CharField()
+    commute = serializers.CharField()  # confirmed or not_confirmed
+    confirmed_at = serializers.DateTimeField(allow_null=True)
+    workplace_changed = serializers.BooleanField()
+    can_confirm = serializers.BooleanField()
+    workplace = WorkplaceSerializer(allow_null=True)
+    message = serializers.CharField()
+    message_code = serializers.SerializerMethodField()
+    notice = serializers.CharField()
+    notice_code = serializers.SerializerMethodField()
+
+    def get_message_code(self, state):
+        return reference(state["message"])
+
+    def get_notice_code(self, state):
+        return reference(state["notice"])
 
 
 class ApplicationStatusUpdateSerializer(serializers.Serializer):

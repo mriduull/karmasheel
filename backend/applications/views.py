@@ -9,11 +9,14 @@ from config.api_errors import coded_error, message_response
 from jobs.models import JobPost
 from profiles.models import WorkerProfile
 
+from . import commute_confirmations
 from .models import Application, Rating
 from .serializers import (
     ApplicationCreateSerializer,
     ApplicationSerializer,
     ApplicationStatusUpdateSerializer,
+    CommuteConfirmationSerializer,
+    CommuteConfirmSerializer,
     RatingCreateSerializer,
     RatingSerializer,
     RatingSummarySerializer,
@@ -110,6 +113,61 @@ class ApplicationStatusUpdateView(APIView):
                 context={"request": request},
             ).data
         )
+
+
+class CommuteConfirmationView(APIView):
+    """The authenticated worker's own commute confirmation for one job.
+
+    GET tells its state and the workplace to show, POST confirms the workplace that is
+    sent back, and DELETE withdraws. Scoped to `request.user`: nobody can see or change
+    that of another worker here. Employers only see `commute` in their recommendations.
+    """
+
+    permission_classes = [IsAuthenticated, IsWorker]
+
+    def get(self, request, job_id):
+        return self._respond(request, job_id)
+
+    def post(self, request, job_id):
+        serializer = CommuteConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return self._respond(request, job_id, lambda worker: commute_confirmations.confirm(
+            worker.pk, job_id, serializer.validated_data["workplace"]))
+
+    def delete(self, request, job_id):
+        worker = WorkerProfile.objects.filter(user=request.user).first()
+        if worker is None:
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
+        commute_confirmations.withdraw(worker.pk, job_id)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    def _respond(self, request, job_id, change=None):
+        worker = WorkerProfile.objects.filter(user=request.user).first()
+        if worker is None:
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
+        try:
+            if change is not None:
+                change(worker)
+        except commute_confirmations.WorkplaceChanged:
+            return coded_error("commute_confirmation_place_changed", status.HTTP_409_CONFLICT)
+        except DjangoValidationError as error:
+            return message_response(error.error_list[0].message, status.HTTP_400_BAD_REQUEST)
+        state = commute_confirmations.describe(worker, job_id)
+        if state is None:
+            return coded_error("job_not_found", status.HTTP_404_NOT_FOUND)
+        return Response(CommuteConfirmationSerializer(state).data)
+
+
+class CommuteConfirmationListView(APIView):
+    """All confirmations of the authenticated worker, so that each can be withdrawn."""
+
+    permission_classes = [IsAuthenticated, IsWorker]
+
+    def get(self, request):
+        worker = WorkerProfile.objects.filter(user=request.user).first()
+        if worker is None:
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
+        return Response(CommuteConfirmationSerializer(commute_confirmations.describe_all(worker), many=True).data)
 
 
 class JobApplicationsView(APIView):

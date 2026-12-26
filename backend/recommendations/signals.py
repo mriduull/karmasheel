@@ -9,10 +9,9 @@ from django.db.models.signals import post_save, pre_delete, pre_save
 from django.dispatch import receiver
 
 from jobs.models import JobPost
-from profiles.models import CommuteConsent, EmployerProfile, WorkerProfile
+from profiles.models import CommuteConsent, WorkerProfile
 
 from .commute_service import forget, invalidate
-from .models import EmployerCommuteLabel
 
 FIELDS = {
     WorkerProfile: ("latitude", "longitude", "transport_preference"),
@@ -51,10 +50,3 @@ def consent_changed(sender, instance, raw, **kwargs):
 @receiver(pre_delete, sender=JobPost)
 def deleted(sender, instance, **kwargs):
     forget(instance)
-
-
-@receiver(pre_delete, sender=EmployerProfile)
-def employer_deleted(sender, instance, **kwargs):
-    # Locked, so that no label is added after Django has chosen the rows that it will delete.
-    list(sender._base_manager.select_for_update().filter(pk=instance.pk).values_list("pk"))
-    EmployerCommuteLabel.objects.filter(employer=instance).delete()

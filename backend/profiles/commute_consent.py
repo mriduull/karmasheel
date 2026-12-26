@@ -1,7 +1,7 @@
 """A worker's permission to have commutes worked out by an outside provider.
 
 It has nothing to do with the browser's location permission, a saved address or a
-complete profile: only the worker can give it, and only by agreeing to a version of
+complete profile, nor with a commute that a worker confirms to an employer: only the worker can give it, and only by agreeing to a version of
 the notice (``commute_consent_notice`` in config/api_messages.json).
 """
 
@@ -13,7 +13,9 @@ from .models import CommuteConsent, WorkerProfile
 # Raise it whenever the notice changes its meaning. Earlier permissions then no
 # longer count, and workers have to be asked again.
 # 2: employers can see whether a commute looks workable.
-POLICY_VERSION = 2
+# 3: they cannot. Workers may confirm a commute themselves, without this permission
+#    (applications/commute_confirmations.py).
+POLICY_VERSION = 3
 
 
 class OutdatedPolicy(Exception):

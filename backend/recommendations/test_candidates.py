@@ -5,30 +5,30 @@ import math
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
-from functools import partial
 from io import StringIO
-from unittest import skipUnless
+from pathlib import Path
 from unittest.mock import patch
 
 import httpx
+from django.conf import settings
 from django.core.management import call_command
 from django.db import connection
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
 from accounts.models import User
+from applications import commute_confirmations
 from jobs.models import JobPost
 from profiles import commute_consent
-from profiles.models import CommuteConsent, EmployerProfile, WorkerProfile
+from profiles.models import EmployerProfile, WorkerProfile
 from profiles.test_commute_consent import make_user
 from taxonomy.models import SkillTag
 
-from . import commute_labels, route_service, services
+from . import geoapify_matrix, geoapify_routing, route_service, services
 from . import test_commute_service as base
 from .candidates import recommend_candidates
 from .geoapify_routing import Coordinates, _metres_between
-from .models import CachedRoute, CommuteUse, EmployerCommuteLabel, RouteRequest
 from .test_route_service import POLICY, ROUTING
 
 PLACE = "27.700000", "85.300000"
@@ -80,8 +80,9 @@ class Roads:
             "sources_to_targets": [[cell(row, column) for column in range(len(places))] for row in range(len(homes))],
         })
 
-    def places(self):
-        return {tuple(item["location"]) for body in self.requests for item in body["targets"]}
+
+class RoutingUsed(BaseException):
+    """Not an ``Exception``, so that nothing can hide it."""
 
 
 class Employers(base.Fixture):
@@ -100,31 +101,49 @@ class Employers(base.Fixture):
         worker.refresh_from_db()
         return worker
 
+    def confirm(self, worker, job=None):
+        place = JobPost.objects.values(*commute_confirmations.PLACE).get(pk=(job or self.site).pk)
+        commute_confirmations.confirm(worker.pk, (job or self.site).pk, place)
+
     def ask(self, job=None, limit=50):
         job = JobPost.objects.select_related("employer__user").get(pk=(job or self.site).pk)
-        return recommend_candidates(job, limit, transport=self.roads.transport)
+        with self.no_routing():
+            return recommend_candidates(job, limit)
 
     def labels(self, job=None):
         return {candidate.match.worker.pk: candidate.commute for candidate in self.ask(job)}
 
-    def label(self, worker, job=None):
-        return self.labels(job)[worker.pk]
+    @contextmanager
+    def no_routing(self):
+        """Fails at any use of routing: the provider, the ledger, the cache, or one of their tables."""
+
+        def used(*args, **kwargs):
+            raise RoutingUsed
+
+        def execute(run, sql, *args):
+            if "recommendations_" in sql or "commuteconsent" in sql:
+                raise RoutingUsed(sql)
+            return run(sql, *args)
+
+        with patch.object(route_service, "_gate", used), patch.object(route_service, "_look_up", used), \
+                patch.object(geoapify_routing, "_exchange", used), patch.object(geoapify_matrix, "_send", used), \
+                connection.execute_wrapper(execute):
+            yield
 
     @contextmanager
     def api(self):
-        """The API as the employer uses it, with the fake provider."""
+        """The API as the employer uses it, without any routing."""
 
         client = APIClient()
         client.force_authenticate(self.boss)
-        with patch("recommendations.views.recommend_candidates",
-                   partial(recommend_candidates, transport=self.roads.transport)):
+        with self.no_routing():
             yield client
 
     def url(self, job=None):
         return reverse("recommendations:job_worker_recommendations", args=[(job or self.site).pk])
 
 
-@override_settings(GEOAPIFY_ROUTING=ROUTING, ROUTE_SERVICE=POLICY, ROAD_MATCHING_ENABLED=True, EMPLOYER_COMMUTE_LABELS=True)
+@override_settings(GEOAPIFY_ROUTING=ROUTING, ROUTE_SERVICE=POLICY, ROAD_MATCHING_ENABLED=True)
 class CandidateTests(Employers, TestCase):
     def setUp(self):
         clock = patch.object(route_service, "_now", lambda: datetime(2026, 1, 1, tzinfo=timezone.utc))
@@ -132,86 +151,59 @@ class CandidateTests(Employers, TestCase):
         self.addCleanup(clock.stop)
         self.make()
 
-    # The label
+    def test_routing_would_be_noticed(self):
+        """The control of ``no_routing``."""
 
-    def test_label(self):
-        near, far = self.candidate("near"), self.candidate("far", ("27.800000", "85.400000"))
-        self.assertEqual(self.labels(), {near.pk: "workable", far.pk: "not_confirmed"})
-        self.assertEqual(len(self.roads.requests), 1)
-        self.labels()
-        self.assertEqual(len(self.roads.requests), 1)
-        # Homes are sent rounded to about 1 km.
-        self.assertEqual({tuple(item["location"]) for item in self.roads.requests[0]["sources"]},
-                         {(85.31, 27.71), (85.4, 27.8)})
+        worker = self.candidate("near")
+        for use in (lambda: self.commutes([self.site], worker), route_service.prune,
+                    lambda: commute_consent.latest(worker)):
+            with self.assertRaises(RoutingUsed), self.no_routing():
+                use()
 
-    def test_limits(self):
-        for name, metres, radius, expected in (
-            ("edge", 10000, 10, "workable"), ("over", 10001, 10, "not_confirmed"), ("no radius", 20000, None, "workable"),
-            ("no radius, over", 20001, None, "not_confirmed"), ("smallest", 100, 5, "workable"),
-            ("small", 100, 4, "not_confirmed"),
-        ):
-            with self.subTest(name):
-                WorkerProfile.objects.all().delete()
-                CachedRoute.objects.all().delete()
-                self.roads.answer = lambda: metres
-                self.assertEqual(self.label(self.candidate(name, preferred_travel_radius_km=radius)), expected)
+    # The one word
+
+    def test_only_the_confirmation_for_this_job_is_shown(self):
+        one, two = self.candidate("one"), self.candidate("two", ("27.900000", "85.300000"), agrees=False)
+        other = self.job("27.750000", "85.300000")
+        self.confirm(two)
+        self.confirm(one, other)
+        self.assertEqual(self.labels(), {one.pk: "not_confirmed", two.pk: "confirmed"})
+        self.assertEqual(self.labels(other), {one.pk: "confirmed", two.pk: "not_confirmed"})
 
     def test_all_reasons_for_no_look_the_same(self):
         """Byte for byte, and the worker is always listed."""
 
         worker = self.candidate("somebody")
-        original = {field: getattr(worker, field) for field in (
-            "latitude", "longitude", "transport_preference", "preferred_travel_radius_km")}
 
-        def edit(**values):
-            return lambda: WorkerProfile.objects.filter(pk=worker.pk).update(**values)
+        def ended():
+            self.confirm(worker)
+            for latitude in ("27.720000", PLACE[0]):
+                job = JobPost.objects.get(pk=self.site.pk)
+                job.latitude = latitude
+                job.save()
 
-        def roads(**values):
-            return lambda: [setattr(self.roads, name, value) for name, value in values.items()]
+        def withdrawn():
+            self.confirm(worker)
+            commute_confirmations.withdraw(worker.pk, self.site.pk)
 
-        answers = {}
-        for name, change in {
-            "workable": lambda: None,
-            "far": edit(latitude=Decimal("27.9")),
-            "very far": edit(latitude=Decimal("29.3")),
-            "withdrawn": lambda: commute_consent.withdraw(worker),
-            "never asked": lambda: CommuteConsent.objects.all().delete(),
-            "transit": edit(transport_preference="transit"),
-            "unspecified": edit(transport_preference="unspecified"),
-            "no place": edit(latitude=None, longitude=None),
-            "small radius": edit(preferred_travel_radius_km=2),
-            "no route": roads(answer=lambda: None),
-            "imprecise": roads(snap=300),
-            "no snapping": roads(snap=None),
-            "failure": roads(failure=httpx.Response(500)),
-            "quota": roads(failure=httpx.Response(429)),
-            "another place first": lambda: self.ask(self.job("27.750000", "85.300000")),
-        }.items():
-            WorkerProfile.objects.filter(pk=worker.pk).update(**original)
-            commute_consent.grant(worker, commute_consent.POLICY_VERSION)
-            EmployerCommuteLabel.objects.all().delete()
-            CachedRoute.objects.all().delete()
-            roads(answer=None, snap=0, failure=None)()
-            change()
+        def answer():
             with self.api() as client:
-                answers[name] = client.get(self.url()).content
-        expected = answers.pop("workable")
-        self.assertIn(b'"commute":"workable"', expected)
-        self.assertEqual(set(answers.values()), {expected.replace(b'"workable"', b'"not_confirmed"')})
+                return client.get(self.url()).content
 
-    def test_switched_off(self):
-        worker = self.candidate("near")
-        self.label(worker)
-        for change in ({"ROAD_MATCHING_ENABLED": False}, {"GEOAPIFY_ROUTING": {**ROUTING, "ENABLED": False}}):
-            EmployerCommuteLabel.objects.all().delete()
-            with self.settings(**change):
-                self.assertEqual(self.label(worker), "not_confirmed")
-            self.assertFalse(EmployerCommuteLabel.objects.exists())  # no place is used up
-        self.assertEqual(len(self.roads.requests), 1)
+        answers = {"never": answer()}
+        for change in (withdrawn, ended, lambda: self.confirm(worker, self.job(*PLACE)),
+                       lambda: commute_consent.withdraw(worker),
+                       lambda: WorkerProfile.objects.update(latitude=None, longitude=None),
+                       lambda: WorkerProfile.objects.update(transport_preference="transit")):
+            change()
+            answers[len(answers)] = answer()
+        self.assertEqual(set(answers.values()), {answers["never"]})
+        self.confirm(worker)
+        self.assertEqual(answer(), answers["never"].replace(b'"not_confirmed"', b'"confirmed"'))
 
     # Order and membership
 
-    def test_the_commute_changes_neither_order_nor_membership(self):
+    def test_the_confirmation_changes_neither_order_nor_membership(self):
         better = self.candidate("better, far", ("27.900000", "85.300000"), experience_years=5)
         same = [self.candidate(f"same {n}", home) for n, home in enumerate(
             (("27.900000", "85.300000"), PLACE, None, ("28.209600", "83.985600")))]
@@ -219,11 +211,10 @@ class CandidateTests(Employers, TestCase):
         JobPost.objects.update(required_experience_years=5)
         User.objects.filter(username="inactive").update(is_active=False)
         order = [better.pk, *(worker.pk for worker in same)]
-        for metres in (100, 9000, 90000, None):
+        for confirmed in ([], [same[-1]], [same[-1], same[2], better]):
+            for worker in confirmed:
+                self.confirm(worker)
             for limit in (1, 3, 50):
-                EmployerCommuteLabel.objects.all().delete()
-                CachedRoute.objects.all().delete()
-                self.roads.answer = lambda: metres
                 self.assertEqual([c.match.worker.pk for c in self.ask(limit=limit)], order[:limit])
         with self.api() as client:
             listed = client.get(reverse("jobs:candidates", args=[self.site.pk])).data
@@ -237,16 +228,18 @@ class CandidateTests(Employers, TestCase):
         workers = [self.candidate(f"worker {n}", experience_years=n) for n in range(3)]
         JobPost.objects.update(required_experience_years=2)
         other = self.job("27.650000", "85.350000", required_experience_years=2)
+        for worker in workers:
+            self.confirm(worker)
         first, second = self.ask(), self.ask(other)
         for one, two in zip(first, second, strict=True):
             self.assertEqual((one.match.worker.pk, one.non_commute_compatibility, one.reciprocal_preference_score),
                              (two.match.worker.pk, two.non_commute_compatibility, two.reciprocal_preference_score))
         self.assertEqual([c.match.worker.pk for c in first], [worker.pk for worker in reversed(workers)])
-        self.assertEqual({c.commute for c in first}, {"workable"})
+        self.assertEqual({c.commute for c in first}, {"confirmed"})
         self.assertEqual({c.commute for c in second}, {"not_confirmed"})
 
     def test_fields(self):
-        self.candidate("near")
+        self.confirm(self.candidate("near"))
         with self.api() as client:
             response = client.get(self.url())
             row = response.json()[0]
@@ -263,170 +256,41 @@ class CandidateTests(Employers, TestCase):
         call_command("show_job_recommendations", self.site.pk, stdout=output)
         self.assertIn("Without commute", output.getvalue())
         self.assertNotIn("Distance", output.getvalue())
-        self.assertEqual(self.roads.requests, [])
 
-    # Who is asked for
+    # Who may see it
 
-    def test_nothing_is_sent_for_others(self):
-        self.candidate("no consent", agrees=False)
-        self.candidate("transit", mode="transit")
-        busy, gone = self.candidate("busy"), self.candidate("gone")
-        WorkerProfile.objects.filter(pk=busy.pk).update(is_available=False)
-        User.objects.filter(pk=gone.user_id).update(is_active=False)
-        self.person("unskilled")
-        self.assertEqual(len(self.ask()), 2)
-        self.assertEqual(self.roads.requests, [])
-        # Only for those who are listed, whether they have agreed or not.
-        self.assertEqual(EmployerCommuteLabel.objects.count(), 2)
-        EmployerCommuteLabel.objects.all().delete()
-
-        self.candidate("fine")
+    def test_only_the_owner_of_the_job(self):
+        self.confirm(self.candidate("near"))
+        rival = make_user("rival", User.Role.EMPLOYER)
+        EmployerProfile.objects.create(user=rival, verification_status="VERIFIED")
+        pending = make_user("pending", User.Role.EMPLOYER)
+        EmployerProfile.objects.create(user=pending)
         with self.api() as client:
-            client.force_authenticate(make_user("another", User.Role.EMPLOYER))
-            self.assertEqual(client.get(self.url()).status_code, 403)
-        for model, change in ((JobPost, {"status": "CLOSED"}), (EmployerProfile, {"verification_status": "PENDING"})):
-            old = model.objects.values_list(*change).get()
-            model.objects.update(**change)
-            self.ask()
-            model.objects.update(**dict(zip(change, old)))
-        self.assertEqual((self.roads.requests, EmployerCommuteLabel.objects.count()), ([], 0))
+            for user in (rival, pending, self.worker.user):
+                client.force_authenticate(user)
+                answer = client.get(self.url())
+                self.assertEqual(answer.status_code, 403)
+                self.assertNotIn(b"confirmed", answer.content.replace(b"unconfirmed", b""))
 
-    def test_employer_no_longer_verified_before_the_permission(self):
-        self.candidate("near")
-        real = route_service._authorize
+    def test_a_job_with_a_new_employer_tells_them_nothing(self):
+        """Also if the change was made directly, without a signal."""
 
-        def authorize(*args):
-            EmployerProfile.objects.update(verification_status="REJECTED")
-            return real(*args)
+        self.confirm(self.candidate("near"))
+        rival = EmployerProfile.objects.create(
+            user=make_user("rival", User.Role.EMPLOYER), verification_status="VERIFIED")
+        JobPost.objects.update(employer=rival)
+        self.assertEqual(set(self.labels().values()), {"not_confirmed"})
 
-        with patch.object(route_service, "_authorize", authorize):
-            self.assertEqual(set(self.labels().values()), {"not_confirmed"})
-        self.assertEqual(self.roads.requests, [])
+    def test_no_code_for_employers_can_route(self):
+        """``employer_commutes`` remains for the evaluation only."""
 
-    def test_only_the_first_25_are_looked_up(self):
-        for number in range(28):
-            self.candidate(f"worker {number}")
-        for _ in range(2):
-            self.assertEqual(list(self.labels().values()), ["workable"] * 25 + ["not_confirmed"] * 3)
-
-    # One place
-
-    def test_nothing_gives_a_second_place(self):
-        worker = self.candidate("near")
-        self.assertEqual(self.label(worker), "workable")
-        first = self.roads.places()
-
-        def move(**values):
-            with self.api() as client:
-                self.assertEqual(client.patch(
-                    reverse("jobs:detail", args=[self.site.pk]), values, format="json").status_code, 200)
-
-        def again():
-            commute_consent.withdraw(worker)
-            commute_consent.grant(worker, commute_consent.POLICY_VERSION)
-
-        def recreate():
-            with self.api() as client:
-                self.assertEqual(client.delete(reverse("jobs:detail", args=[self.site.pk])).status_code, 204)
-            self.site = self.job("27.730000", "85.330000")
-
-        def new_home():
-            worker.refresh_from_db()
-            worker.latitude, worker.transport_preference = Decimal("27.72"), "drive"
-            worker.save()
-
-        for name, change in {
-            "moved": lambda: move(latitude="27.750000"), "cache": lambda: CachedRoute.objects.all().delete(),
-            "uses": lambda: CommuteUse.objects.all().delete(), "ledger": lambda: RouteRequest.objects.all().delete(),
-            "deleted and created": recreate, "permission": again, "home": new_home,
-        }.items():
-            with self.subTest(name):
-                change()
-                for limit in (1, 50):
-                    self.assertEqual([c.commute for c in self.ask(limit=limit)], ["not_confirmed"])
-                self.assertEqual((self.roads.places(), len(self.roads.requests)), (first, 1))
-        # Back at the first place, the same question may be answered for the new home.
-        self.assertEqual(self.label(worker, self.job(*PLACE)), "workable")
-        self.assertEqual((self.roads.places(), len(self.roads.requests)), (first, 2))
-        self.assertEqual(EmployerCommuteLabel.objects.count(), 1)
-
-    def test_a_failure_does_not_free_the_place(self):
-        worker = self.candidate("near")
-        self.roads.failure = httpx.Response(503)
-        self.assertEqual(self.label(worker), "not_confirmed")
-        self.roads.failure = None
-        self.assertEqual(self.label(worker, self.job("27.750000", "85.300000")), "not_confirmed")
-        self.assertEqual(len(self.roads.requests), 1)
-        self.assertEqual(self.label(worker), "workable")
-
-    def test_a_job_that_moves_during_the_lookup(self):
-        worker = self.candidate("near")
-        real = commute_labels.employer_commutes
-
-        def lookup(*args, **kwargs):
-            JobPost.objects.filter(pk=self.site.pk).update(latitude=Decimal("27.72"))
-            return real(*args, **kwargs)
-
-        with patch.object(commute_labels, "employer_commutes", lookup):
-            self.assertEqual(self.label(worker), "not_confirmed")
-        row = EmployerCommuteLabel.objects.get()
-        self.assertEqual((row.worker_state, row.workable, row.latitude), ("", False, Decimal("27.7")))
-        self.assertEqual(self.roads.requests, [])
-
-    # Changes of the worker
-
-    def test_every_change_ends_the_label_at_once(self):
-        worker = self.candidate("near")
-        for name, change in {
-            "withdrawal": lambda: commute_consent.withdraw(worker),
-            "home": lambda: WorkerProfile.objects.update(latitude=Decimal("27.710001")),
-            "way": lambda: WorkerProfile.objects.update(transport_preference="drive"),
-            "radius": lambda: WorkerProfile.objects.update(preferred_travel_radius_km=9),
-        }.items():
-            for moment in ("before", "during", "after"):
-                with self.subTest(name, moment=moment):
-                    WorkerProfile.objects.update(
-                        latitude=Decimal("27.71"), transport_preference="walk", preferred_travel_radius_km=10)
-                    commute_consent.grant(worker, commute_consent.POLICY_VERSION)
-                    EmployerCommuteLabel.objects.all().delete()
-                    CachedRoute.objects.all().delete()
-                    if moment == "before":
-                        self.assertEqual(self.label(worker), "workable")
-                        change()
-                        # Nothing new can be asked for, so only the stored answer could show.
-                        with self.settings(GEOAPIFY_ROUTING={**ROUTING, "ENABLED": False}):
-                            self.assertEqual(self.label(worker), "not_confirmed")
-                        continue
-                    real = commute_labels.employer_commutes
-
-                    def lookup(*args, **kwargs):
-                        if moment == "during":
-                            with patch.object(route_service, "find_matrix", self.changing(change)):
-                                return real(*args, **kwargs)
-                        result = real(*args, **kwargs)
-                        change()
-                        return result
-
-                    with patch.object(commute_labels, "employer_commutes", lookup):
-                        self.assertEqual(self.label(worker), "not_confirmed")
-
-    def changing(self, change):
-        real = route_service.find_matrix
-
-        def find_matrix(*args, **kwargs):
-            change()
-            return real(*args, **kwargs)
-
-        return find_matrix
-
-    def test_deleting_the_worker_or_the_employer(self):
-        worker = self.candidate("near")
-        self.label(worker)
-        worker.delete()
-        self.assertFalse(EmployerCommuteLabel.objects.exists())
-        self.label(self.candidate("next"))
-        self.company.delete()
-        self.assertFalse(EmployerCommuteLabel.objects.exists())
+        used = {path.name for path in Path(settings.BASE_DIR).rglob("*.py")
+                if "employer_commutes(" in path.read_text() and not path.name.startswith("test_")}
+        self.assertEqual(used, {"commute_service.py", "routing_evaluation.py"})
+        for path in ("applications/commute_confirmations.py", "applications/signals.py", "recommendations/candidates.py"):
+            code = (settings.BASE_DIR / path).read_text().split('"""', 2)[2]
+            for word in ("route_service", "commute_service", "geoapify", "commute_consent", "ranking"):
+                self.assertNotIn(word, code)
 
     # Finding a home
 
@@ -451,83 +315,3 @@ class CandidateTests(Employers, TestCase):
                     (_metres_between(Coordinates(*point), Coordinates(*place)) / 1000 - km) ** 2 for place, km in measured))
             step /= 2
         return Coordinates(*centre)
-
-
-@skipUnless(connection.vendor == "postgresql", "needs PostgreSQL")
-@override_settings(GEOAPIFY_ROUTING=ROUTING, ROUTE_SERVICE=POLICY, ROAD_MATCHING_ENABLED=True, EMPLOYER_COMMUTE_LABELS=True)
-class ConcurrentLabelTests(Employers, TransactionTestCase):
-    """Real processes and transactions."""
-
-    run_together = base.ConcurrentCommuteTests.run_together
-    process = base.ConcurrentCommuteTests.process
-
-    def setUp(self):
-        self.context = base.multiprocessing.get_context("fork")
-        self.make()
-
-    def test_simultaneous_first_requests_use_one_place(self):
-        for trial in range(4):
-            EmployerCommuteLabel.objects.all().delete()
-            CachedRoute.objects.all().delete()
-            workers = [self.candidate(f"worker {trial}{n}") for n in range(3)]
-            jobs = [self.job(f"27.7{n}0000", "85.300000") for n in range(6)]
-
-            def work(n):
-                labels = self.labels(jobs[n])
-                return [labels[worker.pk] for worker in workers], sorted(self.roads.places())
-
-            answers = self.run_together(6, work)
-            rows = EmployerCommuteLabel.objects.filter(worker__in=workers)
-            self.assertEqual(rows.count(), 3)
-            asked = {place for _, places in answers for place in places}
-            self.assertLessEqual(asked, {(float(row.longitude), float(row.latitude)) for row in rows})
-            # However it went, each worker has at most one job with a confirmed commute.
-            for position in range(3):
-                self.assertLessEqual([labels[position] for labels, _ in answers].count("workable"), 1)
-
-    def test_requests_and_changes_never_wait_in_a_circle(self):
-        workers = [self.candidate(f"worker {n}") for n in range(4)]
-        other = self.job("27.720000", "85.300000")
-
-        def work(n):
-            for step in range(6):
-                if n < 3:
-                    # In this process: a deadlock or a timeout would only be logged.
-                    with self.assertNoLogs("recommendations.commute_labels", "WARNING"):
-                        self.ask(self.site if n else other)
-                else:
-                    worker = WorkerProfile.objects.get(pk=workers[(n + step) % 4].pk)
-                    worker.latitude += Decimal("0.001")
-                    worker.save()
-                    commute_consent.withdraw(worker)
-                    commute_consent.grant(worker, commute_consent.POLICY_VERSION)
-            return True
-
-        self.assertEqual(self.run_together(6, work), [True] * 6)
-        self.assertEqual(EmployerCommuteLabel.objects.count(), 4)
-
-    def test_deletion_during_lookups(self):
-        workers = [self.candidate(f"worker {n}") for n in range(6)]
-
-        def work(n):
-            if n < 3:
-                return [len(self.ask()) for _ in range(5)] and "asked"
-            for worker in workers[(n - 3) * 2:(n - 3) * 2 + 2]:
-                WorkerProfile.objects.get(pk=worker.pk).delete()
-            return "deleted"
-
-        self.assertEqual(self.run_together(6, work), ["asked"] * 3 + ["deleted"] * 3)
-        self.assertEqual((WorkerProfile.objects.count(), EmployerCommuteLabel.objects.count()), (0, 0))
-
-    def test_withdrawals_never_leave_a_workable_label(self):
-        worker = self.candidate("near")
-
-        def work(n):
-            if n == 0:
-                commute_consent.withdraw(worker)
-            else:
-                for _ in range(4):
-                    self.ask()
-
-        self.run_together(5, work)
-        self.assertEqual(self.label(worker), "not_confirmed")

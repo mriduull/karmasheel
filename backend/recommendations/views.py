@@ -97,8 +97,8 @@ class JobWorkerRecommendationsView(APIView):
     requesting employer's own job posts. Only the verified, owning
     employer may request recommendations for a given job.
 
-    Compatibility without the commute decides alone. The commute is at most one word
-    beside it, and places have no other influence (commute_labels.py).
+    Compatibility without the commute decides alone. Beside it is one
+    word: whether the worker has confirmed the commute to this job. Nothing is routed.
     """
 
     permission_classes = [IsAuthenticated, IsEmployer, IsVerifiedEmployer]

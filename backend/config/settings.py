@@ -512,10 +512,6 @@ if min(value for name, value in ROUTE_SERVICE.items() if name != "HMAC_KEY") < 1
 # docs/ROAD_MATCHING_INTEGRATION.md). It changes the format of the response, so it
 # stays off until the frontend can read it.
 ROAD_MATCHING_ENABLED = env_bool("ROAD_MATCHING_ENABLED", False)
-# Whether employers get the "workable" label (recommendations/commute_labels.py). On purpose
-# not an environment variable: lookups share credits, rate limits and matrices, so that the
-# private data of one worker can change the label of another. See section 5 of the document.
-EMPLOYER_COMMUTE_LABELS = False
 
 # Read only by "manage.py test": keeps tests away from live AI providers and the
 # internet whatever .env enables. See config/offline_tests.py.

@@ -165,8 +165,8 @@ In all of these nothing was sent, and every number is null.
 `recommendations/commute_service.py` take a user and record IDs, never coordinates.
 `recommendations/ranking.py` uses `plan_commutes`, `cached_commutes` and `look_up_commutes`, which
 work like `worker_commutes` and also stop if anything else that a ranking uses has changed.
-`employer_commutes` is used by `recommendations/commute_labels.py`, which shows an employer no more than one
-word and is switched off (`EMPLOYER_COMMUTE_LABELS`). All refuse jobs of employers who are inactive or not verified, and workers who are not
+`employer_commutes` is used by the evaluation below and by nothing in the application: employers
+only see what workers confirm themselves (`ROAD_MATCHING_INTEGRATION.md`, section 5). All refuse jobs of employers who are inactive or not verified, and workers who are not
 available. For workers they also refuse jobs whose deadline has passed or that they have applied to.
 
 ### Permission
@@ -180,7 +180,7 @@ the browser is not an agreement.
 | Request | Effect |
 |---|---|
 | `GET` | State, dates, the current version and the notice to show |
-| `POST {"policy_version": 2}` | Agrees to that version. Refused with `commute_consent_outdated` if it is not the current one |
+| `POST {"policy_version": 3}` | Agrees to that version. Refused with `commute_consent_outdated` if it is not the current one |
 | `DELETE` | Withdraws. The saved location stays |
 
 All three answer with `granted`, `granted_policy_version`, `granted_at`,
@@ -190,6 +190,9 @@ If the notice (`commute_consent_notice`) changes its meaning, raise `POLICY_VERS
 `profiles/commute_consent.py`. All workers then have to be asked again. Each agreement
 is a row of its own in `CommuteConsent`; withdrawn ones stay as a record until the
 profile is deleted. The admin does not show or change them.
+
+A commute that a worker confirms to an employer is a separate decision. Neither one gives or ends the
+other.
 
 Without permission there is no commute and no number. That must never lower a score.
 
@@ -260,9 +263,8 @@ Homes are rounded before the cache is asked and before anything is sent. The sid
 part of the cache key, so the two never share a result, even for the same point.
 
 **A rounded home is not anonymous.** In a village it can mean one house, and distances
-to several jobs narrow it down further. Employer results are therefore for internal use:
-no distance, time, score or order made from them may be shown until protection against
-this is built and tested together with matching. The distances that employers already see
+to several jobs narrow it down further. No result of the
+employer side may be shown to anybody, and the notice does not cover it for real workers. The distances that employers already see
 today are a separate open problem (see DEPLOYMENT.md).
 
 ## Evaluation

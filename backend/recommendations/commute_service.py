@@ -10,10 +10,9 @@ in the transaction that accepts the result, also one from the cache. For a ranki
 everything else that it uses is compared as well (``WorkerPlan``). A request that
 was sent cannot be called back; its result is then thrown away.
 
-For an employer the home is rounded much more, before anything is looked up. These
-results are for internal use only. A rounded home is not anonymous, and several
-distances together can still tell roughly where somebody lives. What employers may
-see has to be decided and tested when this is built into matching.
+``employer_commutes`` is not used by the application: employers get no routing, only what
+workers confirm themselves (applications/commute_confirmations.py). It remains for the
+evaluation with made-up people. The notice that workers agree to does not cover it.
 """
 
 import logging
@@ -38,7 +37,7 @@ from taxonomy.models import SkillTag
 from . import route_service
 from .geoapify_matrix import is_admitted
 from .geoapify_routing import Coordinates, RouteStatus, TravelMode
-from .models import CommuteUse, EmployerCommuteLabel, RoutingRevision
+from .models import CommuteUse, RoutingRevision
 
 logger = logging.getLogger(__name__)
 
@@ -121,19 +120,17 @@ def worker_commutes(user, job_ids, *, transport=None):
     return _commutes(Context.WORKER, user, [(worker_id, job_id) for job_id in job_ids], transport)
 
 
-def employer_commutes(user, job_id, worker_ids, *, transport=None, workplace=None):
+def employer_commutes(user, job_id, worker_ids, *, transport=None):
     """The commutes of these workers to an active job of this verified employer.
 
     The caller must pass only workers whom this employer may see for the job anyway.
     Homes are rounded to about 1 km. Workers who travel in different ways need one
     request for each way, so at most four, each within the usual limits.
 
-    With ``workplace``, nothing is sent unless the job is at this place and it is the one
-    fixed for all these workers (``EmployerCommuteLabel``), at the moment of the permission.
+    Not for real workers: see the top of this file.
     """
 
-    return _commutes(
-        Context.EMPLOYER, user, [(worker_id, job_id) for worker_id in worker_ids], transport, workplace)
+    return _commutes(Context.EMPLOYER, user, [(worker_id, job_id) for worker_id in worker_ids], transport)
 
 
 def is_current(commute):
@@ -265,8 +262,6 @@ def forget(instance):
     with transaction.atomic():
         # Until the deletion is complete, no new commute can be stored.
         list(type(instance)._base_manager.select_for_update().filter(pk=instance.pk).values_list("pk"))
-        if isinstance(instance, WorkerProfile):
-            EmployerCommuteLabel.objects.filter(worker=instance).delete()
         _end_uses({"worker_id" if isinstance(instance, WorkerProfile) else "job_id": instance.pk})
 
 
@@ -288,7 +283,7 @@ def prune_uses(limit=1000):
         return CommuteUse.objects.filter(pk__in=ids).delete()[0]
 
 
-def _commutes(context, user, pairs, transport, workplace=None):
+def _commutes(context, user, pairs, transport):
     known = {}
     try:
         bases = _bases(context, user.pk, pairs)
@@ -298,14 +293,12 @@ def _commutes(context, user, pairs, transport, workplace=None):
 
     by_mode = {}
     for pair, basis in bases.items():
-        if isinstance(basis, _Basis) and workplace not in (None, basis.workplace):
-            known[pair] = Commute(*pair, CommuteStatus.CHANGED)  # the job was moved
-        elif isinstance(basis, _Basis):
+        if isinstance(basis, _Basis):
             by_mode.setdefault(basis.mode, {})[pair] = basis
         else:
             known[pair] = Commute(*pair, basis)
     for mode, group in by_mode.items():
-        known.update(_look_up(context, user.pk, mode, group, transport, workplace=workplace))
+        known.update(_look_up(context, user.pk, mode, group, transport))
     return [known[pair] for pair in pairs]
 
 
@@ -315,14 +308,13 @@ def _commute(pair, route, basis):
         route.from_cache, basis)
 
 
-def _look_up(context, user_id, mode, bases, transport, inputs=None, sent=None, workplace=None):
+def _look_up(context, user_id, mode, bases, transport, inputs=None, sent=None):
     pairs = list(bases)
 
     def unchanged():
-        # The bases hold the workplace, so the locked job is still there.
         return _locked_bases(context, user_id, pairs) == bases and (
             inputs is None or _hold_skills(pairs) and _inputs(pairs) == {pair: inputs[pair] for pair in pairs}
-        ) and (workplace is None or _is_fixed(user_id, pairs, workplace))
+        )
 
     def still_open():
         return context is not Context.WORKER or not _late_jobs({job_id for _, job_id in pairs})
@@ -363,15 +355,6 @@ def _hold_skills(pairs):
             f"SELECT id FROM {connection.ops.quote_name(SkillTag._meta.db_table)}"
             " WHERE id = ANY(%s) ORDER BY id FOR SHARE SKIP LOCKED", [ids])
         return [row[0] for row in cursor.fetchall()] == ids
-
-
-def _is_fixed(user_id, pairs, workplace):
-    """Whether this is the only place for which the employer may ask about these workers."""
-
-    # The place of a row never changes, and the workers and the employer are locked.
-    rows = EmployerCommuteLabel.objects.filter(
-        employer__user_id=user_id, worker_id__in={worker_id for worker_id, _ in pairs})
-    return {row.worker_id: row.place for row in rows} == {worker_id: workplace for worker_id, _ in pairs}
 
 
 def _accept(context, user_id, bases, found, inputs=None):

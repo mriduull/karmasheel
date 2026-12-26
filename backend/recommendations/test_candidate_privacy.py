@@ -5,32 +5,28 @@ Regression tests of the review of Phase 3E.3. Everything is made up.
 
 import json
 import math
-import time
 from datetime import datetime, timezone
 from decimal import Decimal
-from unittest import skipUnless
 from unittest.mock import patch
 
 import httpx
-from django.db import connection
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import TestCase, override_settings
 from django.urls import reverse
+from rest_framework.test import APIClient
 
 from accounts.models import User
+from applications import commute_confirmations
+from applications.models import CommuteConfirmation
 from jobs.models import JobPost
 from profiles import commute_consent
 from profiles.models import CommuteConsent, WorkerProfile
 
-from . import commute_labels, route_service
+from . import route_service
 from . import test_candidates as shared
-from . import test_commute_service as base
-from .commute_labels import commute_labels as find_labels
-from .geoapify_routing import Coordinates, _metres_between
-from .models import CachedRoute, CommuteUse, EmployerCommuteLabel, RouteRequest
+from .geoapify_routing import Coordinates
+from .models import CachedRoute, CommuteUse, RouteRequest
+from .ranking import recommend_jobs
 from .test_route_service import POLICY, ROUTING
-
-LABELS_ON = override_settings(EMPLOYER_COMMUTE_LABELS=True)
-FIRST = 85.3, 27.7  # the first place, as it is sent
 
 
 @override_settings(GEOAPIFY_ROUTING=ROUTING, ROUTE_SERVICE=POLICY, ROAD_MATCHING_ENABLED=True)
@@ -41,25 +37,23 @@ class Privacy(shared.Employers, TestCase):
         self.addCleanup(clock.stop)
         self.make()
 
-    def forget(self):
-        for model in (EmployerCommuteLabel, CachedRoute, CommuteUse, RouteRequest):
-            model.objects.all().delete()
-        self.roads.requests.clear()
-        self.roads.failure = None
-
 
 class OtherWorkersTests(Privacy):
-    """The private data of one worker, and the labels of all the others."""
+    """The private data and the routing of one worker, and what is shown of all the others.
+
+    The review found that automatic labels of others changed with the target, because all
+    lookups shared credits, rates, matrices and stored routes. The same cases are here.
+    """
 
     def make(self):
         super().make()
-        self.target = self.candidate("target", ("27.900000", "85.300000"))  # agreed, but too far
+        self.target = self.candidate("target", ("27.900000", "85.300000"))
         modes = ["walk", "drive", "bicycle"]
-        self.others = [self.candidate(f"worker {n}", mode=modes[n % 3]) for n in range(25)]
+        self.others = [self.candidate(f"worker {n}", mode=modes[n % 3]) for n in range(9)]
+        for worker in self.others[::2]:
+            self.confirm(worker)
 
     def states(self):
-        """Every one of them gives the target itself the same label."""
-
         def edit(**values):
             return lambda: WorkerProfile.objects.filter(pk=self.target.pk).update(**values)
 
@@ -68,87 +62,63 @@ class OtherWorkersTests(Privacy):
             "never agreed": lambda: CommuteConsent.objects.filter(worker=self.target).delete(),
             "other way": edit(transport_preference="motorcycle"), "transit": edit(transport_preference="transit"),
             "no place": edit(latitude=None, longitude=None), "very far": edit(latitude=Decimal("29.3")),
-            "small radius": edit(preferred_travel_radius_km=2),
+            "near": edit(latitude=Decimal("27.71")), "small radius": edit(preferred_travel_radius_km=2),
             "address": edit(address="Exact private home address"),
         }
 
-    def reset(self):
-        self.forget()
-        WorkerProfile.objects.filter(pk=self.target.pk).update(
-            latitude=Decimal("27.9"), longitude=Decimal("85.3"), transport_preference="walk",
-            preferred_travel_radius_km=10, address="")
-        commute_consent.grant(self.target, commute_consent.POLICY_VERSION)
+    def assertAlwaysTheSame(self, failure=None, **policy):
+        """Whole answers, after the target and others have used routing for themselves."""
 
-    def answers(self, times=1, limit=50, **settings):
-        """The whole answers of the API for each state of the target."""
+        found, sent = set(), set()
+        with self.settings(ROUTE_SERVICE={**POLICY, **policy}):
+            for change in self.states().values():
+                for model in (CachedRoute, CommuteUse, RouteRequest):
+                    model.objects.all().delete()
+                self.roads.requests.clear()
+                self.roads.failure = failure and httpx.Response(failure)
+                WorkerProfile.objects.filter(pk=self.target.pk).update(
+                    latitude=Decimal("27.9"), longitude=Decimal("85.3"), transport_preference="walk",
+                    preferred_travel_radius_km=None, address="")
+                commute_consent.grant(self.target, commute_consent.POLICY_VERSION)
+                change()
+                for worker in (self.target, self.others[0]):
+                    recommend_jobs(worker, 5, transport=self.roads.transport)
+                sent.add(len(self.roads.requests))
+                with self.api() as client:
+                    found.update((limit, client.get(self.url(), {"limit": limit}).content) for limit in (3, 50))
+        self.assertEqual(len(found), 2)  # one for each limit
+        rows = json.loads(dict(found)[50])
+        self.assertEqual([row["commute"] for row in rows],
+                         ["not_confirmed"] + (["confirmed", "not_confirmed"] * 5)[:9])
+        return sent
 
-        found = {}
-        for name, change in self.states().items():
-            self.reset()
-            change()
-            if "failure" in settings:
-                self.roads.failure = httpx.Response(settings["failure"])
-            with self.settings(ROUTE_SERVICE={**POLICY, **settings.get("policy", {})}), self.api() as client:
-                found[name] = [client.get(self.url(), {"limit": limit}).content for _ in range(times)]
-        return found
+    def test_whatever_the_target_does(self):
+        # The control: routing itself did depend on the target.
+        self.assertGreater(len(self.assertAlwaysTheSame()), 1)
 
-    def test_the_first_25_are_fixed(self):
-        """The reviewed case: worker 26 moved up when the target withdrew."""
+    def test_with_few_credits(self):
+        for credits in (1, 4):
+            self.assertAlwaysTheSame(CREDITS_PER_DAY=credits)
 
-        with LABELS_ON:
-            found = self.answers(times=2)
-        self.assertEqual({tuple(answers) for answers in found.values()}, {tuple(found["too far"])})
-        labels = [row["commute"] for row in json.loads(found["withdrawn"][1])]
-        self.assertEqual(labels, ["not_confirmed"] + ["workable"] * 24 + ["not_confirmed"])
+    def test_with_few_requests(self):
+        self.assertAlwaysTheSame(REQUESTS_PER_SECOND=2)
+        self.assertAlwaysTheSame(MAX_CONCURRENT_REQUESTS=1)
 
-    def assertNothingShown(self, **scarce):
-        """As configured, with labels off."""
+    def test_with_failures_of_the_provider(self):
+        for status in (429, 500):
+            self.assertAlwaysTheSame(failure=status)
 
-        found = self.answers(**scarce)
-        self.assertEqual(len({answers[0] for answers in found.values()}), 1)
-        self.assertEqual((self.roads.requests, EmployerCommuteLabel.objects.count()), ([], 0))
-        self.assertNotIn(b'"workable"', found["withdrawn"][0])
+    def test_a_confirmation_changes_only_its_own_row(self):
+        def answer():
+            with self.api() as client:
+                return client.get(self.url(), {"limit": 50}).json()
 
-    def test_as_configured_nothing_can_be_seen(self):
-        self.assertNothingShown()
-
-    def test_as_configured_without_credits(self):
-        self.assertNothingShown(policy={"CREDITS_PER_DAY": 1})
-        self.assertNothingShown(policy={"CREDITS_PER_DAY": 4})
-
-    def test_as_configured_with_few_requests(self):
-        self.assertNothingShown(policy={"REQUESTS_PER_SECOND": 2})
-        self.assertNothingShown(policy={"MAX_CONCURRENT_REQUESTS": 1})
-
-    def test_as_configured_with_failures_of_the_provider(self):
-        self.assertNothingShown(failure=429)
-        self.assertNothingShown(failure=500)
-
-    def test_why_the_label_is_off(self):
-        """The conflict in the design. If this ever fails, read section 5 of the document again."""
-
-        def labels(answer):
-            return [row["commute"] for row in json.loads(answer) if row["worker"]["id"] != self.target.pk]
-
-        with LABELS_ON:
-            for name, scarce, state in (
-                ("credits", {"policy": {"CREDITS_PER_DAY": 4}}, "withdrawn"),
-                ("requests in a second", {"policy": {"REQUESTS_PER_SECOND": 3}}, "other way"),  # 2 in production
-            ):
-                with self.subTest(name):
-                    found = self.answers(**scarce)
-                    self.assertNotEqual(labels(found["too far"][0]), labels(found[state][0]))
-            # One change at the last moment stops the request for everybody in it.
-            self.reset()
-            real = route_service._authorize
-
-            def authorize(*args):
-                commute_consent.withdraw(self.target)
-                return real(*args)
-
-            with patch.object(route_service, "_authorize", authorize):
-                stopped = self.labels()
-            self.assertIn("not_confirmed", [stopped[worker.pk] for worker in self.others[:24]])
+        before = answer()
+        self.confirm(self.target)
+        after = answer()
+        self.assertEqual(after[0].pop("commute"), "confirmed")
+        self.assertEqual(before[0].pop("commute"), "not_confirmed")
+        self.assertEqual(after, before)
 
 
 class PrivateFieldsTests(Privacy):
@@ -204,68 +174,6 @@ class PrivateFieldsTests(Privacy):
                 self.assertIn("max_distance_km is not supported here.", answers[0].content.decode())
 
 
-@LABELS_ON
-class FixedPlaceTests(Privacy):
-    def test_a_job_that_moves_before_the_permission(self):
-        """Nothing is sent, neither for the new place nor for the old one."""
-
-        self.candidate("near")
-        moved = Decimal("27.72")
-        for step in ("_claim", "_current", "employer_commutes", "_read", "_begin", "_authorize"):
-            with self.subTest(step):
-                self.forget()
-                JobPost.objects.update(latitude=Decimal("27.7"))
-                module = commute_labels if hasattr(commute_labels, step) else route_service
-                real = getattr(module, step)
-
-                def wrapper(*args, **kwargs):
-                    if step != "_claim":
-                        JobPost.objects.update(latitude=moved)
-                    result = real(*args, **kwargs)
-                    JobPost.objects.update(latitude=moved)
-                    return result
-
-                with patch.object(module, step, wrapper):
-                    self.assertEqual(set(self.labels().values()), {"not_confirmed"})
-                self.assertEqual(self.roads.places(), set())
-                self.assertEqual(str(EmployerCommuteLabel.objects.get().latitude), "27.700")
-                # The credits are free again, and the first place still works.
-                self.assertFalse(RouteRequest.objects.filter(credits__gt=0).exists())
-                self.assertEqual(self.labels(), {self.near_id(): "not_confirmed"})
-                JobPost.objects.update(latitude=Decimal("27.7"))
-                self.assertEqual(self.labels(), {self.near_id(): "workable"})
-                self.assertEqual(self.roads.places(), {FIRST})
-
-    def near_id(self):
-        return WorkerProfile.objects.get(user__username="near").pk
-
-    def test_a_job_that_moves_while_the_request_is_running(self):
-        self.candidate("near")
-        real = route_service.find_matrix
-
-        def find_matrix(*args, **kwargs):
-            JobPost.objects.update(latitude=Decimal("27.72"))
-            return real(*args, **kwargs)
-
-        with patch.object(route_service, "find_matrix", find_matrix):
-            self.assertEqual(set(self.labels().values()), {"not_confirmed"})
-        self.assertEqual(self.roads.places(), {FIRST})
-
-    def test_nothing_is_sent_without_a_fixed_place(self):
-        from .commute_service import employer_commutes
-        near, other = self.candidate("near"), self.candidate("other")
-        place = Coordinates(27.7, 85.3)
-        for rows in ({}, {near.pk: "27.7"}, {near.pk: "27.7", other.pk: "27.72"}):
-            self.forget()
-            for worker_id, latitude in rows.items():
-                EmployerCommuteLabel.objects.create(
-                    employer=self.company, worker_id=worker_id, latitude=Decimal(latitude), longitude=Decimal("85.3"))
-            answers = employer_commutes(
-                self.boss, self.site.pk, [near.pk, other.pk], transport=self.roads.transport, workplace=place)
-            self.assertEqual([answer.distance_metres for answer in answers], [None, None])
-            self.assertEqual(self.roads.requests, [])
-
-
 class AttackTests(Privacy):
     """One employer moves and copies jobs over many places. What do they learn about homes?"""
 
@@ -292,40 +200,31 @@ class AttackTests(Privacy):
             CommuteConsent(worker=worker, policy_version=commute_consent.POLICY_VERSION) for worker in workers)
         return {worker.pk: Coordinates(*home) for worker, home in zip(workers, homes)}, workers
 
-    def attack_the_valley(self):
-        """``{everything seen of a worker: the workers}``, for the labels of all 693 cells."""
+    def test_the_whole_valley(self):
+        """What is seen of 693 homes at 110 places depends on nothing but who has confirmed, and where."""
 
         homes, workers = self.whole_valley()
+        willing = {worker.pk for worker in workers[::3]}
+        place = {"address": "x", "latitude": Decimal(shared.PLACE[0]), "longitude": Decimal(shared.PLACE[1])}
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        CommuteConfirmation.objects.bulk_create(CommuteConfirmation(
+            worker_id=pk, job=self.site, employer=self.company, confirmed_at=now, **place) for pk in willing)
         copy = self.job(*shared.PLACE)
         seen = {pk: [] for pk in homes}
-        for step, (latitude, longitude) in enumerate(self.spiral()):
-            JobPost.objects.filter(pk=(self.site.pk, copy.pk)[step % 2]).update(latitude=latitude, longitude=longitude)
-            job = JobPost.objects.select_related("employer__user").get(pk=(self.site.pk, copy.pk)[step % 2])
-            # 25 workers for each list. Later, every list is asked about once more in turn.
-            starts = range(0, len(workers), 25) if step == 0 else [25 * (step % 28)]
-            for start in starts:
-                find_labels(job, workers[start:start + 25], transport=self.roads.transport)
-            if step % 10 == 5:
-                CachedRoute.objects.all().delete()
-            for pk, workable in find_labels(job, workers, transport=self.roads.transport).items():
-                seen[pk].append(workable)
+        for step, (latitude, longitude) in enumerate([*self.spiral(), tuple(map(Decimal, shared.PLACE))]):
+            job = JobPost.objects.get(pk=(self.site.pk, copy.pk)[step % 2 if step < self.PLACES else 0])
+            job.latitude, job.longitude = latitude, longitude
+            job.save()
+            with self.no_routing():
+                confirmed = commute_confirmations.confirmed_workers(job, list(homes))
+            for pk, answers in seen.items():
+                answers.append(pk in confirmed)
         groups = {}
         for pk, answers in seen.items():
             groups.setdefault(tuple(answers), set()).add(pk)
-        return homes, groups
-
-    def test_the_whole_valley(self):
-        homes, groups = self.attack_the_valley()
-        self.assertEqual((len(homes), len(groups), self.roads.requests), (693, 1, []))
-
-    @LABELS_ON
-    def test_the_whole_valley_with_labels(self):
-        homes, groups = self.attack_the_valley()
-        self.assertEqual((len(groups), self.roads.places()), (2, {FIRST}))
-        workable = next(group for answers, group in groups.items() if any(answers))
-        road = {pk: 1.4 * _metres_between(home, Coordinates(27.7, 85.3)) / 1000 for pk, home in homes.items()}
-        self.assertEqual(workable, {pk for pk in homes if road[pk] <= 10})
-        self.assertLess({pk for pk in homes if road[pk] <= 5}, workable)
+        # Only at the first place, and not when the job is back there.
+        first = (True,) + (False,) * self.PLACES
+        self.assertEqual((len(homes), set(groups), groups[first]), (693, {first, (False,) * (self.PLACES + 1)}, willing))
 
     def attack_the_api(self):
         """The same with whole answers, for homes in all directions."""
@@ -333,70 +232,31 @@ class AttackTests(Privacy):
         homes = {}
         for latitude, longitude in ((27.6, 85.2), (27.7, 85.3), (27.72, 85.33), (27.74, 85.36), (27.8, 85.52)):
             homes[self.candidate(f"home {latitude}", (f"{latitude}", f"{longitude}")).pk] = latitude
+        for pk in list(homes)[1:3]:
+            self.confirm(WorkerProfile.objects.get(pk=pk))
         seen = {pk: [] for pk in homes}
         jobs = [self.site, self.job(*shared.PLACE)]
-        with self.api() as client:
-            for step, (latitude, longitude) in enumerate(self.spiral()):
-                if step % 20 == 19:  # deleted and created again
-                    jobs[0].delete()
-                    jobs[0] = self.job(*shared.PLACE)
-                job = jobs[step % 2]
-                self.assertEqual(client.patch(reverse("jobs:detail", args=[job.pk]), {
-                    "latitude": str(latitude), "longitude": str(longitude)}, format="json").status_code, 200)
+        client = APIClient()
+        client.force_authenticate(self.boss)
+        for step, (latitude, longitude) in enumerate(self.spiral()):
+            if step % 20 == 19:  # deleted and created again
+                jobs[0].delete()
+                jobs[0] = self.job(*shared.PLACE)
+            job = jobs[step % 2]
+            self.assertEqual(client.patch(reverse("jobs:detail", args=[job.pk]), {
+                "latitude": str(latitude), "longitude": str(longitude)}, format="json").status_code, 200)
+            with self.no_routing():
                 rows = client.get(self.url(job), {"limit": 50 - step % 3}).json()
-                self.assertEqual([row["worker"]["id"] for row in rows], list(homes))
-                for row in rows:
-                    pk = row["worker"].pop("id")
-                    del row["worker"]["username"], row["worker"]["display_name"]
-                    seen[pk].append(json.dumps(row, sort_keys=True))
-        return len(set(map(tuple, seen.values())))
+            self.assertEqual([row["worker"]["id"] for row in rows], list(homes))
+            for row in rows:
+                pk = row["worker"].pop("id")
+                del row["worker"]["username"], row["worker"]["display_name"]
+                seen[pk].append(json.dumps(row, sort_keys=True))
+        groups = {}
+        for pk, answers in seen.items():
+            groups.setdefault(tuple(answers), []).append(pk)
+        return list(homes), sorted(groups.values())
 
     def test_the_api(self):
-        self.assertEqual((self.attack_the_api(), self.roads.requests), (1, []))
-
-    @LABELS_ON
-    def test_the_api_with_labels(self):
-        self.assertEqual((self.attack_the_api(), self.roads.places()), (2, {FIRST}))
-
-
-@skipUnless(connection.vendor == "postgresql", "needs PostgreSQL")
-@override_settings(GEOAPIFY_ROUTING=ROUTING, ROUTE_SERVICE=POLICY, ROAD_MATCHING_ENABLED=True,
-                   EMPLOYER_COMMUTE_LABELS=True)
-class ConcurrentPlaceTests(shared.Employers, TransactionTestCase):
-    run_together = base.ConcurrentCommuteTests.run_together
-
-    def setUp(self):
-        self.context = base.multiprocessing.get_context("fork")
-        self.make()
-
-    def test_a_job_that_moves_all_the_time(self):
-        """What the provider receives for a worker is always their one fixed place."""
-
-        workers = [self.candidate(f"worker {n}", (f"27.7{n}0000", "85.310000")) for n in range(4)]
-
-        real = commute_labels.employer_commutes
-
-        def late(*args, **kwargs):
-            time.sleep(0.02)  # the job may move between the choice of the place and the lookup
-            return real(*args, **kwargs)
-
-        def work(n):
-            if n == 0:
-                for step in range(150):
-                    JobPost.objects.filter(pk=self.site.pk).update(latitude=Decimal(("27.72", "27.7")[step % 2]))
-                    time.sleep(0.02)
-            with patch.object(commute_labels, "employer_commutes", late):
-                for _ in range(12 if n else 0):
-                    # Asked again each time, but the places stay fixed.
-                    CachedRoute.objects.all().delete()
-                    EmployerCommuteLabel.objects.update(worker_state="")
-                    self.ask()
-            return [(tuple(source["location"]), tuple(target["location"])) for body in self.roads.requests
-                    for source in body["sources"] for target in body["targets"]]
-
-        sent = {pair for pairs in self.run_together(5, work) for pair in pairs}
-        rows = {row.worker_id: row.place for row in EmployerCommuteLabel.objects.all()}
-        fixed = {((85.31, float(worker.latitude)), (rows[worker.pk].longitude, rows[worker.pk].latitude))
-                 for worker in workers}
-        self.assertTrue(sent)
-        self.assertLessEqual(sent, fixed)
+        homes, groups = self.attack_the_api()
+        self.assertEqual(groups, sorted([homes[1:3], [homes[0], *homes[3:]]]))

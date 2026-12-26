@@ -1,21 +1,22 @@
 """Recommended workers for a job. See docs/ROAD_MATCHING_INTEGRATION.md, section 5.
 
 Who is listed, every score and the order depend on nothing about places. The commute is
-one separate word, added after the list is final.
+one separate word, added after the list is final: whether the worker has confirmed it for
+this job. No commute is looked up here, and nothing about routing is read.
 """
 
 from dataclasses import dataclass
 
+from applications.commute_confirmations import confirmed_workers
 from jobs.services import filter_candidate_workers_for_job
 
-from .commute_labels import commute_labels
 from .commute_scoring import other_points, score_without_commute
 from .services import (
     RecommendationResult, calculate_employer_reliability_score, calculate_reciprocal_preference_score,
     evaluate_match,
 )
 
-WORKABLE, NOT_CONFIRMED = "workable", "not_confirmed"
+CONFIRMED, NOT_CONFIRMED = "confirmed", "not_confirmed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,19 +30,16 @@ class CandidateMatch:
     commute: str = NOT_CONFIRMED
 
 
-def recommend_candidates(job, limit, *, transport=None):
-    """The best ``limit`` workers for this job of a verified employer.
-
-    Must not be called inside a transaction. ``transport`` replaces the network in tests.
-    """
+def recommend_candidates(job, limit):
+    """The best ``limit`` workers for this job of a verified employer."""
 
     ranked = rank_candidates(job)[:limit]
-    labels = commute_labels(job, [candidate.match.worker for candidate in ranked], transport=transport)
+    confirmed = confirmed_workers(job, [candidate.match.worker.pk for candidate in ranked])
     return [
         CandidateMatch(
             candidate.match, candidate.non_commute_compatibility, candidate.worker_side_suitability,
             candidate.reciprocal_preference_score,
-            WORKABLE if labels[candidate.match.worker.pk] else NOT_CONFIRMED)
+            CONFIRMED if candidate.match.worker.pk in confirmed else NOT_CONFIRMED)
         for candidate in ranked
     ]
 

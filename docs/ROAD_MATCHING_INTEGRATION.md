@@ -213,62 +213,61 @@ in the median, so two take about 1.5 s. Measurements are kept for 7 days.
 ## 5. What an employer may learn
 
 **Rule: everything an employer receives is a function of data without places and of one
-yes-or-no label for each worker, which is information only.** Rounding and bands are not enough: moving a job until
-a band changes finds the edge, and three edges find the home.
+statement by each worker, which is information only.** Rounding and bands are not enough: moving a
+job until a band changes finds the edge, and three edges find the home. A label that is looked up
+is not enough either: lookups share credits, request rates, matrices and stored routes, so the
+private data of one worker decided about the label of another (review of 3E.3).
 
-### The label is off: a conflict in this design
+### The commute confirmation
 
-`EMPLOYER_COMMUTE_LABELS` in `config/settings.py` is `False` and not an environment variable.
-Everybody is then `not_confirmed`, and nothing is sent for an employer. The reason, found in the
-review of 3E.3: **what an employer sees of one worker must not depend on private data of
-another one, and labels that are looked up during the request cannot guarantee that.**
+Approved on 2026-12-27 instead of automatic labels. **Only the worker decides:** they may
+confirm that they can travel to the workplace of one job, and withdraw it at any time. Nothing else
+creates, changes or ends a confirmation: no route, score, application or routing permission. The
+code (`applications/commute_confirmations.py`) does not use routing at all, and needs no saved
+place, no permission and no answer of the provider.
 
-A worker who has agreed causes a real lookup, and one who has not must not cause any. Lookups
-share things that can run out or fail together, and so decide about the others:
+- **For one worker, job, employer and workplace.** `CommuteConfirmation` holds a copy of the
+  address and coordinates of the job, which are public.
+- **The worker confirms what they saw.** They send back the workplace that was shown. If the job has
+  moved meanwhile, nothing is stored (409).
+- **Another address, latitude, longitude or employer ends it,** in the transaction of the change
+  (`applications/signals.py`), also for a small correction. Moving back does not restore it. Closing
+  and opening a job or other edits keep it.
+- **A deleted job** takes its confirmations with it. A new or copied job has none.
+- **Withdrawing deletes the row.** Always possible, also for closed jobs. Applications stay.
+- **Who may confirm:** a worker with an active account, for an active job of a verified, active
+  employer. After the deadline only with an application that is applied, shortlisted, contacted or
+  hired. Being a good match is not required, as for applying.
+- **Locks:** `applications.services.lock_worker_and_job`, in the usual order, so a move either comes
+  first and is seen, or waits and then ends the confirmation.
 
-- the daily credits, also those that this worker uses for their own recommendations;
-- requests in a second and at a time (2 and 2): with three ways of travelling in a list,
-  the third matrix is refused;
-- one matrix for all workers with the same way: if one of them changes something at the last
-  moment, or the provider refuses it, nobody in it gets an answer;
-- stored routes, which workers in the same cell share.
+### API of the confirmation
 
-Fixing the 25 workers (below) removes only the most visible case. Requests or credits for
-nothing, to hide the difference, are ruled out. `test_why_the_label_is_off` shows it. Ways out,
-to be decided:
+| Request (workers only, always their own) | Effect |
+|---|---|
+| `GET /api/jobs/<id>/commute-confirmation/` | The state below. 404 `job_not_found` for hidden jobs without a confirmation or application |
+| `POST` there, `{"workplace": {"address", "latitude", "longitude"}}` as received | Confirms, answers with the state. Again: no change. 409 `commute_confirmation_place_changed`, 400 `commute_confirmation_job_closed` (also for an unknown job) |
+| `DELETE` there | Withdraws. Always 204 |
+| `GET /api/applications/commute-confirmations/` | A list of states: all that were not withdrawn |
 
-1. **No label for employers.** Nothing remains to be inferred. The code, the table and the
-   sentence in the notice would go.
-2. **Labels prepared outside the request,** for a fixed number of workers at fixed times, one
-   request for each worker, with credits, request rates and stored routes of their own
-   that workers never use. This changes the approved limits, needs a scheduled job, and
-   failures of the provider itself remain shared.
+State: `job`, `job_title`, `commute` (`confirmed` or `not_confirmed`), `confirmed_at`,
+`workplace_changed`, `can_confirm`, `workplace` (null if the job is not open to them), `message`,
+`message_code`, `notice`, `notice_code`. Show the notice next to the button. Texts for the pages of
+3F: `commute_confirm_action`, `commute_withdraw_action`, and for employers `commute_confirmed` and
+`commute_not_confirmed`.
 
-The rest of this section describes the label as it is built and tested.
+**Employers** see `commute` in `GET /api/recommendations/jobs/<id>/workers/`, for their own jobs:
+`confirmed` or `not_confirmed`. Never confirmed, withdrawn, ended by a move and everything about
+routing are not told apart. No other employer endpoint has it. There is no filter by it.
 
-### The label
+### Two separate decisions
 
-`commute` is `workable` or `not_confirmed`, and nothing else.
-
-- `workable`: verified for the home rounded to 0.01 degrees, `p` is not set or at least
-  5, and `r <= p` (or 20 without `p`).
-- `not_confirmed`: everything else. Too far, a radius below 5 km, no consent, withdrawn,
-  no location, no mode, transit, no route, imprecise, budget, failure and not looked up
-  are **not told apart**.
-- **One label for each employer and worker, for the first job place it was asked for**
-  (shown for jobs in its 0.01 degree cell, calculated only for exactly that place). The place
-  is stored before anything is sent, so a failure or a second request at the same time does
-  not free it. All other places of this employer get `not_confirmed` for this
-  worker. Moving or adding jobs gives no second answer.
-- Only the first 25 workers of a list are ever looked up. The place is stored for all of
-  them, whether anything can be looked up or not, so that neither depends on private data.
-- In the transaction that allows a request, the job must still be at the stored place.
-  Otherwise nothing is sent.
-- The label is calculated again only if the worker changes their home, way, radius or
-  permission. The place stays the same, also after a withdrawal and a new agreement.
-
-`workable` then says no more than "within an unknown radius of at least 5 road kilometres
-of one place". With roads 1.4 times as long as the straight line, that is some 40 km2.
+| | Routing permission | Commute confirmation |
+|---|---|---|
+| Decides | whether approximate places are sent to Geoapify | whether one employer sees one word |
+| For | all jobs, for the worker's own results | one job at one workplace |
+| Employers see | nothing | `confirmed` |
+| Withdrawing | stops all sending; confirmations stay | hides the word; routing goes on |
 
 ### Responses
 
@@ -280,9 +279,9 @@ of one place". With roads 1.4 times as long as the straight line, that is some 4
 | `worker_side_suitability`, `reciprocal_preference_score` | without commute (section 2) |
 | `profile_completeness` of the worker | only wage and skills, which employers see anyway. Not address, location or radius; the reliability score as well |
 | `preferred_travel_radius_km` | removed |
-| `match_distance`, `match_distance_unknown`, `match_outside_travel_radius` | `match_commute_workable`, `match_commute_not_confirmed` |
-| Order | `non_commute_compatibility`, then ID. Never the label |
-| `max_distance_km` | refused with the same coded error by both endpoints. There is no filter by the label |
+| `match_distance`, `match_distance_unknown`, `match_outside_travel_radius` | removed; `commute` instead |
+| Order | `non_commute_compatibility`, then ID. Never the confirmation |
+| `max_distance_km` | refused with the same coded error by both endpoints. There is no filter by the confirmation |
 | Format | still a plain list. It is always complete, because the commute has no part in the order |
 
 An employer response has its own result type and serializer with a fixed list of fields,
@@ -290,26 +289,14 @@ so a new field cannot appear there by accident. Names, skills, experience, wage 
 ratings stay. The CV is only available to its worker, and applications contain no place.
 Exact and rounded homes never leave `commute_service`. Logs and errors name neither.
 
-Which workers are looked up is decided by `score_without_commute` alone: the first 25,
-with at most one matrix for each way of travelling.
+### What remains
 
-### What remains, if the label is on
-
-- The conflict described above.
-
-- Several cooperating employers, each approved by an administrator, get one answer each.
-- When a label changes, the employer learns that the worker changed something.
-- The time of a response can show that something was looked up. Therefore a job that must be
-  outside the radius (`low > p`) is looked up as well: skipping it would show, by the time,
-  who lives far away. Only pairs with `box > 70` are not looked up.
-- An employer whose profile is deleted and who is verified again by an administrator is a
-  new employer, with a new first place.
-- The worker is not shown who received a label.
-
-The alternative without any remaining inference is to give employers no label at all.
-
-**Withdrawal and moves:** the label becomes `not_confirmed` in the same transaction. Stored
-worker results are checked with `is_current` before use. No recommendation is stored.
+- An employer who looks often sees when a confirmation appears or goes. If the job was not moved
+  meanwhile, they can conclude that it was withdrawn. That is the worker's own statement, not their place.
+- An employer can ask a worker to confirm several workplaces. Each answer is given knowingly.
+- `QuerySet.update()` sends no signal. A place changed that way is not shown as confirmed,
+  but if it is changed back by another `update()` before the job is saved, it is shown again. The API
+  and the admin always save.
 
 ## 6. Browsing and advice
 
@@ -353,10 +340,10 @@ not_verified: [...]}`, and the frontend with them. Each result has
 `commute: {state, confidence, radius, distance_km, duration_minutes, mode}`. Numbers are
 null unless `verified`.
 
-Every state of section 3, `ranking` and employer label gets one message code, in the
+Every state of section 3, `ranking` and commute confirmation gets one message code, in the
 existing way (`docs/API_MESSAGES.md`, `en` and `ne` catalogues). Nepali texts are drafts
-until a person has reviewed them. `commute_consent_notice` must be read again before use:
-if employers get a label, it must say so, and `POLICY_VERSION` must be raised.
+until a person has reviewed them. `commute_consent_notice` is about routing only.
+If it changes its meaning, `POLICY_VERSION` must be raised.
 
 ## 8. Parts and tests
 
@@ -366,7 +353,7 @@ rules of 3E.3 do not depend on it.** Off never means a fallback during a request
 | Phase | Content | Files |
 |---|---|---|
 | 3E.2 | Scoring, states, bounds, eligibility, worker recommendations, mutual fit, advice | new `recommendations/commute_scoring.py`, `ranking.py`; `services.py`, `advisory.py`, `views.py`, `serializers.py`, `commute_service.py`; `jobs/services.py`, `jobs/views.py`; `applications/serializers.py`; `config/settings.py` |
-| 3E.3 | Employer label, candidates, employer responses | new model for the label; `recommendations/views.py`, `serializers.py`, `signals.py`; `jobs/views.py`, `serializers.py`; the employer pages of the frontend, because fields disappear |
+| 3E.3 | Commute confirmation, candidates, employer responses | `applications/commute_confirmations.py` and its model; `recommendations/views.py`, `serializers.py`, `signals.py`; `jobs/views.py`, `serializers.py`; the employer pages of the frontend, because fields disappear |
 | 3E.4 | Browsing, visitor budget | `jobs/views.py`, `urls.py`; `route_service.py`, `RouteRequest` |
 | 3E.5 | Texts, frontend, removal of the straight line, whole system | `config/api_messages.py`, catalogues; `RecommendationCard`, `ScoreBar`, `MutualFitBadge`, `JobFilterPanel`, `JobCard`, `Landing`, `Opportunities`; `prepare_defense_demo`, `show_job_recommendations`; docs |
 
@@ -385,19 +372,18 @@ All tests use a fake provider.
 8. A change of duration alone changes no score, order or list.
 
 **3E.3, inference**
-1. **Same answers:** two homes with the same label give byte-equal responses from every employer
-   endpoint, for all other data equal. Also with a home anywhere in the same cell.
+1. **Same answers:** any two homes, permissions and ways of travelling give byte-equal responses,
+   for all other data equal, also when credits or requests run out or the provider fails.
 2. **Attack by moving:** one employer moves and copies a job over 100 places around synthetic
    homes in every cell of the valley, with all limits. The homes may
-   fall into at most two groups by everything seen, and the `workable` group must hold
-   every cell within 5 road kilometres of the first place.
+   differ in nothing but who has confirmed, only at the confirmed place and not after a move back.
 3. **Control:** the same attack on today's responses must find the home within 100 m.
    Otherwise the test proves nothing.
 4. All reasons for `not_confirmed` give byte-equal responses.
-5. Withdrawing and agreeing again, moving, deleting and creating jobs give no second place.
+5. Moving, copying, deleting and creating jobs never carries a confirmation over.
 6. Every key and message code of employer responses is on a fixed list, also in errors.
-7. Two employers get at most four groups. This records the remaining risk.
-8. A withdrawal during a lookup never ends in `workable`.
+7. Any use of the provider, the ledger, the cache or their tables by an employer endpoint fails the test.
+8. Confirming, withdrawing and moving at the same time never leave a confirmation of an old place.
 
 **3E.4:** visitors never use more than their part, also at the same time; workers still have
 theirs; limits by address; no coordinate in URL, log or database; without consent a
@@ -430,17 +416,24 @@ Not decided here: the final weights (after BGE) and whether E5 can be deployed.
 
 ## 10. Progress
 
-**3E.3-R1, corrections after an independent review:** labels are off (section 5), the first 25
-workers are fixed, the place is checked before sending, the address no longer counts for
+**3E.3-R2, confirmations instead of labels:** section 5. The automatic label, its setting and its
+table are gone (`recommendations/0007`; its rows were not turned into confirmations). Confirmations do not
+depend on `ROAD_MATCHING_ENABLED`. **The routing notice changed, so `POLICY_VERSION` is 3:** it no longer says that
+homes are sent for employers or that they see whether a commute looks workable. Less is
+processed than before, but the rule is that a permission belongs to the text that was read, so
+earlier ones do not count and nothing is sent until the worker agrees again. `employer_commutes`
+stays in `commute_service.py` for the evaluation with made-up people. No application code uses it, a
+test checks that, and the notice does not cover it. Pages are part of 3F.
+
+**3E.3-R1, corrections after an independent review:** the address no longer counts for
 employers, and both endpoints refuse `max_distance_km`. The attack of section 8 runs over 110
 places against 693 homes, one in each cell from 27.60 to 27.80 north and 85.20 to 85.52 east.
 
-**3E.3, employers:** `candidates.py` ranks without places and `commute_labels.py` adds the label.
-The removal of places from both employer endpoints is **always active**; labels need
-`ROAD_MATCHING_ENABLED` and `EMPLOYER_COMMUTE_LABELS` and are `not_confirmed` without it. The pages for employers still expect the
+**3E.3, employers:** `candidates.py` ranks without places. The removal of places from both employer
+endpoints is **always active**. The pages for employers still expect the
 old fields (`final_score`, `distance_km`) and the old filter, so this must not be released
-before Phase 3F. For a closed job, workers are still listed, but nothing is looked up.
-The consent notice now mentions the label (`POLICY_VERSION` 2). `prepare_defense_demo`, a local
+before Phase 3F. For a closed job, workers are still listed.
+`prepare_defense_demo`, a local
 tool for administrators, still calculates straight lines until 3E.5.
 
 **3E.2-R1, corrections after an independent review:** steps 1, 4 and 5 of the ranking (section
@@ -465,11 +458,10 @@ fields are in `RoadRecommendationsSerializer`. Until there are texts for the sta
 Approved on 2026-12-27: all proposals of section 9, except for these amendments. The
 sections above already contain them.
 
-- **1:** The fixed label is provisional. The review of 3E.3 found that it cannot keep the rule
-  of section 5 as designed, so it is off until this is decided again.
-- **2:** Employer results are ordered by compatibility without commute only. The label is
-  information. There is no `commute=workable` filter: the label belongs to one place, so
-  it could hide suitable workers at the other places of an employer.
+- **1:** Replaced: no automatic label. Workers confirm a commute themselves, for one job
+  (section 5). The proposal to keep automatic labels with separate credits and fixed turns was rejected.
+- **2:** Employer results are ordered by compatibility without commute only. The confirmation is
+  information. There is no filter by it: it is voluntary, so a filter would punish silence.
 - **Names:** what employers see is `non_commute_compatibility`. `final_score` is only the
   overall match shown to a worker.
 - **3:** Hidden jobs keep their applications and history. Only new applications are refused.
