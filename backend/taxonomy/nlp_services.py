@@ -148,7 +148,11 @@ def _deterministic_phrases(text, matcher):
     if not matches and not suppressed and len(text) <= 150:
         result = matcher.match(normalized)
         if result.method == "token_match" and _claim_status(text, 0, len(text)) == "positive":
-            matches.append(_serialize_local(result.skill, result.method, text))
+            # The words are those of a name or alias, which may still say less than the skill.
+            if is_unsupported_specialization(text, text, result.skill.name) or not _is_equivalent_name(text, result.skill):
+                suppressed.append({"id": result.skill.pk, "name": result.skill.name, "phrase": text, "status": UNSUPPORTED})
+            else:
+                matches.append(_serialize_local(result.skill, result.method, text))
     unique_suppressed = {item["id"]: item for item in suppressed}
     return matches, list(unique_suppressed.values())
 
