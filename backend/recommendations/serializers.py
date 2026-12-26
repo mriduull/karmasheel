@@ -7,7 +7,18 @@ a persisted model - it is computed fresh on each request.
 
 from rest_framework import serializers
 
+from config.api_messages import reference
 from profiles.serializers import SkillTagSummarySerializer
+
+
+class MessageReferenceField(serializers.Field):
+    """The code and parameters of a sentence that is also sent in English."""
+
+    def __init__(self, **kwargs):
+        super().__init__(read_only=True, **kwargs)
+
+    def to_representation(self, value):
+        return reference(value)
 
 
 class SkillScoreSerializer(serializers.Serializer):
@@ -69,6 +80,9 @@ class _BaseRecommendationSerializer(serializers.Serializer):
     reciprocal_preference_score = serializers.FloatField()
     reasons = serializers.ListField(child=serializers.CharField())
     warnings = serializers.ListField(child=serializers.CharField())
+    # In the same order as the sentences above; see docs/API_MESSAGES.md.
+    reason_codes = serializers.ListField(source="reasons", child=MessageReferenceField())
+    warning_codes = serializers.ListField(source="warnings", child=MessageReferenceField())
 
 
 class JobRecommendationSerializer(_BaseRecommendationSerializer):
@@ -98,6 +112,7 @@ class MissingSkillAdvisorySerializer(serializers.Serializer):
     missing_frequency = serializers.IntegerField()
     required_frequency = serializers.IntegerField()
     reason = serializers.CharField()
+    reason_code = MessageReferenceField(source="reason")
     job_ids = serializers.ListField(child=serializers.IntegerField())
 
 

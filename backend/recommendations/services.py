@@ -49,6 +49,7 @@ from dataclasses import dataclass, field
 
 from django.conf import settings
 
+from config.api_messages import message, skill_reference
 from jobs.services import filter_active_jobs_for_worker, haversine_distance_km
 from profiles.models import EmployerProfile, WorkerProfile
 
@@ -652,67 +653,79 @@ def _build_reasons_and_warnings(
     total_required = len(skill_result.matched_required_skills) + len(skill_result.missing_required_skills)
 
     if total_required > 0:
-        reasons.append(f"Matches {len(skill_result.matched_required_skills)} of {total_required} required skills.")
+        reasons.append(
+            message(
+                "match_required_skills",
+                matched=len(skill_result.matched_required_skills),
+                total=total_required,
+            )
+        )
 
         if skill_result.missing_required_skills:
-            missing_names = ", ".join(skill.name for skill in skill_result.missing_required_skills)
-            warnings.append(f"Missing required skill(s): {missing_names}.")
+            missing = [skill_reference(skill) for skill in skill_result.missing_required_skills]
+            warnings.append(message("match_missing_required_skills", skills=missing))
 
     if skill_result.matched_preferred_skills:
-        reasons.append(f"Also matches {len(skill_result.matched_preferred_skills)} preferred skills.")
+        reasons.append(
+            message("match_preferred_skills", matched=len(skill_result.matched_preferred_skills))
+        )
 
     if distance_km is not None:
-        reasons.append(f"Located {distance_km} km from the job.")
+        # As text, so that every client shows the same decimals ("2.0", not "2").
+        reasons.append(message("match_distance", distance_km=str(distance_km)))
     else:
-        warnings.append("Worker location is unavailable; distance could not be calculated.")
+        warnings.append(message("match_distance_unknown"))
 
     if job.required_experience_years <= 0 or worker_profile.experience_years >= job.required_experience_years:
-        reasons.append("Meets the required experience.")
+        reasons.append(message("match_experience_met"))
     else:
         warnings.append(
-            f"Worker has less experience ({worker_profile.experience_years} yr) "
-            f"than required ({job.required_experience_years} yr)."
+            message(
+                "match_experience_short",
+                worker_years=worker_profile.experience_years,
+                required_years=job.required_experience_years,
+            )
         )
 
     if worker_profile.is_available:
-        reasons.append("Available for work.")
+        reasons.append(message("match_worker_available"))
 
     if worker_profile.expected_wage is not None:
         if job.wage_amount >= worker_profile.expected_wage:
-            reasons.append("Job wage meets the worker's expected wage.")
+            reasons.append(message("match_wage_met"))
         else:
-            warnings.append("Offered wage is below the worker's expected wage.")
+            warnings.append(message("match_wage_below"))
 
     if (
         distance_km is not None
         and worker_profile.preferred_travel_radius_km is not None
         and distance_km > worker_profile.preferred_travel_radius_km
     ):
-        warnings.append("Worker is outside the preferred travel radius.")
+        warnings.append(message("match_outside_travel_radius"))
 
     if direction == "worker_to_job":
         if job.employer.verification_status == EmployerProfile.VerificationStatus.VERIFIED:
-            reasons.append("Employer profile is verified.")
+            reasons.append(message("match_employer_verified"))
     else:
         if worker_profile.user.is_contact_verified:
-            reasons.append("Worker's contact is verified.")
+            reasons.append(message("match_worker_contact_verified"))
 
-    reliability_party = "Employer" if direction == "worker_to_job" else "Worker"
+    reliability_party = "employer" if direction == "worker_to_job" else "worker"
     completed_job_count = reliability_sub_scores["completed_job_count"]
     if completed_job_count:
-        job_word = "job" if completed_job_count == 1 else "jobs"
         reasons.append(
-            f"{reliability_party} has completed {completed_job_count} {job_word} through Workforce Matching."
+            message(f"match_{reliability_party}_completed_jobs", count=completed_job_count)
         )
 
     rating_count = reliability_sub_scores["rating_count"]
     average_rating = reliability_sub_scores["average_rating"]
     if rating_count and average_rating is not None:
-        rating_word = "rating" if rating_count == 1 else "ratings"
-        formatted_rating = f"{float(average_rating):g}"
         reasons.append(
-            f"{reliability_party} has an average rating of {formatted_rating}/5 "
-            f"from {rating_count} {rating_word}."
+            message(
+                f"match_{reliability_party}_rating",
+                average=f"{float(average_rating):g}",
+                count=rating_count,
+            )
         )
 
     return reasons, warnings

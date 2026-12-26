@@ -4,8 +4,8 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { register as registerAccount } from '@/api/endpoints/auth'
-import { ApiError, failureMessage } from '@/api/errors'
-import { fieldErrorText, joinFieldMessages } from '@/i18n/messages'
+import { ApiError, failureMessage, toFieldErrors } from '@/api/errors'
+import { fieldErrorText } from '@/i18n/messages'
 import { registerSchema, type RegisterFormValues } from '@/validation/auth'
 import type { Role } from '@/types/user'
 import { AuthCard } from '@/components/auth/AuthCard'
@@ -81,13 +81,10 @@ export function Register() {
       })
       setRegisteredName(account.full_name)
     } catch (error) {
-      if (error instanceof ApiError && error.fieldErrors) {
-        for (const [field, messages] of Object.entries(error.fieldErrors)) {
-          if (messages.length === 0) continue
-          setError(field as keyof RegisterFormValues, {
-            type: 'server',
-            message: joinFieldMessages(messages),
-          })
+      const fieldErrors = error instanceof ApiError && toFieldErrors(error)
+      if (fieldErrors) {
+        for (const [field, message] of Object.entries(fieldErrors)) {
+          setError(field as keyof RegisterFormValues, { type: 'server', message })
         }
       } else {
         setFailure({ error })

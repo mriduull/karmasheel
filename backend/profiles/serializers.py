@@ -2,6 +2,7 @@ from django.db.models import Prefetch, prefetch_related_objects
 from rest_framework import serializers, status
 from rest_framework.exceptions import APIException
 
+from config.api_messages import message
 from taxonomy.models import SkillTag
 from taxonomy.serializers import SkillPhraseField
 from taxonomy.services import (
@@ -18,7 +19,7 @@ from .photos import InvalidPhoto, PhotoProcessingBusy, normalize_photo_upload
 
 class PhotoServiceBusy(APIException):
     status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-    default_detail = "Photos are busy right now. Try again in a few seconds."
+    default_detail = message("photo_busy")
     default_code = "photo_service_busy"
     wait = 5  # Sent as the Retry-After header.
 
@@ -47,8 +48,8 @@ def _validate_coordinate_pair(attrs, instance):
         # have touched either one (a fresh single-field PATCH, or a PATCH
         # clearing one field while the other's previously-saved value
         # stands), so there's no single field to blame.
-        message = "Latitude and longitude must be provided together."
-        raise serializers.ValidationError({"latitude": message, "longitude": message})
+        error = message("coordinates_incomplete")
+        raise serializers.ValidationError({"latitude": error, "longitude": error})
 
     return attrs
 
@@ -159,7 +160,7 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
         unique_ids = list(dict.fromkeys(value))
         if len(unique_ids) > 500:
             raise serializers.ValidationError(
-                "Select no more than 500 unique skill IDs."
+                message("too_many_skills")
             )
 
         skills_by_id = SkillTag.objects.filter(
@@ -171,7 +172,7 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
         ]
         if invalid_ids:
             raise serializers.ValidationError(
-                f"Select valid active skill IDs. Invalid IDs: {invalid_ids}."
+                message("skills_not_available", skill_ids=invalid_ids)
             )
 
         self._validated_skills_by_id = skills_by_id
@@ -184,7 +185,7 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
         try:
             return normalize_photo_upload(value)
         except InvalidPhoto as exc:
-            raise serializers.ValidationError(str(exc)) from exc
+            raise serializers.ValidationError(exc.args[0]) from exc
         except PhotoProcessingBusy as exc:
             raise PhotoServiceBusy from exc
 
@@ -375,6 +376,6 @@ class EmployerProfileSerializer(serializers.ModelSerializer):
             queryset = queryset.exclude(pk=self.instance.pk)
 
         if queryset.exists():
-            raise serializers.ValidationError("This PAN/VAT number is already registered.")
+            raise serializers.ValidationError(message("pan_vat_taken"))
 
         return value

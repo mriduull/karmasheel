@@ -204,7 +204,7 @@ describe('every screen in Nepali', () => {
     expect(await axe(container, { iframes: false })).toHaveNoViolations()
   })
 
-  it('leaves server explanations as sent, marked as English', async () => {
+  it('leaves explanations without a known code as sent, marked as English', async () => {
     await i18next.changeLanguage('ne')
     open('/worker/recommendations', WORKER)
     await userEvent.click((await screen.findAllByRole('button', { name: 'किन मिल्यो?' }))[0])
@@ -400,6 +400,58 @@ describe('changing language in the middle of a task', () => {
     await switchTo('ne')
     expect(screen.getByRole('button', { name: '4 तारा' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByLabelText('केही लेख्न चाहनुहुन्छ? (नलेखे पनि हुन्छ)')).toHaveValue('Paid on ti')
+  })
+})
+
+describe('messages from the server', () => {
+  it('rewords open match explanations without another request', async () => {
+    const recommendation = buildJobRecommendationFixture({
+      reasons: ['Matches 1 of 2 required skills.', 'Added later.'],
+      reason_codes: [
+        { code: 'match_required_skills', params: { matched: 1, total: 2 } },
+        { code: 'added_later', params: {} },
+      ],
+      warnings: ['Missing required skill(s): Tile Installation.'],
+      warning_codes: [
+        { code: 'match_missing_required_skills', params: { skills: [{ id: 6, name: 'Tile Installation' }] } },
+      ],
+    })
+    server.use(http.get(`${API_ROOT}/recommendations/jobs/`, () => HttpResponse.json([recommendation])))
+    open('/worker/recommendations', WORKER)
+    await userEvent.click(await screen.findByRole('button', { name: 'Why this match?' }))
+    expect(screen.getByText('Matches 1 of 2 required skills.')).toBeInTheDocument()
+
+    expect(await requestsAfterSwitch('ne')).toEqual([])
+    expect(screen.getByText('चाहिने 2 वटा सीपमध्ये 1 वटा मिल्छ।')).toBeInTheDocument()
+    expect(screen.getByText('नभएका चाहिने सीप: Tile Installation।')).toBeInTheDocument()
+    expect(screen.getByText('Added later.')).toHaveAttribute('lang', 'en')
+    await switchTo('en')
+    expect(screen.getByText('Missing required skill(s): Tile Installation.')).toBeInTheDocument()
+  })
+
+  it('rewords an open profile error that was nested in a list', async () => {
+    server.use(
+      http.patch(`${API_ROOT}/profiles/worker/me/`, () =>
+        HttpResponse.json(
+          {
+            skill_input: { '1': ['Enter a skill containing at least one letter.'] },
+            localization: [{ path: ['skill_input', '1', 0], code: 'skill_needs_letter', params: {} }],
+          },
+          { status: 400 },
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    open('/worker/profile', WORKER)
+    const input = await screen.findByLabelText('Your skills')
+    await user.type(input, 'wiring{Enter}')
+    await user.click(within(input.closest('form')!).getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Enter a skill containing at least one letter.')).toBeInTheDocument()
+    // Typing a skill also looks it up after a pause. Let that finish first.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)))
+
+    expect(await requestsAfterSwitch('ne')).toEqual([])
+    expect(screen.getByText('सीपमा कम्तीमा एउटा अक्षर हुनुपर्छ।')).toBeInTheDocument()
   })
 })
 

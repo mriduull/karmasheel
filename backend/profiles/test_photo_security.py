@@ -94,7 +94,7 @@ class PhotoUploadAPITests(APITestCase):
 
     def assert_refused(self, response):
         self.assertEqual(response.status_code, 400, response.data)
-        self.assertEqual(list(response.data), ["profile_photo"])
+        self.assertEqual(list(response.data), ["profile_photo", "localization"])
         self.profile.refresh_from_db()
         self.assertFalse(self.profile.profile_photo)
 

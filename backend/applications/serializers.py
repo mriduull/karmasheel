@@ -2,6 +2,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework import serializers
 
+from config.api_messages import message
 from jobs.models import JobPost
 
 from .models import Application, Rating
@@ -116,10 +117,10 @@ class ApplicationCreateSerializer(serializers.ModelSerializer):
 
     def validate_job(self, job):
         if job.status != JobPost.Status.ACTIVE:
-            raise serializers.ValidationError("This job is not currently accepting applications.")
+            raise serializers.ValidationError(message("application_job_closed"))
 
         if job.application_deadline is not None and job.application_deadline <= timezone.now():
-            raise serializers.ValidationError("The application deadline for this job has passed.")
+            raise serializers.ValidationError(message("application_deadline_passed"))
 
         return job
 
@@ -128,7 +129,7 @@ class ApplicationCreateSerializer(serializers.ModelSerializer):
         job = attrs["job"]
 
         if Application.objects.filter(worker=worker_profile, job=job).exists():
-            raise serializers.ValidationError({"job": "You have already applied to this job."})
+            raise serializers.ValidationError({"job": message("application_duplicate")})
 
         return attrs
 
@@ -143,7 +144,7 @@ class ApplicationCreateSerializer(serializers.ModelSerializer):
             # requests; convert its race-path failure into the same stable API
             # error as the friendly pre-check above.
             raise serializers.ValidationError(
-                {"job": "You have already applied to this job."}
+                {"job": message("application_duplicate")}
             )
 
 

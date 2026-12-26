@@ -1,3 +1,4 @@
+import type { MessageReference } from '@/i18n/messages'
 import type { SkillTagSummary } from './skill'
 import type { JobStatus, WageType, WorkType } from './job'
 import type { EmployerVerificationStatus } from '@/hooks/useEmployerVerificationStatus'
@@ -59,6 +60,9 @@ export interface RecommendationResultBase {
   reciprocal_preference_score: number
   reasons: string[]
   warnings: string[]
+  /** The code of each sentence above, in the same order. */
+  reason_codes?: (MessageReference | null)[]
+  warning_codes?: (MessageReference | null)[]
 }
 
 /** recommendations/serializers.py:RecommendedJobSerializer — the public-safe

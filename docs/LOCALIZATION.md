@@ -14,8 +14,7 @@ Still English in the Nepali interface:
 
 | Text | Why |
 |---|---|
-| Reasons and warnings under "किन मिल्यो?", and advice on near-miss jobs | Sentences written by the backend; need message codes |
-| Most API validation and permission messages | Same |
+| A few API messages about malformed requests, which the app does not send | No message code: see [API_MESSAGES.md](API_MESSAGES.md#messages-without-a-code) |
 | Category, subcategory and skill names | Stored in English; need Nepali names in the taxonomy |
 | CV preview and PDF, Django admin | Not translated yet |
 | File chooser, date and time pickers | Drawn by the browser, in the browser's language |
@@ -54,7 +53,8 @@ comprehension, not linguistic purity.**
 | Text, one file per module | `i18n/locales/en/`, `i18n/locales/ne/` |
 | Setup and `setLanguage()` | `i18n/index.ts` |
 | Saved choice, `textLanguage()` | `i18n/language.ts` |
-| Form and server messages | `i18n/messages.ts` |
+| Form and server messages | `i18n/messages.ts`, `api/errors.ts` |
+| Text of the API's message codes | `server.ts` in both `locales/` folders |
 | Dates, numbers, wages | `lib/formatters.ts`, `lib/useFormatters.ts` |
 | Fonts and their licences | `assets/fonts/`, `index.css` |
 
@@ -65,10 +65,10 @@ comprehension, not linguistic purity.**
 - **State never holds finished text.** Validation errors keep a key. Other
   messages are a `LocalizedText` (`i18n/messages.ts`), a function called with `t`
   while rendering, so an open message changes language with the page.
-- **Server messages:** the API sends English only. Fixed login and registration
-  sentences are recognised by their exact text (`en.server`). If the backend
-  wording changes, that message appears in English until the text is updated.
-  Message codes from the API should replace this.
+- **Server messages:** the API sends English with a message code and its values
+  ([API_MESSAGES.md](API_MESSAGES.md)). `serverText()` words the code in the
+  reader's language. A message whose code is missing, unknown or incomplete is
+  shown as the server sent it.
 - **Data stays as stored:** taxonomy names, job posts and addresses. Show them
   with `<StoredText>`, or `lang={textLanguage(text)}` on the element, so screen
   readers pronounce them correctly.
@@ -105,8 +105,9 @@ done
 2. Use `t('...')`, and `useFormatters()` instead of the plain formatters. Pass
    `t` to `toBannerMessage` or `failureMessage` while rendering. When a sentence
    contains a link or bold text, use `<Trans>` so Nepali can order the words.
-3. Do not recognise backend sentences by their English text. Show them with
-   `<StoredText>` until the API sends codes.
+3. For a sentence written by the backend, add a message code
+   ([API_MESSAGES.md](API_MESSAGES.md#adding-a-message)). Do not recognise
+   backend sentences by their English text.
 4. Add new recurring terms to the terminology review.
 
 Tests in `frontend/src/i18n`:
@@ -114,6 +115,8 @@ Tests in `frontend/src/i18n`:
 - `catalog.test.ts`: both languages have the same keys and placeholders.
 - `hardcodedText.test.ts`: no interface text is written directly in the source.
   The few exceptions are listed there, each with its reason.
+- `serverMessages.test.ts`: message codes, their fallback and error bodies.
+  `frontend/tests/apiMessages.test.ts` compares the English text with the API's.
 - `translatedScreens.test.tsx`: opens every screen in Nepali and fails on
   English text that is not marked as stored data. Add new screens to its list.
   It also changes language in the middle of tasks.

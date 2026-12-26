@@ -25,21 +25,3 @@ export const auth = {
     continueToLogin: 'Continue to Log In',
   },
 } as const
-
-/** Exact sentences the login and registration API sends. They are matched by
- * this text (src/i18n/messages.ts), so do not reword them. */
-export const server = {
-  phoneTaken: 'user with this phone number already exists.',
-  phoneDigits: 'Phone number must contain exactly 10 digits.',
-  nameCharacters: 'Name can only contain letters, spaces, hyphens, apostrophes and full stops.',
-  nameTooLong: 'Name must be 150 characters or fewer.',
-  emailInvalid: 'Enter a valid email address.',
-  fieldRequired: 'This field is required.',
-  fieldBlank: 'This field may not be blank.',
-  passwordTooShort: 'This password is too short. It must contain at least 8 characters.',
-  passwordTooCommon: 'This password is too common.',
-  passwordNumeric: 'This password is entirely numeric.',
-  passwordLikeUsername: 'The password is too similar to the username.',
-  passwordLikeEmail: 'The password is too similar to the email address.',
-  passwordLikeName: 'The password is too similar to the first name.',
-} as const

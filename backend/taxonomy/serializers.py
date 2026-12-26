@@ -1,6 +1,8 @@
 from django.conf import settings
 from rest_framework import serializers
 
+from config.api_messages import message
+
 from .models import Category, SkillTag, Subcategory
 from .services import preprocess_skill_phrase
 
@@ -15,9 +17,9 @@ class SkillPhraseField(serializers.CharField):
         value = super().to_internal_value(data)
         normalized = preprocess_skill_phrase(value)
         if not normalized or not any(char.isalpha() for char in normalized):
-            raise serializers.ValidationError("Enter a skill containing at least one letter.")
+            raise serializers.ValidationError(message("skill_needs_letter"))
         if len(normalized) > self.max_length:
-            raise serializers.ValidationError("The normalized skill exceeds 150 characters.")
+            raise serializers.ValidationError(message("skill_too_long"))
         return value
 
 
@@ -48,14 +50,14 @@ class OccupationalTextAnalysisRequestSerializer(serializers.Serializer):
     def validate_text(self, value):
         if len(value) > settings.GEMINI_NLP["MAX_INPUT_CHARS"]:
             raise serializers.ValidationError(
-                f"Enter no more than {settings.GEMINI_NLP['MAX_INPUT_CHARS']} characters."
+                message("analysis_text_too_long", max_length=settings.GEMINI_NLP["MAX_INPUT_CHARS"])
             )
         return value
 
     def validate_privacy_confirmed(self, value):
         if not value:
             raise serializers.ValidationError(
-                "Confirm that the preview contains no names, contact details, exact addresses, employer identities, or confidential information."
+                message("analysis_not_confirmed")
             )
         return value
 

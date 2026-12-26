@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { analyzeOccupationalText, fetchReadiness } from '@/api/endpoints/taxonomy'
-import { ApiError, toBannerMessage, toFieldErrors } from '@/api/errors'
+import { ApiError, fieldMessage, toBannerMessage } from '@/api/errors'
 import { en } from '@/i18n/locales/en'
 import type { OccupationalRequirement, OccupationalTextAnalysisResult } from '@/types/taxonomy'
 import { Button } from '@/components/primitives/Button'
@@ -87,7 +87,7 @@ export function NaturalLanguageSkillAssistant({
         text: (t) => {
           const message =
             requestError instanceof ApiError
-              ? toFieldErrors(requestError)?.text ?? toBannerMessage(requestError, t)
+              ? fieldMessage(requestError, 'text', t) ?? toBannerMessage(requestError, t)
               : t('assistant.failed')
           return `${message} ${t('assistant.canStillAdd')}`
         },

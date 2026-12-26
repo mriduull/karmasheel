@@ -110,6 +110,8 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": (
         "rest_framework.permissions.IsAuthenticated",
     ),
+    # Adds message codes, so that clients can translate errors.
+    "EXCEPTION_HANDLER": "config.api_errors.exception_handler",
 }
 
 SIMPLE_JWT = {

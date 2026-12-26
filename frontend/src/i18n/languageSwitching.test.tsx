@@ -138,6 +138,10 @@ describe('forms', () => {
           {
             phone_number: ['user with this phone number already exists.'],
             password: ['This password is too common.', 'A rule added later.'],
+            localization: [
+              { path: ['phone_number', 0], code: 'phone_taken', params: {} },
+              { path: ['password', 0], code: 'password_too_common', params: {} },
+            ],
           },
           { status: 400 },
         ),

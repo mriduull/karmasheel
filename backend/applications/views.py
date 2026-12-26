@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsEmployer, IsWorker
+from config.api_errors import coded_error, message_response
 from jobs.models import JobPost
 from profiles.models import WorkerProfile
 
@@ -30,10 +31,7 @@ class ApplicationListCreateView(APIView):
         worker_profile = WorkerProfile.objects.filter(user=request.user).first()
 
         if worker_profile is None:
-            return Response(
-                {"detail": "Worker profile not found. Create your worker profile first."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
 
         applications = (
             Application.objects.filter(worker=worker_profile)
@@ -51,10 +49,7 @@ class ApplicationListCreateView(APIView):
         worker_profile = WorkerProfile.objects.filter(user=request.user).first()
 
         if worker_profile is None:
-            return Response(
-                {"detail": "Worker profile not found. Create your worker profile first."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
 
         serializer = ApplicationCreateSerializer(
             data=request.data, context={"worker_profile": worker_profile}
@@ -85,16 +80,13 @@ class ApplicationStatusUpdateView(APIView):
         ).first()
 
         if application is None:
-            return Response({"detail": "Application not found."}, status=status.HTTP_404_NOT_FOUND)
+            return coded_error("application_not_found", status.HTTP_404_NOT_FOUND)
 
         is_worker_party = application.worker.user_id == request.user.id
         is_employer_party = application.job.employer.user_id == request.user.id
 
         if not (is_worker_party or is_employer_party):
-            return Response(
-                {"detail": "You are not a participant in this application."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+            return coded_error("application_not_participant", status.HTTP_403_FORBIDDEN)
 
         serializer = ApplicationStatusUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -103,8 +95,7 @@ class ApplicationStatusUpdateView(APIView):
         try:
             transition_application_status(application, new_status, actor=request.user)
         except DjangoValidationError as exc:
-            message = exc.messages[0] if hasattr(exc, "messages") else str(exc)
-            return Response({"detail": message}, status=status.HTTP_400_BAD_REQUEST)
+            return message_response(exc.error_list[0].message, status.HTTP_400_BAD_REQUEST)
 
         note_field = "worker_note" if is_worker_party else "employer_note"
         note = request.data.get(note_field)
@@ -130,13 +121,10 @@ class JobApplicationsView(APIView):
         job = JobPost.objects.filter(pk=job_id).select_related("employer").first()
 
         if job is None:
-            return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
+            return coded_error("job_not_found", status.HTTP_404_NOT_FOUND)
 
         if job.employer.user_id != request.user.id:
-            return Response(
-                {"detail": "Only the owning employer can view applications for this job."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+            return coded_error("job_applications_owner_only", status.HTTP_403_FORBIDDEN)
 
         applications = (
             Application.objects.filter(job=job)
@@ -168,16 +156,13 @@ class ApplicationRatingView(APIView):
         ).first()
 
         if application is None:
-            return None, Response({"detail": "Application not found."}, status=status.HTTP_404_NOT_FOUND)
+            return None, coded_error("application_not_found", status.HTTP_404_NOT_FOUND)
 
         is_worker_party = application.worker.user_id == request.user.id
         is_employer_party = application.job.employer.user_id == request.user.id
 
         if not (is_worker_party or is_employer_party):
-            return None, Response(
-                {"detail": "You are not a participant in this application."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+            return None, coded_error("application_not_participant", status.HTTP_403_FORBIDDEN)
 
         return application, None
 
@@ -207,8 +192,7 @@ class ApplicationRatingView(APIView):
                 review_text=serializer.validated_data.get("review_text", ""),
             )
         except DjangoValidationError as exc:
-            message = exc.messages[0] if hasattr(exc, "messages") else str(exc)
-            return Response({"detail": message}, status=status.HTTP_400_BAD_REQUEST)
+            return message_response(exc.error_list[0].message, status.HTTP_400_BAD_REQUEST)
 
         return Response(RatingSerializer(rating).data, status=status.HTTP_201_CREATED)
 

@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsEmployer, IsWorker
+from config.api_errors import coded_error
 from jobs.models import JobPost
 from jobs.permissions import IsVerifiedEmployer
 from jobs.services import filter_candidate_workers_for_job
@@ -33,14 +34,17 @@ def _parse_limit(request):
     try:
         limit = int(raw_limit)
     except ValueError:
-        return None, Response({"detail": "limit must be an integer."}, status=status.HTTP_400_BAD_REQUEST)
+        return None, coded_error("query_not_integer", status.HTTP_400_BAD_REQUEST, name="limit")
 
     max_limit = recommendation_settings["MAX_RESULT_LIMIT"]
 
     if limit < 1 or limit > max_limit:
-        return None, Response(
-            {"detail": f"limit must be between 1 and {max_limit}."},
-            status=status.HTTP_400_BAD_REQUEST,
+        return None, coded_error(
+            "query_out_of_range",
+            status.HTTP_400_BAD_REQUEST,
+            name="limit",
+            min_value=1,
+            max_value=max_limit,
         )
 
     return limit, None
@@ -61,10 +65,7 @@ class WorkerJobRecommendationsView(APIView):
         worker_profile = WorkerProfile.objects.filter(user=request.user).select_related("user").first()
 
         if worker_profile is None:
-            return Response(
-                {"detail": "Worker profile not found. Create your worker profile first."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
 
         limit, error_response = _parse_limit(request)
 
@@ -97,13 +98,10 @@ class JobWorkerRecommendationsView(APIView):
         ).first()
 
         if job is None:
-            return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
+            return coded_error("job_not_found", status.HTTP_404_NOT_FOUND)
 
         if job.employer.user_id != request.user.id:
-            return Response(
-                {"detail": "Only the owning employer can view recommendations for this job."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+            return coded_error("job_recommendations_owner_only", status.HTTP_403_FORBIDDEN)
 
         limit, error_response = _parse_limit(request)
 
@@ -136,10 +134,7 @@ class OpportunityAdvisoryView(APIView):
         worker_profile = WorkerProfile.objects.filter(user=request.user).select_related("user").first()
 
         if worker_profile is None:
-            return Response(
-                {"detail": "Worker profile not found. Create your worker profile first."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
 
         advisory = build_opportunity_advisory(worker_profile)
         serializer = OpportunityAdvisorySerializer(advisory)

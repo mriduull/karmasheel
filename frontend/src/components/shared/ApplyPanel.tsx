@@ -3,7 +3,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createApplication } from '@/api/endpoints/applications'
-import { ApiError, toBannerMessage } from '@/api/errors'
+import { ApiError, fieldMessage, toBannerMessage } from '@/api/errors'
 import { useAuthStore } from '@/state/authStore'
 import { useMyApplications, MY_APPLICATIONS_QUERY_KEY } from '@/hooks/useMyApplications'
 import { Button } from '@/components/primitives/Button'
@@ -50,8 +50,7 @@ export function ApplyPanel({ job }: ApplyPanelProps) {
           // — the backend is the authority here, not our cached list, so
           // resync it rather than trusting whatever we had locally.
           queryClient.invalidateQueries({ queryKey: MY_APPLICATIONS_QUERY_KEY })
-          const message = error.fieldErrors.job.join(' ')
-          setSubmitError({ text: () => message })
+          setSubmitError({ text: (t) => fieldMessage(error, 'job', t) ?? '' })
           return
         }
 

@@ -5,6 +5,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from config.api_messages import message
+
 from .models import Category, SkillTag, Subcategory
 from .serializers import (
     CategorySerializer,
@@ -37,7 +39,7 @@ def _parse_int_query_param(request, name):
             raise ValueError
         return parsed
     except (TypeError, ValueError):
-        raise ValidationError({name: "Must be a positive 64-bit integer."})
+        raise ValidationError({name: message("filter_id_invalid")})
 
 
 class CategoryListView(generics.ListAPIView):
@@ -82,7 +84,7 @@ class SkillTagListView(generics.ListAPIView):
         search = self.request.query_params.get("search")
         if search:
             if len(search) > 150:
-                raise ValidationError({"search": "Enter no more than 150 characters."})
+                raise ValidationError({"search": message("search_too_long")})
             return SkillMatcher().search(search, subcategory_id=subcategory_id)
 
         return queryset
@@ -237,7 +239,7 @@ class OccupationalTextAnalysisView(APIView):
             values.pop("privacy_confirmed")
             result = analyze_occupational_text(**values)
         except UnsafePersonalDataError as exc:
-            raise ValidationError({"text": str(exc)}) from exc
+            raise ValidationError({"text": message("analysis_personal_details")}) from exc
         except ValueError as exc:
             raise ValidationError({"text": str(exc)}) from exc
         return Response(result)

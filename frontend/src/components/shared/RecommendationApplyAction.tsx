@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createApplication } from '@/api/endpoints/applications'
-import { ApiError, toBannerMessage } from '@/api/errors'
+import { ApiError, fieldMessage, toBannerMessage } from '@/api/errors'
 import { useMyApplications, MY_APPLICATIONS_QUERY_KEY } from '@/hooks/useMyApplications'
 import { Button } from '@/components/primitives/Button'
 import { SkeletonBlock } from '@/components/primitives/SkeletonBlock'
@@ -43,7 +43,7 @@ export function RecommendationApplyAction({ job }: RecommendationApplyActionProp
       queryClient.invalidateQueries({ queryKey: MY_APPLICATIONS_QUERY_KEY })
       if (error instanceof ApiError) {
         setSubmitError({
-          text: (t) => error.fieldErrors?.job?.join(' ') ?? toBannerMessage(error, t),
+          text: (t) => fieldMessage(error, 'job', t) ?? toBannerMessage(error, t),
         })
         return
       }

@@ -1,6 +1,6 @@
 import { applications } from './applications'
 import { assistant } from './assistant'
-import { auth, server } from './auth'
+import { auth } from './auth'
 import { common } from './common'
 import { cv } from './cv'
 import { dashboard } from './dashboard'
@@ -15,13 +15,13 @@ import { nav } from './nav'
 import { profile } from './profile'
 import { ratings } from './ratings'
 import { recommendations } from './recommendations'
+import { server, serverStatus } from './server'
 import { skills } from './skills'
 import { validation } from './validation'
 
 export const en = {
   ...common,
   auth,
-  server,
   applications,
   assistant,
   cv,
@@ -37,6 +37,8 @@ export const en = {
   profile,
   ratings,
   recommendations,
+  server,
+  serverStatus,
   skills,
   validation,
 } as const

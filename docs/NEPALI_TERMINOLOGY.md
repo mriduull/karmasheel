@@ -57,6 +57,11 @@ change every use of it there. How the files work: [LOCALIZATION.md](LOCALIZATION
 | Save | सेभ गर्नुहोस् | | |
 | Example (sample content) | नमुना | | |
 | Rs. | रु. | | |
+| Verified employer | प्रमाणित रोजगारदाता | | |
+| Contact verified | सम्पर्क प्रमाणित | Clear that only the contact was checked, not the skills? | |
+| Matches 1 of 2 required skills | चाहिने 2 वटा सीपमध्ये 1 वटा मिल्छ | | |
+| Could strengthen your match | अझ राम्ररी मिल्न सक्छ | Does it sound like a promise of work? | |
+| Session expired | लग इनको समय सकियो | | |
 
 Decisions that need the team, not only a language reviewer:
 

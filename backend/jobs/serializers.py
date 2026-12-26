@@ -4,6 +4,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
+from config.api_messages import message, skill_reference
 from profiles.models import WorkerProfile
 from profiles.serializers import SkillTagSummarySerializer
 from taxonomy.serializers import SkillPhraseField
@@ -16,6 +17,10 @@ from taxonomy.services import (
 )
 
 from .models import JobPost
+
+
+def _skills_by_name(skills):
+    return [skill_reference(skill) for skill in sorted(set(skills), key=lambda skill: skill.name)]
 
 
 class JobPostSerializer(serializers.ModelSerializer):
@@ -181,14 +186,14 @@ class JobPostSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {
                     "application_deadline": (
-                        "Application deadline must be earlier than the scheduled start."
+                        message("job_deadline_after_start")
                     )
                 }
             )
 
         if category and subcategory and subcategory.category_id != category.id:
             raise serializers.ValidationError(
-                {"subcategory": "This subcategory does not belong to the selected category."}
+                {"subcategory": message("job_subcategory_mismatch")}
             )
 
         skill_input_fields = (
@@ -219,10 +224,8 @@ class JobPostSerializer(serializers.ModelSerializer):
                 ]
 
                 if invalid_skills:
-                    invalid_names = ", ".join(sorted({skill.name for skill in invalid_skills}))
-                    skill_errors[input_field] = (
-                        "Every job skill must belong to the selected subcategory. "
-                        f"Invalid skill(s): {invalid_names}."
+                    skill_errors[input_field] = message(
+                        "job_skills_outside_subcategory", skills=_skills_by_name(invalid_skills)
                     )
                     continue
             elif self.instance is not None and subcategory is not None:
@@ -232,10 +235,7 @@ class JobPostSerializer(serializers.ModelSerializer):
                 if getattr(self.instance, relation_name).exclude(
                     subcategory_id=subcategory.id
                 ).exists():
-                    skill_errors[input_field] = (
-                        "Supply a replacement skill list when changing the "
-                        "subcategory because existing skills belong elsewhere."
-                    )
+                    skill_errors[input_field] = message("job_skills_need_replacing")
 
         if final_skills and not skill_errors:
             for _, relation_name in skill_input_fields:
@@ -245,9 +245,10 @@ class JobPostSerializer(serializers.ModelSerializer):
                     )
             conflicts = final_skills["required_skills"] & final_skills["preferred_skills"]
             if conflicts:
-                names = ", ".join(sorted(skill.name for skill in conflicts))
                 field = next(f for f in ("preferred_skills_input", "required_skills_input") if f in attrs)
-                skill_errors[field] = f"A skill cannot be both required and preferred: {names}. Remove it from one list."
+                skill_errors[field] = message(
+                    "job_skills_in_both_lists", skills=_skills_by_name(conflicts)
+                )
 
         if skill_errors:
             raise serializers.ValidationError(skill_errors)
@@ -256,13 +257,13 @@ class JobPostSerializer(serializers.ModelSerializer):
 
     def validate_application_deadline(self, value):
         if value is not None and value <= timezone.now():
-            raise serializers.ValidationError("Application deadline cannot be in the past.")
+            raise serializers.ValidationError(message("job_deadline_past"))
 
         return value
 
     def validate_status(self, value):
         if self.instance is not None and self.instance.status == JobPost.Status.CLOSED and value == JobPost.Status.ACTIVE:
-            raise serializers.ValidationError("A closed job cannot be reopened.")
+            raise serializers.ValidationError(message("job_reopen_not_allowed"))
 
         return value
 

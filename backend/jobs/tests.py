@@ -1187,7 +1187,15 @@ class JobDetailContractTests(JobPostAPITestsBase):
                     self.assertEqual(closed.status_code, status.HTTP_200_OK)
                 else:
                     self.assertEqual(closed.status_code, status.HTTP_404_NOT_FOUND)
-                    self.assertEqual(closed.json(), {"detail": "Job not found."})
+                    self.assertEqual(
+                        closed.json(),
+                        {
+                            "detail": "Job not found.",
+                            "localization": [
+                                {"path": ["detail"], "code": "job_not_found", "params": {}}
+                            ],
+                        },
+                    )
 
     def test_non_owners_receive_only_public_fields(self):
         for viewer in ("other_employer", "worker", "anonymous"):

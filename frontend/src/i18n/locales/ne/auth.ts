@@ -28,19 +28,3 @@ export const auth: Translation<typeof en.auth> = {
     continueToLogin: 'लग इनमा जानुहोस्',
   },
 }
-
-export const server: Translation<typeof en.server> = {
-  phoneTaken: 'यो फोन नम्बरबाट पहिले नै खाता खोलिएको छ।',
-  phoneDigits: 'फोन नम्बर ठ्याक्कै 10 अङ्कको हुनुपर्छ।',
-  nameCharacters: "नाममा अक्षर, खाली ठाउँ र - ' . चिन्ह मात्र राख्न मिल्छ।",
-  nameTooLong: 'नाममा बढीमा 150 अक्षर लेख्न मिल्छ।',
-  emailInvalid: 'इमेल मिलेन। सही इमेल लेख्नुहोस्।',
-  fieldRequired: 'यो नभरी हुँदैन।',
-  fieldBlank: 'यो खाली छोड्न मिल्दैन।',
-  passwordTooShort: 'यो पासवर्ड धेरै छोटो छ। यसमा कम्तीमा 8 अक्षर हुनुपर्छ।',
-  passwordTooCommon: 'यो पासवर्ड धेरैले राख्ने खालको छ, अर्को राख्नुहोस्।',
-  passwordNumeric: 'पासवर्डमा अङ्क मात्र छ, अक्षर पनि राख्नुहोस्।',
-  passwordLikeUsername: 'पासवर्ड युजरनेमसँग धेरै मिल्छ, अर्को राख्नुहोस्।',
-  passwordLikeEmail: 'पासवर्ड इमेलसँग धेरै मिल्छ, अर्को राख्नुहोस्।',
-  passwordLikeName: 'पासवर्ड तपाईंको नामसँग धेरै मिल्छ, अर्को राख्नुहोस्।',
-}

@@ -1,12 +1,14 @@
 from rest_framework.permissions import BasePermission
 
+from config.api_messages import message
+
 from .models import User
 
 
 class IsWorker(BasePermission):
     """Allow access only to authenticated workers."""
 
-    message = "Only workers can perform this action."
+    message = message("workers_only")
 
     def has_permission(self, request, view):
         return bool(
@@ -19,7 +21,7 @@ class IsWorker(BasePermission):
 class IsEmployer(BasePermission):
     """Allow access only to authenticated employers."""
 
-    message = "Only employers can perform this action."
+    message = message("employers_only")
 
     def has_permission(self, request, view):
         return bool(

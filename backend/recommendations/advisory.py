@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 
 from django.conf import settings
 
+from config.api_messages import message, skill_reference
+
 from .services import evaluate_match, filter_candidate_jobs_for_worker
 
 MAX_SUGGESTED_SKILLS = 3
@@ -94,13 +96,10 @@ def rank_missing_skills(near_miss_results):
             skill=skills_by_id[skill_id],
             missing_frequency=missing_frequency[skill_id],
             required_frequency=required_frequency.get(skill_id, 0),
-            reason=(
-                f"Learning {skills_by_id[skill_id].name} could strengthen your match for "
-                + (
-                    "1 near-miss job that requires it."
-                    if missing_frequency[skill_id] == 1
-                    else f"{missing_frequency[skill_id]} near-miss jobs that require it."
-                )
+            reason=message(
+                "advisory_learn_skill",
+                skill=skill_reference(skills_by_id[skill_id]),
+                count=missing_frequency[skill_id],
             ),
             job_ids=job_ids_by_skill[skill_id],
         )

@@ -23,6 +23,8 @@ from pathlib import Path
 from django.core.files.base import ContentFile
 from PIL import Image, ImageCms
 
+from config.api_messages import message
+
 try:
     import fcntl
 except ImportError:  # Windows, which is supported for development only.
@@ -157,7 +159,7 @@ def _jpeg_coefficient_bytes_per_pixel(data):
     scan leaves out a channel.
     """
 
-    invalid = InvalidPhoto("The uploaded file is not a valid image.")
+    invalid = InvalidPhoto(message("photo_invalid"))
     position = 2
     sampling = progressive = None
     while True:
@@ -206,14 +208,14 @@ def _open_photo(data):
 
     photo_format = detect_photo_format(data[:16])
     if photo_format is None:
-        raise InvalidPhoto("The uploaded file is not a valid image.")
+        raise InvalidPhoto(message("photo_invalid"))
     if photo_format == "JPEG" and data.count(b"\xff\xda") > MAX_JPEG_SCANS:
-        raise InvalidPhoto("The uploaded file is not a valid image.")
+        raise InvalidPhoto(message("photo_invalid"))
     if (
         photo_format == "WEBP"
         and int.from_bytes(data[4:8], "little") + 8 > len(data)
     ):
-        raise InvalidPhoto("The uploaded file is not a valid image.")
+        raise InvalidPhoto(message("photo_invalid"))
 
     image = Image.open(BytesIO(data), formats=(photo_format,))
 
@@ -224,7 +226,7 @@ def _open_photo(data):
         or width * height > MAX_PHOTO_PIXELS
     ):
         raise InvalidPhoto(
-            "Profile photo dimensions must not exceed 4096 px or 16 megapixels."
+            message("photo_dimensions")
         )
     if photo_format == "JPEG":
         per_pixel = _jpeg_coefficient_bytes_per_pixel(data)
@@ -233,19 +235,17 @@ def _open_photo(data):
             # Rounded down, so that a photo of the size named here is accepted.
             limit = int(limit * 100) / 100
             raise InvalidPhoto(
-                f"Progressive JPG photos of this type must not exceed {limit:g} "
-                "megapixels. Upload a smaller photo, or save it as a standard JPG."
+                message("photo_progressive_too_large", megapixels=f"{limit:g}")
             )
     if photo_format == "WEBP" and width * height > MAX_WEBP_PIXELS:
         raise InvalidPhoto(
-            f"WebP photos must not exceed {MAX_WEBP_PIXELS / 1_000_000:g} megapixels. "
-            "Upload a smaller photo, or a JPG."
+            message("photo_webp_too_large", megapixels=f"{MAX_WEBP_PIXELS / 1_000_000:g}")
         )
 
     # Pillow reports a JPEG holding several pictures, as some phones write, as
     # MPO. Only its first picture is decoded, so it is an ordinary photo here.
     if image.format != "MPO" and getattr(image, "is_animated", False):
-        raise InvalidPhoto("Animated images are not supported. Upload a still photo.")
+        raise InvalidPhoto(message("photo_animated"))
     return image
 
 
@@ -323,9 +323,9 @@ def normalize_photo(data):
     """
 
     if len(data) > MAX_PHOTO_BYTES:
-        raise InvalidPhoto("Profile photo must be 2 MB or smaller.")
+        raise InvalidPhoto(message("photo_file_too_large"))
     if detect_photo_format(data[:16]) is None:
-        raise InvalidPhoto("The uploaded file is not a valid image.")
+        raise InvalidPhoto(message("photo_invalid"))
 
     with photo_decoding():
         image = None
@@ -347,7 +347,7 @@ def normalize_photo(data):
             # Malformed files make the parsers raise many unrelated exception
             # types. All of them mean the same thing here.
             logger.info("Refused unreadable photo: %s", type(exc).__name__)
-            raise InvalidPhoto("The uploaded file is not a valid image.") from exc
+            raise InvalidPhoto(message("photo_invalid")) from exc
         finally:
             # Free the pixels before the next photo gets its turn.
             if image is not None:
@@ -398,20 +398,20 @@ def normalize_photo_upload(upload):
     """Check ``upload`` and return the clean file to store in its place."""
 
     if upload.size > MAX_PHOTO_BYTES:
-        raise InvalidPhoto("Profile photo must be 2 MB or smaller.")
+        raise InvalidPhoto(message("photo_file_too_large"))
 
     content_type = getattr(upload, "content_type", "")
     if content_type not in PHOTO_CONTENT_TYPES.values():
-        raise InvalidPhoto("Upload a JPG, PNG, or WebP image.")
+        raise InvalidPhoto(message("photo_type"))
 
     upload.seek(0)
     data = upload.read()
     photo_format = detect_photo_format(data[:16])
     if photo_format is None:
-        raise InvalidPhoto("The uploaded file is not a valid image.")
+        raise InvalidPhoto(message("photo_invalid"))
     if PHOTO_CONTENT_TYPES[photo_format] != content_type:
-        raise InvalidPhoto("The image contents do not match the declared file type.")
+        raise InvalidPhoto(message("photo_type_mismatch"))
     if Path(upload.name).suffix.lower() not in PHOTO_EXTENSIONS[photo_format]:
-        raise InvalidPhoto("The image contents do not match the filename extension.")
+        raise InvalidPhoto(message("photo_name_mismatch"))
 
     return make_photo_file(normalize_photo(data))

@@ -7,6 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsEmployer, IsWorker
+from config.api_errors import coded_error
 
 from .models import EmployerProfile, WorkerProfile
 from .photo_storage import require_no_transaction
@@ -47,20 +48,14 @@ class WorkerProfileView(APIView):
         profile = self.get_object()
 
         if profile is None:
-            return Response(
-                {"detail": "Worker profile not found. Submit a POST request to create one."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return coded_error("worker_profile_not_created", status.HTTP_404_NOT_FOUND)
 
         serializer = WorkerProfileSerializer(profile, context={"request": request})
         return Response(serializer.data)
 
     def post(self, request):
         if self.get_object() is not None:
-            return Response(
-                {"detail": "Worker profile already exists."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return coded_error("worker_profile_exists", status.HTTP_400_BAD_REQUEST)
 
         serializer = WorkerProfileSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
@@ -72,10 +67,7 @@ class WorkerProfileView(APIView):
         profile = self.get_object()
 
         if profile is None:
-            return Response(
-                {"detail": "Worker profile not found. Submit a POST request to create one."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return coded_error("worker_profile_not_created", status.HTTP_404_NOT_FOUND)
 
         serializer = WorkerProfileSerializer(
             profile,
@@ -108,21 +100,10 @@ class WorkerProfileView(APIView):
             )
 
             if profile is None:
-                return Response(
-                    {"detail": "Worker profile not found."},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
+                return coded_error("worker_profile_not_found", status.HTTP_404_NOT_FOUND)
 
             if profile.applications.exists():
-                return Response(
-                    {
-                        "detail": (
-                            "Worker profile cannot be deleted while application "
-                            "history exists."
-                        )
-                    },
-                    status=status.HTTP_409_CONFLICT,
-                )
+                return coded_error("worker_profile_has_history", status.HTTP_409_CONFLICT)
 
             profile.delete()
 
@@ -147,10 +128,7 @@ class WorkerCVPreviewView(APIView):
         )
 
         if profile is None:
-            return Response(
-                {"detail": "Worker profile not found. Create your worker profile first."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
 
         html = render_worker_cv_html(profile)
         response = HttpResponse(html, content_type="text/html")
@@ -172,24 +150,12 @@ class WorkerCVPdfView(APIView):
         )
 
         if profile is None:
-            return Response(
-                {"detail": "Worker profile not found. Create your worker profile first."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
 
         try:
             pdf_bytes = render_worker_cv_pdf(profile)
         except CVRenderingUnavailable:
-            return Response(
-                {
-                    "detail": (
-                        "Your CV has Nepali or other special characters that PDF "
-                        "download can't show right now. You can still view your CV "
-                        "on this page."
-                    )
-                },
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
+            return coded_error("cv_pdf_unavailable", status.HTTP_503_SERVICE_UNAVAILABLE)
         except PhotoProcessingBusy as exc:
             raise PhotoServiceBusy from exc
         filename = f"cv-{slugify(profile.user.get_display_name()) or profile.user.id}.pdf"
@@ -217,20 +183,14 @@ class EmployerProfileView(APIView):
         profile = self.get_object()
 
         if profile is None:
-            return Response(
-                {"detail": "Employer profile not found. Submit a POST request to create one."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return coded_error("employer_profile_not_created", status.HTTP_404_NOT_FOUND)
 
         serializer = EmployerProfileSerializer(profile)
         return Response(serializer.data)
 
     def post(self, request):
         if self.get_object() is not None:
-            return Response(
-                {"detail": "Employer profile already exists."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return coded_error("employer_profile_exists", status.HTTP_400_BAD_REQUEST)
 
         serializer = EmployerProfileSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -241,10 +201,7 @@ class EmployerProfileView(APIView):
         profile = self.get_object()
 
         if profile is None:
-            return Response(
-                {"detail": "Employer profile not found. Submit a POST request to create one."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return coded_error("employer_profile_not_created", status.HTTP_404_NOT_FOUND)
 
         serializer = EmployerProfileSerializer(profile, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
@@ -270,21 +227,10 @@ class EmployerProfileView(APIView):
             )
 
             if profile is None:
-                return Response(
-                    {"detail": "Employer profile not found."},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
+                return coded_error("employer_profile_not_found", status.HTTP_404_NOT_FOUND)
 
             if profile.job_posts.exists():
-                return Response(
-                    {
-                        "detail": (
-                            "Employer profile cannot be deleted while job "
-                            "history exists."
-                        )
-                    },
-                    status=status.HTTP_409_CONFLICT,
-                )
+                return coded_error("employer_profile_has_history", status.HTTP_409_CONFLICT)
 
             profile.delete()
 

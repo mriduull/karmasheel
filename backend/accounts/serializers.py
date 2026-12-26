@@ -11,6 +11,7 @@ from rest_framework_simplejwt.serializers import (
     TokenRefreshSerializer,
 )
 
+from config.api_messages import message
 from profiles.models import EmployerProfile, WorkerProfile
 
 from .tokens import ValidatedRefreshToken
@@ -129,7 +130,7 @@ class RegisterSerializer(serializers.ModelSerializer):
     def validate_phone_number(self, value):
         if len(value) != 10 or not value.isascii() or not value.isdecimal():
             raise serializers.ValidationError(
-                "Phone number must contain exactly 10 digits."
+                message("phone_digits")
             )
 
         return value
@@ -139,13 +140,13 @@ class RegisterSerializer(serializers.ModelSerializer):
 
         if not is_personal_name(normalized):
             raise serializers.ValidationError(
-                "Name can only contain letters, spaces, hyphens, apostrophes and full stops."
+                message("name_characters")
             )
 
         # Normalizing can lengthen some Devanagari letters.
         if len(normalized) > MAX_FULL_NAME_LENGTH:
             raise serializers.ValidationError(
-                f"Name must be {MAX_FULL_NAME_LENGTH} characters or fewer."
+                message("name_too_long", max_length=MAX_FULL_NAME_LENGTH)
             )
 
         return normalized

@@ -360,7 +360,7 @@ export function JobForm({ mode, job }: JobFormProps) {
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 403) {
-          setFormError({ text: (t) => error.detail ?? t('jobForm.onlyVerified') })
+          setFormError({ text: (t) => (error.detail ? toBannerMessage(error, t) : t('jobForm.onlyVerified')) })
           return
         }
 

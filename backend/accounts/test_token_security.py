@@ -183,7 +183,7 @@ class RequestParsingTests(TokenSecurityTestsBase):
         response = self.client.post(self.login_url, {}, format="json")
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(set(response.data), {"username", "password"})
+        self.assertEqual(set(response.data), {"username", "password", "localization"})
         self.assertEqual(response.data["username"][0].code, "required")
 
 
@@ -263,7 +263,7 @@ class InvalidTokenTests(TokenSecurityTestsBase):
                 response = self.refresh(token)
 
                 self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
-                self.assertEqual(set(response.json()), {"detail", "code"})
+                self.assertEqual(set(response.json()) - {"localization"}, {"detail", "code"})
                 self.assertEqual(response.json()["code"], "token_not_valid")
                 self.assertIn("WWW-Authenticate", response.headers)
                 for internal in ("KeyError", "ValueError", "Traceback", "payload", "Exception"):
@@ -276,7 +276,7 @@ class InvalidTokenTests(TokenSecurityTestsBase):
                 response = self.client.post(self.logout_url, {"refresh": token}, format="json")
 
                 self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-                self.assertEqual(set(response.json()), {"detail"})
+                self.assertEqual(set(response.json()), {"detail", "localization"})
         self.assertFalse(BlacklistedToken.objects.exists())
 
     def test_unrelated_errors_are_not_reported_as_an_invalid_token(self):
@@ -406,7 +406,7 @@ class UserIdClaimTests(TokenSecurityTestsBase):
                 response = self.refresh(self.token("refresh", user_id))
 
                 self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
-                self.assertEqual(set(response.json()), {"detail", "code"})
+                self.assertEqual(set(response.json()) - {"localization"}, {"detail", "code"})
                 self.assertEqual(response.json()["code"], "token_not_valid")
 
     def test_logout_rejects_malformed_user_ids(self):

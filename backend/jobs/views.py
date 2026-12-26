@@ -7,6 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsEmployer
+from config.api_errors import coded_error
 from profiles.models import EmployerProfile, WorkerProfile
 
 from .permissions import IsVerifiedEmployer
@@ -26,27 +27,23 @@ def _parse_optional_float(request, param_name, *, min_value=None, max_value=None
     try:
         value = float(raw_value)
     except ValueError:
-        return None, Response(
-            {"detail": f"{param_name} must be a number."},
-            status=status.HTTP_400_BAD_REQUEST,
+        return None, coded_error(
+            "query_not_number", status.HTTP_400_BAD_REQUEST, name=param_name
         )
 
     if not math.isfinite(value):
-        return None, Response(
-            {"detail": f"{param_name} must be a finite number."},
-            status=status.HTTP_400_BAD_REQUEST,
+        return None, coded_error(
+            "query_not_finite", status.HTTP_400_BAD_REQUEST, name=param_name
         )
 
     if min_value is not None and value < min_value:
-        return None, Response(
-            {"detail": f"{param_name} must be at least {min_value}."},
-            status=status.HTTP_400_BAD_REQUEST,
+        return None, coded_error(
+            "query_too_small", status.HTTP_400_BAD_REQUEST, name=param_name, min_value=min_value
         )
 
     if max_value is not None and value > max_value:
-        return None, Response(
-            {"detail": f"{param_name} must be at most {max_value}."},
-            status=status.HTTP_400_BAD_REQUEST,
+        return None, coded_error(
+            "query_too_large", status.HTTP_400_BAD_REQUEST, name=param_name, max_value=max_value
         )
 
     return value, None
@@ -63,15 +60,13 @@ def _parse_optional_int(request, param_name, *, min_value=None):
     try:
         value = int(raw_value)
     except (TypeError, ValueError):
-        return None, Response(
-            {"detail": f"{param_name} must be an integer."},
-            status=status.HTTP_400_BAD_REQUEST,
+        return None, coded_error(
+            "query_not_integer", status.HTTP_400_BAD_REQUEST, name=param_name
         )
 
     if min_value is not None and value < min_value:
-        return None, Response(
-            {"detail": f"{param_name} must be at least {min_value}."},
-            status=status.HTTP_400_BAD_REQUEST,
+        return None, coded_error(
+            "query_too_small", status.HTTP_400_BAD_REQUEST, name=param_name, min_value=min_value
         )
 
     return value, None
@@ -134,12 +129,12 @@ class JobPostDetailView(APIView):
         job = self.get_object(pk)
 
         if job is None:
-            return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
+            return coded_error("job_not_found", status.HTTP_404_NOT_FOUND)
 
         is_owner = request.user.is_authenticated and self._is_owner(request, job)
 
         if job.status != JobPost.Status.ACTIVE and not is_owner:
-            return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
+            return coded_error("job_not_found", status.HTTP_404_NOT_FOUND)
 
         serializer_class = JobPostSerializer if is_owner else PublicJobPostSerializer
         serializer = serializer_class(job, context={"request": request})
@@ -149,13 +144,10 @@ class JobPostDetailView(APIView):
         job = self.get_object(pk)
 
         if job is None:
-            return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
+            return coded_error("job_not_found", status.HTTP_404_NOT_FOUND)
 
         if not self._is_owner(request, job):
-            return Response(
-                {"detail": "Only the owning employer can update this job."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+            return coded_error("job_update_owner_only", status.HTTP_403_FORBIDDEN)
 
         serializer = JobPostSerializer(job, data=request.data, partial=partial, context={"request": request})
         serializer.is_valid(raise_exception=True)
@@ -183,27 +175,13 @@ class JobPostDetailView(APIView):
             )
 
             if job is None:
-                return Response(
-                    {"detail": "Job not found."},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
+                return coded_error("job_not_found", status.HTTP_404_NOT_FOUND)
 
             if not self._is_owner(request, job):
-                return Response(
-                    {"detail": "Only the owning employer can delete this job."},
-                    status=status.HTTP_403_FORBIDDEN,
-                )
+                return coded_error("job_delete_owner_only", status.HTTP_403_FORBIDDEN)
 
             if job.applications.exists():
-                return Response(
-                    {
-                        "detail": (
-                            "Job cannot be deleted while application history "
-                            "exists. Close the job instead."
-                        )
-                    },
-                    status=status.HTTP_409_CONFLICT,
-                )
+                return coded_error("job_has_history", status.HTTP_409_CONFLICT)
 
             job.delete()
 
@@ -238,9 +216,8 @@ class ActiveJobBrowseView(APIView):
         if work_type == "":
             work_type = None
         elif work_type is not None and work_type not in JobPost.WorkType.values:
-            return Response(
-                {"detail": "work_type is not a valid choice."},
-                status=status.HTTP_400_BAD_REQUEST,
+            return coded_error(
+                "query_not_a_choice", status.HTTP_400_BAD_REQUEST, name="work_type"
             )
 
         max_distance_km, error_response = _parse_optional_float(request, "max_distance_km", min_value=0)
@@ -256,10 +233,7 @@ class ActiveJobBrowseView(APIView):
             return error_response
 
         if (latitude is None) != (longitude is None):
-            return Response(
-                {"detail": "latitude and longitude must be supplied together."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return coded_error("query_coordinates_incomplete", status.HTTP_400_BAD_REQUEST)
 
         if latitude is not None and longitude is not None:
             jobs = filter_active_jobs(
@@ -282,16 +256,7 @@ class ActiveJobBrowseView(APIView):
                 or worker_profile.latitude is None
                 or worker_profile.longitude is None
             ):
-                return Response(
-                    {
-                        "detail": (
-                            "max_distance_km requires latitude and longitude "
-                            "query parameters or a worker profile with both "
-                            "coordinates."
-                        )
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+                return coded_error("query_distance_needs_location", status.HTTP_400_BAD_REQUEST)
 
             if worker_profile is not None:
                 jobs = filter_active_jobs_for_worker(
@@ -322,13 +287,10 @@ class JobCandidatesView(APIView):
         job = JobPost.objects.filter(pk=pk).select_related("employer").first()
 
         if job is None:
-            return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
+            return coded_error("job_not_found", status.HTTP_404_NOT_FOUND)
 
         if job.employer.user_id != request.user.id:
-            return Response(
-                {"detail": "Only the owning employer can view candidates for this job."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+            return coded_error("job_candidates_owner_only", status.HTTP_403_FORBIDDEN)
 
         max_distance_km, error_response = _parse_optional_float(request, "max_distance_km", min_value=0)
 

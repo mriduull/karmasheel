@@ -92,8 +92,8 @@ export function RecommendationCard({ rank, result, header, footer }: Recommendat
           </div>
 
           <MutualFitBadge score={result.reciprocal_preference_score} />
-          <ReasonsList reasons={result.reasons} />
-          <WarningsList warnings={result.warnings} />
+          <ReasonsList reasons={result.reasons} codes={result.reason_codes} />
+          <WarningsList warnings={result.warnings} codes={result.warning_codes} />
         </div>
       )}
 

@@ -10,6 +10,8 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Avg, Count
 
+from config.api_messages import message
+
 from .models import Application, Rating
 
 WORKER_ALLOWED_TRANSITIONS = {
@@ -63,7 +65,7 @@ def transition_application_status(application, new_status, *, actor):
             .get(pk=application.pk)
         )
     except Application.DoesNotExist:
-        raise ValidationError("Application no longer exists.")
+        raise ValidationError(message("application_gone"))
 
     current_status = locked_application.status
 
@@ -72,11 +74,15 @@ def transition_application_status(application, new_status, *, actor):
     elif actor.id == locked_application.job.employer.user_id:
         allowed_targets = EMPLOYER_ALLOWED_TRANSITIONS.get(current_status, set())
     else:
-        raise ValidationError("You are not a participant in this application.")
+        raise ValidationError(message("application_not_participant"))
 
     if new_status not in allowed_targets:
         raise ValidationError(
-            f"Cannot transition application from {current_status} to {new_status}."
+            message(
+                "application_transition_not_allowed",
+                from_status=str(current_status),
+                to_status=str(new_status),
+            )
         )
 
     locked_application.status = new_status
@@ -110,7 +116,7 @@ def submit_rating(application, *, reviewer, score, review_text=""):
     """
 
     if application.status != Application.Status.COMPLETED:
-        raise ValidationError("Only completed applications can be rated.")
+        raise ValidationError(message("rating_not_completed"))
 
     if reviewer.id == application.worker.user_id:
         direction = Rating.Direction.WORKER_TO_EMPLOYER
@@ -119,10 +125,10 @@ def submit_rating(application, *, reviewer, score, review_text=""):
         direction = Rating.Direction.EMPLOYER_TO_WORKER
         reviewed_user = application.worker.user
     else:
-        raise ValidationError("You are not a participant in this application.")
+        raise ValidationError(message("application_not_participant"))
 
     if Rating.objects.filter(application=application, direction=direction).exists():
-        raise ValidationError("You have already rated this application.")
+        raise ValidationError(message("rating_duplicate"))
 
     try:
         return Rating.objects.create(
@@ -134,7 +140,7 @@ def submit_rating(application, *, reviewer, score, review_text=""):
             review_text=review_text,
         )
     except IntegrityError:
-        raise ValidationError("You have already rated this application.")
+        raise ValidationError(message("rating_duplicate"))
 
 
 def get_rating_summary(user):
