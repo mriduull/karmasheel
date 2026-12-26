@@ -210,6 +210,7 @@ IDs before enforcing case-insensitive uniqueness. Resolve the flagged
 labels and rerun the migration if needed. Existing profile and job links
 keep their IDs. If local skill embeddings are enabled, rebuild the local
 index with `python backend/manage.py build_embedding_index --corpus local_skill`.
+For an existing database, follow [INTEGRATION_ROLLOUT.md](INTEGRATION_ROLLOUT.md).
 Never run `seed_demo` or pass its `--force` flag against production.
 
 The public taxonomy lists support gzip and ETag revalidation. Every request
@@ -222,7 +223,7 @@ and 20 worker profile writes. A limited request returns HTTP 429 and a
 Limits use the authenticated user ID or the anonymous client's IP. Set
 `API_NUM_PROXIES` only when the trusted proxy chain sets `X-Forwarded-For`
 correctly. The default of zero uses the socket peer, so anonymous users
-behind a proxy can share a budget. The default cache is local to each
+behind a proxy can share a budget. **Set it for production.** The default cache is local to each
 process and resets on restart.
 
 Start:

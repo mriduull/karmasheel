@@ -87,8 +87,8 @@ Log in at `http://127.0.0.1:8000/admin/` as `demo_admin` / `DemoPass123!`.
   Operation" through the skill-normalization pipeline. Demonstrate
   **"Resolve using best candidate and create alias"** or **"Reject
   selected unmatched terms"**.
-- Open **Taxonomy > Skill tags** to browse the seeded 12 categories,
-  53 subcategories, and more than 300 standardized skills with English and
+- Open **Taxonomy > Skill tags** to browse the seeded 15 categories,
+  61 subcategories, and more than 370 standardized skills with English and
   Romanized-Nepali aliases (e.g. search "ghar wiring" to find it aliased to
   "House Wiring").
 

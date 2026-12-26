@@ -160,7 +160,7 @@ Each concept yields one passage per label, alias and distinct description field.
 
 | Corpus | Concepts | Passages | On disk |
 |---|---|---|---|
-| `local_skill` (active skills, names and aliases) | 330 | 766 | 1.4 MB |
+| `local_skill` (active skills, names and aliases) | 376 | 912 | 1.6 MB |
 | `esco_skill` (ESCO 1.2.1) | 13,939 | 115,537 | 206 MB |
 | `esco_occupation` (ESCO 1.2.1) | 3,039 | 36,679 | 67 MB |
 
