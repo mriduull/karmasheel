@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 from unittest import skipUnless
 from unittest.mock import patch
@@ -512,12 +513,86 @@ class ServiceTests(TestCase):
         permit = route_service._authorize(plan)
         self.assertIsNotNone(permit)
         self.assertIsNone(route_service._authorize(plan))
-        for wrong in (None, permit + timedelta(microseconds=1)):
+        for wrong in (None, uuid.uuid4(), plan.request_id):
             finish(wrong)
             self.assertEqual((self.credits(), RouteClaim.objects.count()), ([2], 1))
         self.assertIsNone(RouteRequest.objects.get().finished_at)
         finish(permit)
         self.assertEqual(self.credits(), [0])
+
+    def reserve(self, *pairs):
+        pairs = [(route_service._rounded(origin), route_service._rounded(target)) for origin, target in pairs]
+        keys = {pair: route_service._pair_key(pair, route_service.TravelMode.WALK) for pair in pairs}
+        return route_service._begin(keys)[2], keys
+
+    def claim(self, plan, origin, destination):
+        """A claim as another lookup would make it, but owned by this request."""
+
+        pair = route_service._rounded(origin), route_service._rounded(destination)
+        RouteClaim.objects.create(
+            key=route_service._pair_key(pair, route_service.TravelMode.WALK), request_id=plan.request_id,
+            origin_key=route_service._point_key(pair[0]), destination_key=route_service._point_key(pair[1]))
+
+    def test_permission_needs_exactly_the_claims_of_the_plan(self):
+        def lose(plan):
+            RouteClaim.objects.filter(request_id=plan.request_id).first().delete()
+
+        def swap(*other):
+            return lambda plan: (lose(plan), self.claim(plan, *other))
+
+        def give_away(plan):
+            other, _ = self.reserve((C, Z))
+            RouteClaim.objects.filter(pk=RouteClaim.objects.filter(
+                request_id=plan.request_id).first().pk).update(request_id=other.request_id)
+
+        for shape, pairs in (("route", [(A, X)]), ("matrix", [(A, X), (A, Y), (B, X), (B, Y)])):
+            for name, change in {
+                "another pair": swap(C, Z), "the way back": swap(X, A), "missing": lose,
+                "additional": lambda plan: self.claim(plan, C, Z), "owned by another request": give_away,
+                "same pair, other places": lambda plan: RouteClaim.objects.filter(
+                    request_id=plan.request_id).update(origin_key="0" * 64),
+            }.items():
+                with self.subTest(name, shape=shape):
+                    RouteRequest.objects.all().delete()
+                    plan, _ = self.reserve(*pairs)
+                    change(plan)
+                    self.assertIsNone(route_service._authorize(plan))
+                    request = RouteRequest.objects.get(pk=plan.request_id)
+                    self.assertEqual((request.credits, request.authorized_at), (0, None))
+            with self.subTest("unchanged", shape=shape):
+                RouteRequest.objects.all().delete()
+                self.assertIsNotNone(route_service._authorize(self.reserve(*pairs)[0]))
+
+    def test_a_lookup_whose_claims_were_exchanged_sends_nothing(self):
+        def exchange():
+            plan = RouteRequest.objects.get(finished_at=None)
+            RouteClaim.objects.filter(request=plan).first().delete()
+            plan.request_id = plan.pk
+            self.claim(plan, C, Z)
+
+        for look_up in (self.route, lambda: self.matrix([A, B], [X, Y])):
+            with self.after_reserving(exchange):
+                self.assertEqual(look_up().status, RouteStatus.RESERVATION_LOST)
+        self.assertEqual((self.provider.requests, self.credits()), ([], [0, 0]))
+
+    def test_a_permit_belongs_to_one_reservation(self):
+        plans = [self.reserve((A, X)), self.reserve((B, Y))]
+        permits = [route_service._authorize(plan) for plan, _ in plans]
+        self.assertEqual(len(set(RouteRequest.objects.values_list("authorized_at", flat=True))), 1)
+        self.assertNotEqual(permits[0], permits[1])
+
+        def finish(number, permit, status=RouteStatus.DISABLED):
+            plan, keys = plans[number]
+            route_service._finish(plan, permit, keys, status, {})
+            return [RouteRequest.objects.get(pk=plan.request_id).credits for plan, _ in plans]
+
+        self.assertEqual(finish(0, permits[1]), [2, 2])
+        self.assertEqual(finish(1, permits[0]), [2, 2])
+        self.assertFalse(RouteRequest.objects.exclude(finished_at=None).exists())
+        self.assertEqual(finish(0, permits[0]), [0, 2])
+        self.assertEqual(finish(1, permits[0]), [0, 2])  # used, and not its own
+        self.assertEqual(finish(1, permits[1], RouteStatus.TIMEOUT), [0, 2])
+        self.assertEqual(finish(1, permits[1]), [0, 2])
 
     def test_suspended_after_the_permission(self):
         """The row survives, and the request counts in full once it is finished."""

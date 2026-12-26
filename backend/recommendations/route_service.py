@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import logging
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -84,6 +85,7 @@ class _Plan:
     origins: list
     destinations: list
     missing: list
+    claims: frozenset  # (key, origin key, destination key) of every missing pair
     base_credits: int
 
 
@@ -249,32 +251,34 @@ def _begin(keys):
             lease_expires_at=now + timedelta(seconds=_lease_seconds()),
         )
         claims.delete()  # left behind by a request whose lease has ended
+        claimed = frozenset((keys[pair], _point_key(pair[0]), _point_key(pair[1])) for pair in missing)
         RouteClaim.objects.bulk_create(
-            RouteClaim(key=keys[pair], origin_key=_point_key(pair[0]), destination_key=_point_key(pair[1]),
-                       request=request)
-            for pair in missing
+            RouteClaim(key=key, origin_key=origin, destination_key=destination, request=request)
+            for key, origin, destination in claimed
         )
-    return RouteStatus.OK, known, _Plan(request.pk, origins, destinations, missing, base)
+    return RouteStatus.OK, known, _Plan(request.pk, origins, destinations, missing, claimed, base)
 
 
 def _authorize(plan):
     """Allow the request of this plan to be sent, once. Return a permit, or ``None``.
 
-    Refused if the reservation is gone, too old, used or finished, or if any of its
-    claims was taken over or deleted. The permit is needed to finish the request.
+    Refused if the reservation is gone, too old, used or finished, or if its claims
+    are not exactly those of the plan. The permit is needed to finish the request.
     """
 
     with _gate():
         now = _now()
         unused = RouteRequest.objects.filter(pk=plan.request_id, authorized_at=None, finished_at=None)
-        if RouteClaim.objects.filter(request_id=plan.request_id).count() == len(plan.missing) and (
+        owned = RouteClaim.objects.filter(request_id=plan.request_id)
+        permit = uuid.uuid4()
+        if set(owned.values_list("key", "origin_key", "destination_key")) == plan.claims and (
             unused.filter(lease_expires_at__gt=now).update(
-                authorized_at=now, lease_expires_at=now + timedelta(seconds=_lease_seconds()))
+                authorized_at=now, permit=permit, lease_expires_at=now + timedelta(seconds=_lease_seconds()))
         ):
-            return now
+            return permit
         # It can never be authorized from now on, so nothing was or will be sent.
         if unused.update(finished_at=now, credits=0, outcome=RouteStatus.RESERVATION_LOST.value):
-            RouteClaim.objects.filter(request_id=plan.request_id).delete()
+            owned.delete()
         return None
 
 
@@ -290,7 +294,7 @@ def _finish(plan, permit, keys, status, answers):
             now = _now()
             # Without isnull, a permit of None would match a request never authorized.
             request = RouteRequest.objects.get(
-                pk=plan.request_id, authorized_at=permit, authorized_at__isnull=False, finished_at=None)
+                pk=plan.request_id, permit=permit, permit__isnull=False, finished_at=None)
             if status in NOT_SENT:
                 request.credits = 0
             elif answers:

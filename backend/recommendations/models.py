@@ -58,6 +58,8 @@ class RouteRequest(models.Model):
     reserved_at = models.DateTimeField()
     lease_expires_at = models.DateTimeField()
     authorized_at = models.DateTimeField(null=True)
+    # Random, made when the request is authorized. Whoever knows it may finish it.
+    permit = models.UUIDField(null=True, unique=True)
     finished_at = models.DateTimeField(null=True)
 
 

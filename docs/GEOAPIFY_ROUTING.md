@@ -89,10 +89,10 @@ in any 24 hours, 2 requests a second and 2 at the same time.
 
 0. **Life of a reservation:** reserved, authorized, finished. Each step happens once.
    The permission is given just before sending, and only if the reservation still
-   exists, is younger than the timeout plus 30 seconds, and still owns all its claims.
+   exists, is younger than the timeout plus 30 seconds, and owns exactly its claims.
    Otherwise the lookup ends with `reservation_lost`, sends nothing and costs nothing.
-   Only the holder of the permission can finish the request; a second time changes
-   nothing.
+   The permission is a random token for this one reservation. Only its holder can
+   finish the request; a second time changes nothing.
 1. **Reserved before sending:** the base cost of the matrix that is sent, and for
    each of its pairs `1 + floor(3 x straight line / 500 km)` for the surcharge.
 2. **Corrected afterwards**, from the distances in the answer, down or up.
