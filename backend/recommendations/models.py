@@ -106,9 +106,8 @@ class CommuteUse(models.Model):
     checks the current state every time.
     """
 
-    class Context(models.TextChoices):
+    class Context(models.TextChoices):  # routing for employers is retired
         WORKER = "worker"
-        EMPLOYER = "employer"
 
     worker = models.ForeignKey("profiles.WorkerProfile", on_delete=models.CASCADE, related_name="+")
     job = models.ForeignKey("jobs.JobPost", on_delete=models.CASCADE, related_name="+")

@@ -161,13 +161,14 @@ In all of these nothing was sent, and every number is null.
 
 ## Commutes of workers
 
-`worker_commutes(user, job_ids)` and `employer_commutes(user, job_id, worker_ids)` in
-`recommendations/commute_service.py` take a user and record IDs, never coordinates.
+`worker_commutes(user, job_ids)` in `recommendations/commute_service.py` takes a worker's user and
+job IDs, never coordinates.
 `recommendations/ranking.py` uses `plan_commutes`, `cached_commutes` and `look_up_commutes`, which
 work like `worker_commutes` and also stop if anything else that a ranking uses has changed.
-`employer_commutes` is used by the evaluation below and by nothing in the application: employers
-only see what workers confirm themselves (`ROAD_MATCHING_INTEGRATION.md`, section 5). All refuse jobs of employers who are inactive or not verified, and workers who are not
-available. For workers they also refuse jobs whose deadline has passed or that they have applied to.
+There is no routing for employers: they only see what workers confirm themselves
+(`ROAD_MATCHING_INTEGRATION.md`, section 5). All refuse jobs of employers who are inactive or not
+verified, workers who are not available, and jobs whose deadline has passed or that the worker has
+applied to.
 
 ### Permission
 
@@ -205,10 +206,10 @@ Without permission there is no commute and no number. That must never lower a sc
 ### Measurements and links
 
 A measurement (`CachedRoute`) belongs to nobody, and workers with the same rounded
-home share it. `CommuteUse` links one worker, one job and one side to it, with the
+home share it. `CommuteUse` links one worker and one job to it, with the
 agreement, the way of travelling and the revisions it was based on. It has no
 coordinates, only a fingerprint of the whole basis with both exact places, made with
-`ROUTE_CACHE_HMAC_KEY` and different for each worker, job and side. Neither is a permission: every lookup checks the current state, also
+`ROUTE_CACHE_HMAC_KEY` and different for each worker and job. Neither is a permission: every lookup checks the current state, also
 when the answer is in the cache.
 
 `RoutingRevision` counts changes of the location or way of travelling of a worker, of
@@ -224,14 +225,14 @@ The permission, the owner, the state and the revisions are checked:
 
 1. before the lookup;
 2. in the transaction that allows the request, with the rows locked. If anything
-   changed, nothing is sent. Other workers of the same matrix then get
+   changed, nothing is sent. Other jobs of the same matrix then get
    `reservation_lost`;
 3. in the transaction that accepts the answer, with the rows locked again. If something
    changed, the answer is dropped (`changed`, or the new reason), together with the
    link of exactly this basis. The link of a newer lookup stays.
 
 Rows are locked in one order: workers, permissions, jobs, the profiles of the employers
-(for the employer side, only the one who asks), then the accounts of everybody involved, then the gate of the ledger;
+of these jobs, then the accounts of everybody involved, then the gate of the ledger;
 rows of one kind in the order of their IDs. A withdrawal, or the end of an account or of
 an employer's verification, therefore either ends before the permission to send, and nothing is sent, or
 waits until it has been given. An application locks its worker, job, employer and accounts in
@@ -252,20 +253,15 @@ sending, normally a moment, comes too late as well; so does one during the suspe
 described under "Duplicates and crashes". The result is then not used, but Geoapify
 has received the rounded location. Its own storage is outside our control.
 
-### Two sides
+### Rounding
 
-| Side | Home | Job |
-|---|---|---|
-| Worker | 0.001 degrees, about 100 m | 0.001 degrees |
-| Employer | 0.01 degrees, about 1 km | 0.001 degrees |
+Homes and jobs are rounded to 0.001 degrees, about 100 m, before the cache is asked and before
+anything is sent. **A rounded home is not anonymous.** In a village it can mean one house, and
+distances to several jobs narrow it down further. So results are only for the worker themselves.
 
-Homes are rounded before the cache is asked and before anything is sent. The side is
-part of the cache key, so the two never share a result, even for the same point.
-
-**A rounded home is not anonymous.** In a village it can mean one house, and distances
-to several jobs narrow it down further. No result of the
-employer side may be shown to anybody, and the notice does not cover it for real workers. The distances that employers already see
-today are a separate open problem (see DEPLOYMENT.md).
+**Retired:** until 3E.3-R2 there was also an employer side, with homes rounded to 0.01 degrees (about
+1 km) and its own cache keys. `recommendations/0008` deletes what it stored. The keys of worker
+results are unchanged, so these stay valid.
 
 ## Evaluation
 
@@ -286,9 +282,15 @@ The dry run uses a fake provider. **Its distances and times are made up.**
 | Single routes: 4 modes, a short and a long way | 8 | 8 | 16 |
 | Matrix 1 x 2 of the same pairs, 4 modes | 4 | 8 | 16 |
 | `worker_commutes`: 1 driver, 2 jobs | 1 | 2 | 4 |
-| `employer_commutes`: 1 job, one worker for each mode | 4 | 4 | 8 |
+| `worker_commutes`: 1 job, 4 workers with one mode each | 4 | 4 | 8 |
 | Cache, transit, unspecified, no consent, withdrawn consent | 0 | 0 | 0 |
 | **Total** | **17** | **22** | **44** of at most 50 |
+
+**The live run of 3D had an earlier plan.** Its last four requests are called `employer-*` in the
+report and its database. They measured the retired employer side: one job, homes rounded to about
+1 km. They say nothing about what the application does now. The report is kept unchanged. Today's
+plan asks for the same four pairs as the workers themselves (`commute-*`, homes rounded to about
+100 m). It has only been run offline.
 
 About 22 credits are expected to be billed. Only the dashboard of Geoapify shows it.
 
@@ -305,5 +307,5 @@ About 22 credits are expected to be billed. Only the dashboard of Geoapify shows
 
 The report holds distance, duration, speed, snapping, HTTP status, latency, the
 differences between the two APIs, cache results and credits. It has no key, no request
-and no raw answer. For `worker` and `employer`, the places are rounded before they are
+and no raw answer. For `worker` and `commute`, the places are rounded before they are
 sent, as for real commutes, so `times_straight_line` and snapping are less exact there.

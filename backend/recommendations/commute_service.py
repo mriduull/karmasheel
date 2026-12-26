@@ -10,9 +10,8 @@ in the transaction that accepts the result, also one from the cache. For a ranki
 everything else that it uses is compared as well (``WorkerPlan``). A request that
 was sent cannot be called back; its result is then thrown away.
 
-``employer_commutes`` is not used by the application: employers get no routing, only what
-workers confirm themselves (applications/commute_confirmations.py). It remains for the
-evaluation with made-up people. The notice that workers agree to does not cover it.
+Nothing here routes for an employer. They get no routing, only what workers confirm
+themselves (applications/commute_confirmations.py).
 """
 
 import logging
@@ -41,12 +40,12 @@ from .models import CommuteUse, RoutingRevision
 
 logger = logging.getLogger(__name__)
 
-Context = CommuteUse.Context
+# Part of the keys of stored routes and of the links. There is no other one.
+CONTEXT = CommuteUse.Context.WORKER.value
 
-# Degrees. 0.001 is about 100 metres and 0.01 about 1 kilometre in Nepal. The place
-# of a job is not private; it is rounded so that more lookups share a result.
-HOME_GRID = {Context.WORKER: Decimal("0.001"), Context.EMPLOYER: Decimal("0.01")}
-JOB_GRID = Decimal("0.001")
+# Degrees, about 100 metres in Nepal. The place of a job is not private; it is rounded so
+# that more lookups share a result.
+GRID = Decimal("0.001")
 
 
 class CommuteStatus(StrEnum):
@@ -70,7 +69,6 @@ class _Basis:
     does: a keyed fingerprint of both exact places, only for this worker and job.
     """
 
-    context: Context
     user_id: int
     worker_id: int
     job_id: int
@@ -85,14 +83,14 @@ class _Basis:
     @property
     def fingerprint(self):
         return route_service._fingerprint("basis", self.places, *map(str, (
-            self.context.value, self.user_id, self.consent_id, self.worker_revision, self.job_revision,
+            CONTEXT, self.user_id, self.consent_id, self.worker_revision, self.job_revision,
             self.mode.value, self.key,
         )))
 
     @property
     def key(self):
         pair = route_service._rounded(self.home), route_service._rounded(self.workplace)
-        return route_service._pair_key(pair, self.mode, self.context.value)
+        return route_service._pair_key(pair, self.mode, CONTEXT)
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,20 +115,17 @@ def worker_commutes(user, job_ids, *, transport=None):
     """The commutes of this worker to active jobs, in the given order."""
 
     worker_id = WorkerProfile.objects.filter(user_id=user.pk).values_list("pk", flat=True).first()
-    return _commutes(Context.WORKER, user, [(worker_id, job_id) for job_id in job_ids], transport)
-
-
-def employer_commutes(user, job_id, worker_ids, *, transport=None):
-    """The commutes of these workers to an active job of this verified employer.
-
-    The caller must pass only workers whom this employer may see for the job anyway.
-    Homes are rounded to about 1 km. Workers who travel in different ways need one
-    request for each way, so at most four, each within the usual limits.
-
-    Not for real workers: see the top of this file.
-    """
-
-    return _commutes(Context.EMPLOYER, user, [(worker_id, job_id) for worker_id in worker_ids], transport)
+    pairs = [(worker_id, job_id) for job_id in job_ids]
+    try:
+        bases = _bases(user.pk, pairs)
+    except Error as error:
+        logger.warning("Commutes could not be checked: %s", type(error).__name__)
+        bases = dict.fromkeys(pairs, RouteStatus.UNAVAILABLE)
+    known = {pair: Commute(*pair, basis) for pair, basis in bases.items() if not isinstance(basis, _Basis)}
+    allowed = {pair: basis for pair, basis in bases.items() if isinstance(basis, _Basis)}
+    if allowed:
+        known.update(_look_up(user.pk, allowed, transport))
+    return [known[pair] for pair in pairs]
 
 
 def is_current(commute):
@@ -140,7 +135,7 @@ def is_current(commute):
         return False
     basis = commute.basis
     pair = basis.worker_id, basis.job_id
-    return _bases(basis.context, basis.user_id, [pair])[pair] == basis
+    return _bases(basis.user_id, [pair])[pair] == basis
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,7 +184,7 @@ def plan_commutes(worker, job_ids):
 
     pairs = [(worker.pk, job_id) for job_id in job_ids]
     return WorkerPlan(
-        worker.user_id, worker.pk, _bases(Context.WORKER, worker.user_id, pairs), _inputs(pairs))
+        worker.user_id, worker.pk, _bases(worker.user_id, pairs), _inputs(pairs))
 
 
 def cached_commutes(plan, job_ids):
@@ -208,7 +203,7 @@ def cached_commutes(plan, job_ids):
         return {}
     bases = {pair: bases[pair] for pair in routes}
     found = {pair: _commute(pair, route, bases[pair]) for pair, route in routes.items()}
-    accepted = _accept(Context.WORKER, plan.user_id, bases, found, plan.inputs)
+    accepted = _accept(plan.user_id, bases, found, plan.inputs)
     return {job_id: commute for (_, job_id), commute in accepted.items()}
 
 
@@ -219,8 +214,7 @@ def look_up_commutes(plan, job_ids, *, transport=None, sent=None):
     """
 
     bases = {pair: plan.bases[pair] for pair in plan.pairs(job_ids)}
-    mode = next(iter(bases.values())).mode
-    found = _look_up(Context.WORKER, plan.user_id, mode, bases, transport, plan.inputs, sent)
+    found = _look_up(plan.user_id, bases, transport, plan.inputs, sent)
     return {job_id: commute for (_, job_id), commute in found.items()}
 
 
@@ -229,7 +223,7 @@ def recheck(plan):
 
     pairs = list(plan.bases)
     try:
-        bases, inputs = _bases(Context.WORKER, plan.user_id, pairs), _inputs(pairs)
+        bases, inputs = _bases(plan.user_id, pairs), _inputs(pairs)
     except Error as error:
         logger.warning("Commutes could not be checked: %s", type(error).__name__)
         return {job_id: RouteStatus.UNAVAILABLE for _, job_id in pairs}
@@ -283,56 +277,38 @@ def prune_uses(limit=1000):
         return CommuteUse.objects.filter(pk__in=ids).delete()[0]
 
 
-def _commutes(context, user, pairs, transport):
-    known = {}
-    try:
-        bases = _bases(context, user.pk, pairs)
-    except Error as error:
-        logger.warning("Commutes could not be checked: %s", type(error).__name__)
-        bases = dict.fromkeys(pairs, RouteStatus.UNAVAILABLE)
-
-    by_mode = {}
-    for pair, basis in bases.items():
-        if isinstance(basis, _Basis):
-            by_mode.setdefault(basis.mode, {})[pair] = basis
-        else:
-            known[pair] = Commute(*pair, basis)
-    for mode, group in by_mode.items():
-        known.update(_look_up(context, user.pk, mode, group, transport))
-    return [known[pair] for pair in pairs]
-
-
 def _commute(pair, route, basis):
     return Commute(
         *pair, route.status, route.distance_metres, route.duration_seconds, route.snapped_metres,
         route.from_cache, basis)
 
 
-def _look_up(context, user_id, mode, bases, transport, inputs=None, sent=None):
+def _look_up(user_id, bases, transport, inputs=None, sent=None):
+    """At most one request, from the home of one worker to all these jobs."""
+
     pairs = list(bases)
 
     def unchanged():
-        return _locked_bases(context, user_id, pairs) == bases and (
+        return _locked_bases(user_id, pairs) == bases and (
             inputs is None or _hold_skills(pairs) and _inputs(pairs) == {pair: inputs[pair] for pair in pairs}
         )
 
     def still_open():
-        return context is not Context.WORKER or not _late_jobs({job_id for _, job_id in pairs})
+        return not _late_jobs({job_id for _, job_id in pairs})
 
-    # One side is always a single point.
-    homes = list(dict.fromkeys(basis.home for basis in bases.values()))
+    # Of one worker, so there is one home and one way of travelling.
+    (home, mode), = {(basis.home, basis.mode) for basis in bases.values()}
     places = list(dict.fromkeys(basis.workplace for basis in bases.values()))
     result = route_service.guarded_matrix(
-        homes, places, mode, transport=transport, scope=context.value, check=unchanged,
+        [home], places, mode, transport=transport, scope=CONTEXT, check=unchanged,
         final_check=still_open, sent=sent,
     )
-    row_of = {home: row for row, home in enumerate(homes)}
     column_of = {place: column for column, place in enumerate(places)}
     found = {}
     for pair, basis in bases.items():
-        route = result.routes[row_of[basis.home]][column_of[basis.workplace]] if result.routes else None
+        route = result.routes[0][column_of[basis.workplace]] if result.routes else None
         found[pair] = Commute(*pair, result.status) if route is None else _commute(pair, route, basis)
-    return _accept(context, user_id, bases, found, inputs)
+    return _accept(user_id, bases, found, inputs)
 
 
 def _hold_skills(pairs):
@@ -357,7 +333,7 @@ def _hold_skills(pairs):
         return [row[0] for row in cursor.fetchall()] == ids
 
 
-def _accept(context, user_id, bases, found, inputs=None):
+def _accept(user_id, bases, found, inputs=None):
     """Keep only results whose basis is still the same, and store what they use.
 
     If only other ``inputs`` have changed, the measurement stays stored, because it was paid
@@ -371,7 +347,7 @@ def _accept(context, user_id, bases, found, inputs=None):
                 with connection.cursor() as cursor:
                     cursor.execute(f"SET LOCAL lock_timeout = {route_service.LOCK_TIMEOUT_MILLISECONDS}")
             # A later change waits, and then finds the link stored here.
-            current = _locked_bases(context, user_id, pairs)
+            current = _locked_bases(user_id, pairs)
             current_inputs = None if inputs is None else _inputs(pairs)
             now = route_service._now()
             for pair, commute in found.items():
@@ -380,7 +356,7 @@ def _accept(context, user_id, bases, found, inputs=None):
                     accepted[pair] = Commute(*pair, CommuteStatus.CHANGED if changed else current[pair])
                     # Only a link of this very basis. A newer lookup may have stored its own.
                     CommuteUse.objects.filter(
-                        worker_id=pair[0], job_id=pair[1], context=context, basis=bases[pair].fingerprint,
+                        worker_id=pair[0], job_id=pair[1], context=CONTEXT, basis=bases[pair].fingerprint,
                     ).delete()
                     continue
                 answered = commute.status in (RouteStatus.OK, RouteStatus.NO_ROUTE)
@@ -407,7 +383,7 @@ def _accept(context, user_id, bases, found, inputs=None):
 
 def _use(basis, now):
     return CommuteUse(
-        worker_id=basis.worker_id, job_id=basis.job_id, context=basis.context, consent_id=basis.consent_id,
+        worker_id=basis.worker_id, job_id=basis.job_id, context=CONTEXT, consent_id=basis.consent_id,
         worker_revision=basis.worker_revision, job_revision=basis.job_revision, mode=basis.mode.value,
         key=basis.key, basis=basis.fingerprint, created_at=now,
     )
@@ -420,13 +396,14 @@ def _drop_unused(keys):
         logger.warning("Unused routes were not deleted: %s", type(error).__name__)
 
 
-def _locked_bases(context, user_id, pairs):
+def _locked_bases(user_id, pairs):
     """The current bases. The locked rows stay as they are until the transaction ends.
 
     Waits for a change that is being made. Everybody locks in this order: workers,
     their permissions, jobs, the profiles of the employers, all accounts together, for a
     ranking the skills (``_hold_skills``), and only then the gate of route_service.py. Rows of
-    one kind are locked in the order of their IDs. A withdrawal and every save of a worker or job lock that row first as well.
+    one kind are locked in the order of their IDs. A withdrawal and every save of a worker or
+    job lock that row first as well.
     """
 
     workers, jobs = {pair[0] for pair in pairs}, {pair[1] for pair in pairs}
@@ -435,11 +412,7 @@ def _locked_bases(context, user_id, pairs):
         CommuteConsent.objects.filter(worker_id__in=workers, withdrawn_at=None),
         JobPost.objects.filter(pk__in=jobs),
     ]
-    if context is Context.EMPLOYER:
-        # Only the employer who asks: jobs of others are refused anyway.
-        employers = EmployerProfile.objects.filter(user_id=user_id)
-    else:
-        employers = EmployerProfile.objects.filter(pk__in=JobPost.objects.filter(pk__in=jobs).values("employer_id"))
+    employers = EmployerProfile.objects.filter(pk__in=JobPost.objects.filter(pk__in=jobs).values("employer_id"))
     rows.append(employers)
     # The workers and jobs are locked by then, so that these are still their accounts.
     accounts = WorkerProfile.objects.filter(pk__in=workers).values("user_id")
@@ -448,10 +421,10 @@ def _locked_bases(context, user_id, pairs):
     for chosen in rows:
         # no_key: applications to these jobs, for example, need not wait.
         list(chosen.select_for_update(no_key=True).order_by("pk").values_list("pk"))
-    return _bases(context, user_id, pairs)
+    return _bases(user_id, pairs)
 
 
-def _bases(context, user_id, pairs):
+def _bases(user_id, pairs):
     """The current basis of each pair, or the reason why there is none."""
 
     worker_ids = {worker_id for worker_id, _ in pairs}
@@ -470,15 +443,13 @@ def _bases(context, user_id, pairs):
     consents = dict(CommuteConsent.objects.filter(
         worker_id__in=worker_ids, withdrawn_at=None, policy_version=POLICY_VERSION,
     ).values_list("worker_id", "pk"))
-    closed = set()
-    if context is Context.WORKER:
-        # Jobs that this worker cannot apply to (applications.services.create_application).
-        late = _late_jobs(job_ids)
-        closed = {pair for pair in pairs if pair[1] in late} | set(Application.objects.filter(
-            worker_id__in=worker_ids, job_id__in=job_ids).values_list("worker_id", "job_id"))
+    # Jobs that this worker cannot apply to (applications.services.create_application).
+    late = _late_jobs(job_ids)
+    closed = {pair for pair in pairs if pair[1] in late} | set(Application.objects.filter(
+        worker_id__in=worker_ids, job_id__in=job_ids).values_list("worker_id", "job_id"))
     return {
         pair: CommuteStatus.NOT_ALLOWED if pair in closed else _basis(
-            context, user_id, workers.get(pair[0]), jobs.get(pair[1]), consents.get(pair[0]))
+            user_id, workers.get(pair[0]), jobs.get(pair[1]), consents.get(pair[0]))
         for pair in pairs
     }
 
@@ -523,16 +494,12 @@ def _inputs(pairs):
     }
 
 
-def _basis(context, user_id, worker, job, consent_id):
+def _basis(user_id, worker, job, consent_id):
     if worker is None or job is None:
         return CommuteStatus.NOT_ALLOWED
-    if context is Context.WORKER:
-        allowed = worker["user_id"] == user_id
-    else:
-        allowed = job["employer__user_id"] == user_id
-    # The same rules as jobs.services.is_accepting_employer.
+    # The same rules for the job as jobs.services.is_accepting_employer.
     allowed = (
-        allowed
+        worker["user_id"] == user_id
         and job["employer__user__is_active"]
         and job["employer__user__role"] == User.Role.EMPLOYER
         and job["employer__verification_status"] == EmployerProfile.VerificationStatus.VERIFIED
@@ -546,15 +513,15 @@ def _basis(context, user_id, worker, job, consent_id):
         return CommuteStatus.MODE_UNSPECIFIED
     if preference not in list(TravelMode):
         return CommuteStatus.MODE_UNSUPPORTED
-    home, workplace = _on_grid(worker, HOME_GRID[context]), _on_grid(job, JOB_GRID)
+    home, workplace = _on_grid(worker), _on_grid(job)
     if home is None or workplace is None:
         return CommuteStatus.NO_LOCATION
     return _Basis(
-        context, user_id, worker["pk"], job["pk"], consent_id,
+        user_id, worker["pk"], job["pk"], consent_id,
         worker["routingrevision__revision"] or 0, job["routingrevision__revision"] or 0,
         TravelMode(preference), home, workplace,
         route_service._fingerprint(
-            "places", context.value, str(worker["pk"]), *_exact(worker), str(job["pk"]), *_exact(job)),
+            "places", CONTEXT, str(worker["pk"]), *_exact(worker), str(job["pk"]), *_exact(job)),
     )
 
 
@@ -564,8 +531,8 @@ def _exact(row):
     return [f"{row[name] + 0:.6f}" for name in ("latitude", "longitude")]
 
 
-def _on_grid(row, grid):
+def _on_grid(row):
     latitude, longitude = row["latitude"], row["longitude"]
     if latitude is None or longitude is None or abs(latitude) > 90 or abs(longitude) > 180:
         return None
-    return Coordinates(*(float(value.quantize(grid, ROUND_HALF_EVEN)) for value in (latitude, longitude)))
+    return Coordinates(*(float(value.quantize(GRID, ROUND_HALF_EVEN)) for value in (latitude, longitude)))

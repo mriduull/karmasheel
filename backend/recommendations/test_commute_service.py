@@ -32,8 +32,8 @@ from profiles.test_commute_consent import make_user
 from taxonomy.models import Category, SkillTag, Subcategory
 
 from . import commute_service, route_service
-from .commute_service import CommuteStatus, employer_commutes, is_current, worker_commutes
-from .geoapify_routing import RouteStatus
+from .commute_service import CommuteStatus, is_current, worker_commutes
+from .geoapify_routing import Coordinates, RouteStatus, TravelMode
 from .models import CachedRoute, CommuteUse, RouteClaim, RouteRequest, RoutingRevision
 from .test_route_service import POLICY, ROUTING, Provider, _child
 
@@ -68,9 +68,6 @@ class Fixture:
         return worker_commutes(worker.user, [job.pk for job in jobs or [self.near]],
                                transport=self.provider.transport)
 
-    def candidates(self, *workers, job=None, user=None):
-        return employer_commutes(user or self.boss, (job or self.near).pk, [worker.pk for worker in workers],
-                                 transport=self.provider.transport)
 
 
 @override_settings(GEOAPIFY_ROUTING=ROUTING, ROUTE_SERVICE=POLICY)
@@ -132,9 +129,9 @@ class CommuteTests(Fixture, TestCase):
 
     def test_nothing_happens_without_a_valid_permission(self):
         silent = self.person("silent", agrees=False)
-        self.assertRefused(self.commutes(worker=silent) + self.candidates(silent), CommuteStatus.NO_CONSENT)
+        self.assertRefused(self.commutes(worker=silent), CommuteStatus.NO_CONSENT)
         self.withdraw()
-        self.assertRefused(self.commutes() + self.candidates(self.worker), CommuteStatus.NO_CONSENT)
+        self.assertRefused(self.commutes(), CommuteStatus.NO_CONSENT)
         self.assertEqual((self.provider.requests, RouteRequest.objects.count()), ([], 0))
 
     def test_an_older_version_is_no_permission(self):
@@ -169,22 +166,20 @@ class CommuteTests(Fixture, TestCase):
         self.assertFalse(CachedRoute.objects.exists() or CommuteUse.objects.exists())
 
     def test_ownership(self):
-        rival = make_user("rival", User.Role.EMPLOYER)
-        foreign = self.job("27.7", "85.4", EmployerProfile.objects.create(user=rival, verification_status="VERIFIED"))
         closed = self.job("27.7", "85.4", status="CLOSED")
-        self.assertRefused(self.candidates(self.worker, job=foreign), CommuteStatus.NOT_ALLOWED)
-        self.assertRefused(self.candidates(self.worker, user=rival), CommuteStatus.NOT_ALLOWED)
-        self.assertRefused(self.candidates(self.worker, user=self.worker.user), CommuteStatus.NOT_ALLOWED)
-        self.assertRefused(self.candidates(self.worker, job=closed), CommuteStatus.NOT_ALLOWED)
         self.assertRefused(self.commutes([closed]), CommuteStatus.NOT_ALLOWED)
-        for user in (self.boss, make_user("no-profile")):
+        for user in (self.boss, make_user("no-profile")):  # an employer cannot ask at all
             self.assertRefused(worker_commutes(user, [self.near.pk], transport=self.provider.transport),
                                CommuteStatus.NOT_ALLOWED)
         self.assertRefused(worker_commutes(self.worker.user, [10**9]), CommuteStatus.NOT_ALLOWED)
+        pair = self.worker.pk, self.near.pk
+        for user in (self.boss, self.person("other").user):  # nor for somebody else, inside the service
+            self.assertEqual(commute_service._bases(user.pk, [pair]), {pair: CommuteStatus.NOT_ALLOWED})
         EmployerProfile.objects.filter(pk=self.company.pk).update(verification_status="UNVERIFIED")
-        self.assertRefused(self.candidates(self.worker), CommuteStatus.NOT_ALLOWED)
+        self.assertRefused(self.commutes(), CommuteStatus.NOT_ALLOWED)
+        EmployerProfile.objects.filter(pk=self.company.pk).update(verification_status="VERIFIED")
         User.objects.filter(pk=self.worker.user_id).update(is_active=False)
-        self.assertRefused(self.commutes() + self.candidates(self.worker), CommuteStatus.NOT_ALLOWED)
+        self.assertRefused(self.commutes(), CommuteStatus.NOT_ALLOWED)
         self.assertEqual(self.provider.requests, [])
 
     # Ways of travelling and locations
@@ -200,15 +195,16 @@ class CommuteTests(Fixture, TestCase):
         self.assertRefused(self.commutes(worker=self.person("b", mode="unspecified")), CommuteStatus.MODE_UNSPECIFIED)
         self.assertEqual(len(self.provider.requests), count)
 
-    def test_candidates_with_different_ways_get_one_request_for_each(self):
+    def test_workers_with_different_ways_and_places_are_kept_apart(self):
+        elsewhere = Decimal("27.65"), Decimal("85.31")
         workers = [self.worker, self.person("b", mode="drive"), self.person("c"), self.person("d", mode="transit"),
-                   self.person("e", (Decimal("27.65"), Decimal("85.31")), agrees=False),
-                   self.person("f", (Decimal("27.65"), Decimal("85.31")))]
-        result = self.candidates(*workers)
+                   self.person("e", elsewhere, agrees=False), self.person("f", elsewhere)]
+        result = [self.commutes(worker=worker)[0] for worker in workers]
         self.assertEqual([commute.worker_id for commute in result], [worker.pk for worker in workers])
         self.assertEqual(self.statuses(result), ["ok", "ok", "ok", "mode_unsupported", "no_consent", "ok"])
-        self.assertEqual(sorted(json.loads(request.content)["mode"] for request in self.provider.requests),
-                         ["drive", "walk"])
+        self.assertEqual([commute.from_cache for commute in result], [False, False, True, False, False, False])
+        self.assertEqual([json.loads(request.content)["mode"] for request in self.provider.requests],
+                         ["walk", "drive", "walk"])
 
     def test_missing_location(self):
         self.assertRefused(self.commutes(worker=self.person("nowhere", (None, None))), CommuteStatus.NO_LOCATION)
@@ -221,22 +217,15 @@ class CommuteTests(Fixture, TestCase):
         self.commutes()
         self.assertEqual((self.sent()["sources"], self.sent()["targets"]),
                          ([{"location": [85.325, 27.712]}], [{"location": [85.43, 27.671]}]))
-        precise = self.commutes()[0]
-        coarse, = self.candidates(self.worker)
-        self.assertEqual((self.sent()["sources"], self.sent()["targets"]),
-                         ([{"location": [85.32, 27.71]}], [{"location": [85.43, 27.671]}]))
-        self.assertFalse(coarse.from_cache)
-        self.assertNotEqual(coarse.distance_metres, precise.distance_metres)
 
-    def test_contexts_never_share_a_result(self):
-        """Even if both grids give the same point."""
+    def test_results_of_another_scope_are_never_used(self):
+        """Such as any that were stored for the retired employer side."""
 
-        worker = self.person("on-grid", (Decimal("27.71"), Decimal("85.32")))
-        self.commutes(worker=worker)
-        self.assertFalse(self.candidates(worker)[0].from_cache)
-        self.assertEqual(self.sent(0)["sources"], self.sent(1)["sources"])
-        keys = set(CommuteUse.objects.values_list("key", flat=True))
-        self.assertEqual((len(keys), CachedRoute.objects.count()), (2, 2))
+        route_service.guarded_matrix([Coordinates(27.712, 85.325)], [Coordinates(27.671, 85.43)], TravelMode.WALK,
+                                     transport=self.provider.transport, scope="employer")
+        self.assertFalse(self.commutes()[0].from_cache)
+        self.assertEqual(self.sent(0), self.sent(1))
+        self.assertEqual((len(self.provider.requests), CachedRoute.objects.count()), (2, 2))
 
     def test_no_place_is_stored_or_shown(self):
         with self.assertNoLogs("recommendations", "WARNING"):
@@ -249,7 +238,6 @@ class CommuteTests(Fixture, TestCase):
 
     def test_public_apis_show_nothing_new_to_employers(self):
         self.commutes()
-        self.candidates(self.worker)
         client = APIClient()
         client.force_authenticate(self.boss)
         self.worker.skills.add(SkillTag.objects.create(subcategory=self.kind["subcategory"], name="Skill"))
@@ -416,17 +404,19 @@ class CommuteTests(Fixture, TestCase):
                 self.assertFalse(CommuteUse.objects.exists())
             self.reset()
 
-    def test_one_withdrawal_does_not_end_the_lookup_of_others_that_was_sent(self):
-        other = self.person("other", (Decimal("27.65"), Decimal("85.31")))
-        with self.changing("find_matrix", self.withdraw):
-            result = self.candidates(self.worker, other)
-        self.assertEqual(self.statuses(result), ["no_consent", "ok"])
+    def test_one_closed_job_does_not_end_the_lookup_of_others_that_was_sent(self):
+        def close():
+            JobPost.objects.filter(pk=self.near.pk).update(status="CLOSED")
+
+        with self.changing("find_matrix", close):
+            result = self.commutes([self.near, self.far])
+        self.assertEqual(self.statuses(result), ["not_allowed", "ok"])
         self.assertEqual(CachedRoute.objects.get().key, CommuteUse.objects.get().key)
-        # Before sending, the whole matrix is stopped, because it holds this home too.
+        # Before sending, the whole matrix is stopped, because it holds this job too.
         self.reset()
-        with self.changing("_authorize", self.withdraw):
-            result = self.candidates(self.worker, other)
-        self.assertEqual((self.statuses(result), self.provider.requests), (["no_consent", "reservation_lost"], []))
+        with self.changing("_authorize", close):
+            result = self.commutes([self.near, self.far])
+        self.assertEqual((self.statuses(result), self.provider.requests), (["not_allowed", "reservation_lost"], []))
 
     # A place that changes without a new revision, and within its rounded place
 
@@ -437,38 +427,35 @@ class CommuteTests(Fixture, TestCase):
         # Different each time, as the job stays the same.
         JobPost.objects.filter(pk=self.near.pk).update(longitude=F("longitude") + Decimal("0.000001"))
 
-    def in_context(self, context):
-        return self.commutes()[0] if context == "worker" else self.candidates(self.worker)[0]
+
 
     def test_small_direct_changes_are_noticed(self):
-        for context in ("worker", "employer"):
-            for change in (self.nudge, self.nudge_job):
-                with self.subTest(context=context, change=change.__name__):
-                    kept = self.in_context(context)
-                    self.assertTrue(is_current(kept))
-                    change()
-                    self.assertFalse(is_current(kept))
-                    # The rounded place is the same, so its measurement still holds.
-                    sent = len(self.provider.requests)
-                    again = self.in_context(context)
-                    self.assertEqual((again.from_cache, is_current(again), is_current(kept)), (True, True, False))
-                    self.assertEqual(len(self.provider.requests), sent)
-                self.reset()
+        for change in (self.nudge, self.nudge_job):
+            with self.subTest(change.__name__):
+                kept, = self.commutes()
+                self.assertTrue(is_current(kept))
+                change()
+                self.assertFalse(is_current(kept))
+                # The rounded place is the same, so its measurement still holds.
+                sent = len(self.provider.requests)
+                again, = self.commutes()
+                self.assertEqual((again.from_cache, is_current(again), is_current(kept)), (True, True, False))
+                self.assertEqual(len(self.provider.requests), sent)
+            self.reset()
 
     def test_small_direct_changes_during_a_lookup(self):
-        for context in ("worker", "employer"):
-            for change in (self.nudge, self.nudge_job):
-                for step, before, cached, requests in (
-                    ("_authorize", True, False, 0), ("find_matrix", True, False, 1), ("guarded_matrix", False, True, 1),
-                ):
-                    with self.subTest(context=context, change=change.__name__, step=step):
-                        if cached:
-                            self.in_context(context)
-                        with self.changing(step, change, before):
-                            self.assertRefused([self.in_context(context)], CommuteStatus.CHANGED)
-                        self.assertEqual(len(self.provider.requests), requests)
-                        self.assertFalse(CommuteUse.objects.exists())
-                    self.reset()
+        for change in (self.nudge, self.nudge_job):
+            for step, before, cached, requests in (
+                ("_authorize", True, False, 0), ("find_matrix", True, False, 1), ("guarded_matrix", False, True, 1),
+            ):
+                with self.subTest(change=change.__name__, step=step):
+                    if cached:
+                        self.commutes()
+                    with self.changing(step, change, before):
+                        self.assertRefused(self.commutes(), CommuteStatus.CHANGED)
+                    self.assertEqual(len(self.provider.requests), requests)
+                    self.assertFalse(CommuteUse.objects.exists())
+                self.reset()
 
     # An old lookup that ends after a newer one
 
@@ -482,39 +469,38 @@ class CommuteTests(Fixture, TestCase):
             self.withdraw()
             commute_consent.grant(self.worker, commute_consent.POLICY_VERSION)
 
-        for context in ("worker", "employer"):
-            for change in (move, renew, self.nudge, self.nudge_job):
-                with self.subTest(context=context, change=change.__name__):
-                    newer = []
+        for change in (move, renew, self.nudge, self.nudge_job):
+            with self.subTest(change.__name__):
+                newer = []
 
-                    def change_and_ask_again():
-                        change()
-                        newer.append(self.in_context(context))
+                def change_and_ask_again():
+                    change()
+                    newer.extend(self.commutes())
 
-                    self.in_context(context)  # so that the newer lookup need not wait for a claim
-                    with self.changing("guarded_matrix", change_and_ask_again, before=False):
-                        self.assertRefused([self.in_context(context)], CommuteStatus.CHANGED)
-                    self.assertEqual(newer[0].status, RouteStatus.OK)
-                    self.assertTrue(is_current(newer[0]))
-                    use = CommuteUse.objects.get(worker=self.worker, context=context)
-                    self.assertTrue(CachedRoute.objects.filter(key=use.key).exists())
-                self.reset()
+                self.commutes()  # so that the newer lookup need not wait for a claim
+                with self.changing("guarded_matrix", change_and_ask_again, before=False):
+                    self.assertRefused(self.commutes(), CommuteStatus.CHANGED)
+                self.assertEqual(newer[0].status, RouteStatus.OK)
+                self.assertTrue(is_current(newer[0]))
+                use = CommuteUse.objects.get(worker=self.worker)
+                self.assertTrue(CachedRoute.objects.filter(key=use.key).exists())
+            self.reset()
 
     def test_an_old_matrix_keeps_newer_links_and_those_of_others(self):
-        other = self.person("other", (Decimal("27.65"), Decimal("85.31")))
-        third = self.person("third", (Decimal("27.66"), Decimal("85.33")))
-        self.candidates(self.worker, other, third)
-        newer = []
+        third, newer = self.job("27.66", "85.33"), []
+        jobs = [self.near, self.far, third]
+        self.commutes(jobs)
 
         def change():
-            self.nudge()
-            newer.extend(self.candidates(self.worker, other))
-            commute_consent.withdraw(third)
+            self.nudge_job()
+            newer.extend(self.commutes([self.near, self.far]))
+            third.status = "CLOSED"
+            third.save()
 
         with self.changing("guarded_matrix", change, before=False):
-            result = self.candidates(self.worker, other, third)
-        self.assertEqual(self.statuses(result), ["changed", "ok", "no_consent"])
-        self.assertEqual({use.worker for use in CommuteUse.objects.all()}, {self.worker, other})
+            result = self.commutes(jobs)
+        self.assertEqual(self.statuses(result), ["changed", "ok", "not_allowed"])
+        self.assertEqual({use.job for use in CommuteUse.objects.all()}, {self.near, self.far})
         self.assertTrue(all(map(is_current, newer)))
 
     def test_an_old_lookup_ends_its_own_link(self):
@@ -647,19 +633,19 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
         }
 
     def for_each_change(self, test):
-        for context in ("worker", "employer"):
+        """Once for a single job, and once with another job in the matrix, which nothing happens to."""
+
+        for kind in ("single", "matrix"):
             for name in self.subjects():
                 User.objects.filter(pk=self.boss.pk).update(is_active=True)
                 EmployerProfile.objects.filter(pk=self.company.pk).update(verification_status="VERIFIED")
-                self.worker = self.person(f"{context} {name}")
+                self.worker = self.person(f"{kind} {name}")
                 self.near = self.job("27.671111", "85.429999")
-                other = self.person(f"other {context} {name}", (Decimal("27.65"), Decimal("85.31")))
+                jobs = [self.near] if kind == "single" else [self.far, self.near]
                 CachedRoute.objects.all().delete()
                 self.provider.requests.clear()
-                # The matrix of an employer has another worker, whom nothing happens to.
-                ask = self.commutes if context == "worker" else lambda: self.candidates(other, self.worker)
-                with self.subTest(context=context, change=name):
-                    test(self.subjects()[name], ask)
+                with self.subTest(kind=kind, change=name):
+                    test(self.subjects()[name], lambda: self.commutes(jobs))
 
     def test_no_change_fits_between_the_check_and_the_permission(self):
         def test(change, ask):
@@ -727,21 +713,25 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
             return real(*args, **kwargs)
 
         with patch.object(route_service, "find_matrix", find_matrix):
-            self.assertEqual(self.candidates(self.worker)[0].status, RouteStatus.OK)
-            self.assertEqual(self.commutes()[0].status, RouteStatus.OK)
+            for jobs in ([self.near], [self.near, self.far]):
+                self.assertEqual({commute.status for commute in self.commutes(jobs)}, {RouteStatus.OK})
         self.assertEqual((len(checked), 0 in checked), (14, False))
 
     def test_matrices_in_any_order_never_wait_for_each_other_in_a_circle(self):
-        workers = [self.person(f"worker{n}", (Decimal(f"27.7{n}"), HOME[1])) for n in range(4)]
+        """Of the same worker, and of several with the same jobs."""
+
+        workers = [self.person(f"worker{n}", (Decimal(f"27.7{n}"), HOME[1])) for n in range(3)]
+        jobs = [self.job(f"27.6{n}", "85.4") for n in range(4)]
 
         def work(n):
-            chosen = workers if n % 2 else workers[::-1]
-            return [{str(commute.status) for commute in self.candidates(*chosen)} for _ in range(5)]
+            chosen = jobs if n % 2 else jobs[::-1]
+            return [{str(commute.status) for commute in self.commutes(chosen, workers[n % 3])} for _ in range(5)]
 
         for answers in self.run_together(6, work):
             for statuses in answers:
                 self.assertLessEqual(statuses, {"ok", "in_progress"})
-        self.assertEqual({commute.status for commute in self.candidates(*workers)}, {RouteStatus.OK})
+        for worker in workers:
+            self.assertEqual({commute.status for commute in self.commutes(jobs, worker)}, {RouteStatus.OK})
 
     def demo(self):
         """The demo data with one permission: the worker, a job and its employer."""
@@ -815,33 +805,27 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
             yield
 
     def ask(self, worker, job):
-        return {
-            "worker": lambda: worker_commutes(worker.user, [job.pk], transport=self.provider.transport)[0],
-            "employer": lambda: employer_commutes(
-                job.employer.user, job.pk, [worker.pk], transport=self.provider.transport)[0],
-        }
+        return worker_commutes(worker.user, [job.pk], transport=self.provider.transport)[0]
 
     def check_seeding_again(self, worker, job, account, **command):
         """Routing starts when the command has just saved ``account``, and both must finish."""
 
         before = self.demo_rows()
-        for context, commute in self.ask(worker, job).items():
-            with self.subTest(context=context):
-                reached, codes = self.context.Event(), []
+        reached, codes = self.context.Event(), []
 
-                def saved(user):
-                    if user.pk == account:
-                        reached.set()
-                        time.sleep(0.5)  # routing gets as far as it can
+        def saved(user):
+            if user.pk == account:
+                reached.set()
+                time.sleep(0.5)  # routing gets as far as it can
 
-                go, done, errors = self.seed_again(saved, **command)
-                go.set()
-                self.assertTrue(reached.wait(20))
-                with self.noting(codes):
-                    status = commute().status
-                self.assertEqual((errors.get(timeout=30), codes, status), (None, [], RouteStatus.OK))
-                self.assertTrue(done.wait(10))
-                self.assertEqual(self.demo_rows(), before)
+        go, done, errors = self.seed_again(saved, **command)
+        go.set()
+        self.assertTrue(reached.wait(20))
+        with self.noting(codes):
+            status = self.ask(worker, job).status
+        self.assertEqual((errors.get(timeout=30), codes, status), (None, [], RouteStatus.OK))
+        self.assertTrue(done.wait(10))
+        self.assertEqual(self.demo_rows(), before)
 
     def check_routing_while_seeding_again(self, worker, job, **command):
         before = self.demo_rows()
@@ -851,7 +835,7 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
         with self.noting(codes):
             while not done.is_set():
                 CachedRoute.objects.all().delete()  # so that a permission is needed each time
-                seen.update(str(commute().status) for commute in self.ask(worker, job).values())
+                seen.add(str(self.ask(worker, job).status))
         self.assertIsNone(errors.get(timeout=30))
         self.assertEqual((seen, codes), ({"ok"}, []))
         self.assertEqual(self.demo_rows(), before)
@@ -889,7 +873,7 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
                 self.assertTrue(reached.wait(20))
                 codes = []
                 with self.noting(codes, timeout=300):
-                    commute = self.ask(worker, job)["employer"]()
+                    commute = self.ask(worker, job)
                 resume.set()
                 self.assertEqual((commute.status, commute.distance_metres), (RouteStatus.UNAVAILABLE, None))
                 self.assertEqual((set(codes), self.provider.requests), ({LOCK_NOT_AVAILABLE}, []))
@@ -958,7 +942,7 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
         self.assertLessEqual(set(answers[2:]), {"ok", "changed", "in_progress", "reservation_lost"})
         self.assertEqual(RoutingRevision.objects.get(worker=worker).revision, 5)  # one is the permission
         user = User.objects.get(pk=worker.user_id)
-        current = commute_service._bases("worker", user.pk, [(worker.pk, self.near.pk), (worker.pk, self.far.pk)])
+        current = commute_service._bases(user.pk, [(worker.pk, self.near.pk), (worker.pk, self.far.pk)])
         for use in CommuteUse.objects.all():
             self.assertEqual(use.key, current[use.worker_id, use.job_id].key)
 

@@ -24,7 +24,7 @@ from profiles.models import EmployerProfile, WorkerProfile
 from taxonomy.models import Category, Subcategory
 
 from . import route_service
-from .commute_service import CommuteStatus, employer_commutes, worker_commutes
+from .commute_service import CommuteStatus, worker_commutes
 from .geoapify_routing import Coordinates, RouteStatus, TravelMode, _metres_between
 from .models import CommuteUse, RouteRequest
 
@@ -74,8 +74,8 @@ START, SHORT, LONG = "durbar", "swayambhu", "nyatapola"
 # Not the usual scope, so that the matrix is asked for and not answered from single routes.
 MATRIX_SCOPE = "evaluation"
 DRIVER_HOME, DRIVER_JOBS = "zoo", ("pashupati", "changu")
-EMPLOYER_JOB = "patan"
-CANDIDATE_HOMES = {
+OTHER_JOB = "patan"
+OTHER_HOMES = {
     TravelMode.WALK: "zoo", TravelMode.BICYCLE: "boudha",
     TravelMode.MOTORCYCLE: "changu", TravelMode.DRIVE: "swayambhu",
 }
@@ -86,7 +86,7 @@ class Planned:
     """One HTTP request, always from one place."""
 
     name: str
-    kind: str  # route, matrix, worker or employer
+    kind: str  # route, matrix, worker or commute
     mode: TravelMode
     origin: str
     destinations: tuple[str, ...]
@@ -107,8 +107,8 @@ def planned_requests():
           for mode in modes for length, place in (("short", SHORT), ("long", LONG))),
         *(Planned(f"matrix-{mode}", "matrix", mode, START, (SHORT, LONG)) for mode in modes),
         Planned("worker-drive", "worker", TravelMode.DRIVE, DRIVER_HOME, DRIVER_JOBS),
-        *(Planned(f"employer-{mode}", "employer", mode, home, (EMPLOYER_JOB,))
-          for mode, home in CANDIDATE_HOMES.items()),
+        *(Planned(f"commute-{mode}", "commute", mode, home, (OTHER_JOB,))
+          for mode, home in OTHER_HOMES.items()),
     ]
 
 
@@ -266,13 +266,12 @@ class Evaluation:
                 address=LANDMARKS[key].name, category=category, subcategory=subcategory, **place(key))
 
         self.numbers = 0
-        self.boss = user("employer", User.Role.EMPLOYER)
-        company = EmployerProfile.objects.create(user=self.boss, verification_status="VERIFIED")
+        company = EmployerProfile.objects.create(user=user("employer", User.Role.EMPLOYER), verification_status="VERIFIED")
         category, _ = Category.objects.get_or_create(name="Synthetic evaluation")
         subcategory, _ = Subcategory.objects.get_or_create(category=category, name="Synthetic evaluation")
-        self.jobs = {key: job(key) for key in (*DRIVER_JOBS, EMPLOYER_JOB)}
+        self.jobs = {key: job(key) for key in (*DRIVER_JOBS, OTHER_JOB)}
         self.driver = worker("driver", DRIVER_HOME, "drive")
-        self.candidates = {mode: worker(mode.value, home, mode.value) for mode, home in CANDIDATE_HOMES.items()}
+        self.others = {mode: worker(mode.value, home, mode.value) for mode, home in OTHER_HOMES.items()}
         self.refused = {
             CommuteStatus.MODE_UNSUPPORTED: worker("transit", "zoo", "transit"),
             CommuteStatus.MODE_UNSPECIFIED: worker("unspecified", "zoo", "unspecified"),
@@ -293,10 +292,10 @@ class Evaluation:
         self._check("cache-matrix-from-single-routes", lambda: route_service.guarded_matrix(
             [start], [short, long], TravelMode.DRIVE, transport=transport).routes[0])
         self._check("cache-worker", lambda: self._worker(self.plan["worker-drive"]))
-        everyone = [*self.candidates.values(), *self.refused.values()]
-        self._check("cache-employer-and-refusals", lambda: employer_commutes(
-            self.boss, self.jobs[EMPLOYER_JOB].pk, [worker.pk for worker in everyone], transport=transport,
-        ), [None] * len(self.candidates) + list(self.refused))
+        everyone = [*self.others.values(), *self.refused.values()]
+        self._check("cache-workers-and-refusals", lambda: [
+            commute for worker in everyone for commute in self._ask(worker, (OTHER_JOB,))
+        ], [None] * len(self.others) + list(self.refused))
         for name in ("transit", "unspecified"):
             self._check(f"mode-{name}", lambda: [
                 route_service.guarded_route(start, short, name, transport=transport)],
@@ -366,12 +365,13 @@ class Evaluation:
         return matrix.routes[0] if matrix.routes else ()
 
     def _worker(self, request):
-        return worker_commutes(
-            self.driver.user, [self.jobs[place].pk for place in request.destinations], transport=self.recorder)
+        return self._ask(self.driver, request.destinations)
 
-    def _employer(self, request):
-        return employer_commutes(
-            self.boss, self.jobs[EMPLOYER_JOB].pk, [self.candidates[request.mode].pk], transport=self.recorder)
+    def _commute(self, request):
+        return self._ask(self.others[request.mode], request.destinations)
+
+    def _ask(self, worker, places):
+        return worker_commutes(worker.user, [self.jobs[place].pk for place in places], transport=self.recorder)
 
     def _compare(self):
         """The same pairs from both APIs. Percent of the single route."""

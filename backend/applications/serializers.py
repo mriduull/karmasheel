@@ -105,6 +105,21 @@ class ApplicationSerializer(serializers.ModelSerializer):
         )
 
 
+class EmployerApplicationSerializer(ApplicationSerializer):
+    """An application for the employer of its job, with ``commute``: whether this worker has
+    confirmed that they can travel to this job. The same word as in recommendations, and
+    information only. The context needs ``confirmed``, from ``confirmed_workers``."""
+
+    commute = serializers.SerializerMethodField()
+
+    def get_commute(self, application):
+        return "confirmed" if application.worker_id in self.context["confirmed"] else "not_confirmed"
+
+    class Meta(ApplicationSerializer.Meta):
+        fields = (*ApplicationSerializer.Meta.fields, "commute")
+        read_only_fields = (*ApplicationSerializer.Meta.read_only_fields, "commute")
+
+
 class ApplicationCreateSerializer(serializers.ModelSerializer):
     """Serializer used by a worker to apply to a job. `worker` is taken
     from the request context, never from client input."""

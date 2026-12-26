@@ -31,7 +31,7 @@ class PlanTests(SimpleTestCase):
     def test_the_plan_is_within_the_budget(self):
         plan = plan_summary()
         self.assertEqual((plan["request_count"], plan["pair_count"], plan["reserved_credits"]), (17, 22, 44))
-        for kind in ("route", "matrix", "employer"):
+        for kind in ("route", "matrix", "commute"):
             self.assertEqual({request["mode"] for request in plan["requests"] if request["name"].startswith(kind)},
                              {mode.value for mode in TravelMode})
         self.assertEqual({place["city"] for place in plan["landmarks"]}, {"Kathmandu", "Lalitpur", "Bhaktapur"})

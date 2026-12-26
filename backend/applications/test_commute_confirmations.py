@@ -357,6 +357,29 @@ class MigrationTests(TransactionTestCase):
         old = go(("applications", "0003_rating"), ("recommendations", "0006_employer_commute_label"))
         self.assertFalse(old.get_model("recommendations", "EmployerCommuteLabel").objects.exists())
 
+    def test_stored_results_for_employers_are_deleted(self):
+        """And nothing of workers."""
+
+        def go(name):
+            MigrationExecutor(connection).migrate([("recommendations", name)])
+
+        go("0007_delete_employer_commute_label")
+        setup = Setup()
+        base.Fixture.make(setup)
+        with override_settings(GEOAPIFY_ROUTING=ROUTING, ROUTE_SERVICE=POLICY):
+            setup.commutes()
+        use, route = CommuteUse.objects.values().get(), CachedRoute.objects.values().get()
+        requests = RouteRequest.objects.count()
+        name = CachedRoute._meta.pk.name
+        extra = {} if name == "key" else {name: None}
+        CachedRoute.objects.create(**{**route, **extra, "key": "e" * len(route["key"])})
+        CommuteUse.objects.create(**{**use, "id": None, "context": "employer", "key": "e" * len(use["key"])})
+        for target in ("0008_retire_employer_commutes", "0007_delete_employer_commute_label",
+                       "0008_retire_employer_commutes"):
+            go(target)
+            self.assertEqual((CommuteUse.objects.values().get(), CachedRoute.objects.values().get()), (use, route))
+        self.assertEqual((RouteRequest.objects.count(), CommuteConsent.objects.count()), (requests, 1))
+
 
 @skipUnless(connection.vendor == "postgresql", "needs PostgreSQL")
 @override_settings(GEOAPIFY_ROUTING=ROUTING, ROUTE_SERVICE=POLICY, ROAD_MATCHING_ENABLED=True)

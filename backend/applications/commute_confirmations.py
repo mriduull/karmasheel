@@ -18,6 +18,7 @@ from accounts.models import User
 from config.api_messages import message
 from jobs.models import JobPost
 from jobs.services import is_accepting_employer
+from profiles.models import EmployerProfile
 
 from .models import Application, CommuteConfirmation
 from .services import lock_worker_and_job
@@ -39,11 +40,15 @@ class WorkplaceChanged(Exception):
 def confirmed_workers(job, worker_ids):
     """Those of these workers who have confirmed their commute to this job, where it is now.
 
-    For the employer of the job. Why the others are missing must not be told.
+    For the employer of the job, and only while they are verified, as when workers confirm.
+    Everything that an employer sees of confirmations comes from here. Why the others are
+    missing must not be told.
     """
 
     return set(_valid().filter(
-        job_id=job.pk, employer_id=job.employer_id, worker_id__in=worker_ids).values_list("worker_id", flat=True))
+        job_id=job.pk, employer_id=job.employer_id, worker_id__in=worker_ids,
+        employer__verification_status=EmployerProfile.VerificationStatus.VERIFIED,
+    ).values_list("worker_id", flat=True))
 
 
 def confirm(worker_id, job_id, place):

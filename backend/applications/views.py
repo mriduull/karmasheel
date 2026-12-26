@@ -17,11 +17,21 @@ from .serializers import (
     ApplicationStatusUpdateSerializer,
     CommuteConfirmationSerializer,
     CommuteConfirmSerializer,
+    EmployerApplicationSerializer,
     RatingCreateSerializer,
     RatingSerializer,
     RatingSummarySerializer,
 )
 from .services import get_rating_summary, submit_rating, transition_application_status
+
+
+def _for_employer(request, job, applications):
+    """Applications for this job as its employer sees them. The caller has checked the owner."""
+
+    applications = list(applications)
+    confirmed = commute_confirmations.confirmed_workers(job, [row.worker_id for row in applications])
+    return EmployerApplicationSerializer(
+        applications, many=True, context={"request": request, "confirmed": confirmed}).data
 
 
 class ApplicationListCreateView(APIView):
@@ -107,6 +117,9 @@ class ApplicationStatusUpdateView(APIView):
             setattr(application, note_field, note)
             application.save(update_fields=[note_field])
 
+        if not is_worker_party:
+            return Response(_for_employer(request, application.job, [application])[0])
+
         return Response(
             ApplicationSerializer(
                 application,
@@ -120,7 +133,7 @@ class CommuteConfirmationView(APIView):
 
     GET tells its state and the workplace to show, POST confirms the workplace that is
     sent back, and DELETE withdraws. Scoped to `request.user`: nobody can see or change
-    that of another worker here. Employers only see `commute` in their recommendations.
+    that of another worker here. Employers only see `commute`, for their own jobs.
     """
 
     permission_classes = [IsAuthenticated, IsWorker]
@@ -189,12 +202,7 @@ class JobApplicationsView(APIView):
             .select_related("worker__user", "job__employer__user")
             .prefetch_related("ratings")
         )
-        serializer = ApplicationSerializer(
-            applications,
-            many=True,
-            context={"request": request},
-        )
-        return Response(serializer.data)
+        return Response(_for_employer(request, job, applications))
 
 
 class ApplicationRatingView(APIView):

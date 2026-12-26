@@ -26,7 +26,7 @@ The other 72.5 points do not depend on places: skill `S` 40, experience `E` 15, 
 |---|---|---|
 | 1 | An unknown distance silently counts as 50 of 100, so 13.75 points, and is ranked among real ones | `calculate_final_match_score`, `calculate_availability_preference_score`, `calculate_worker_side_suitability` |
 | 2 | Jobs beyond `p` are removed before scoring. So `R` is always 100, or 50 without `p`, in every recommendation, and `match_outside_travel_radius` can hardly appear | `filter_active_jobs`, `filter_candidate_workers_for_job` |
-| 3 | Jobs of employers who are no longer verified, or whose account is inactive, are still browsed, recommended and open to applications. Creating a job needs verification, editing it does not. `employer_commutes` checks it; `show_job_recommendations` only warns | `filter_active_jobs`, `ApplicationCreateSerializer`, `JobPostDetailView` |
+| 3 | Jobs of employers who are no longer verified, or whose account is inactive, are still browsed, recommended and open to applications. Creating a job needs verification, editing it does not. The routing service checks it; `show_job_recommendations` only warns | `filter_active_jobs`, `ApplicationCreateSerializer`, `JobPostDetailView` |
 | 4 | `worker_commutes` checks that the job is active, but not its employer | `commute_service._basis` |
 | 5 | Workers with inactive accounts are still candidates | `filter_candidate_workers_for_job` |
 | 6 | An employer gets recommendations for a closed job, for which routing would answer `not_allowed` | `JobWorkerRecommendationsView` |
@@ -140,7 +140,7 @@ mode), nothing is looked up. The second list then has all other jobs, by
 
 A road is never shorter than the straight line between its ends. Those ends differ from
 the real places by rounding and snapping. The largest rounding errors are 79 m (at the
-equator; 75 m in Nepal) on the 0.001 degree grid and 747 m in Nepal on the 0.01 degree grid. Accepted ends are at most
+equator; 75 m in Nepal) on the 0.001 degree grid. Accepted ends are at most
 250 m from the rounded point.
 
 ```
@@ -149,8 +149,7 @@ box = max( 111.19 x |difference of latitude|,
            (the sine is that of the angle, and its result is turned back into degrees)
 low = max(0, 0.99 x box - margin)
 
-margin, worker side   = 0.079 + 0.079 + 0.25 + 0.25 = 0.66 km
-margin, employer side = 0.747 + 0.075 + 0.25 + 0.25 = 1.33 km
+margin = 0.079 + 0.079 + 0.25 + 0.25 = 0.66 km
 ```
 
 `box` is at most the straight line everywhere, also across 180 degrees of longitude and near
@@ -256,9 +255,21 @@ State: `job`, `job_title`, `commute` (`confirmed` or `not_confirmed`), `confirme
 3F: `commute_confirm_action`, `commute_withdraw_action`, and for employers `commute_confirmed` and
 `commute_not_confirmed`.
 
-**Employers** see `commute` in `GET /api/recommendations/jobs/<id>/workers/`, for their own jobs:
-`confirmed` or `not_confirmed`. Never confirmed, withdrawn, ended by a move and everything about
-routing are not told apart. No other employer endpoint has it. There is no filter by it.
+**Employers** see `commute`, for their own jobs only: `confirmed` or `not_confirmed`. Never
+confirmed, withdrawn, ended by a move and everything about routing are not told apart.
+
+| Request of the employer | Where `commute` is |
+|---|---|
+| `GET /api/recommendations/jobs/<id>/workers/` | in each recommended worker |
+| `GET /api/jobs/<id>/applications/` | in each application |
+| `PATCH /api/applications/<id>/status/` | in the answer, which is one application |
+
+All three use `confirmed_workers`, so they always agree. There is no other request for one
+application. Closing a job changes nothing. If the employer is no longer verified, applications show
+`not_confirmed`, and there are no recommendations. Nothing filters or sorts by it, and no status needs or changes it.
+**Workers** never get `commute` in applications: their own state is in the requests above. For 3F, the type
+`Application` needs an optional `commute` field; show `commute_confirmed` or `commute_not_confirmed`,
+and never present the second as "cannot commute".
 
 ### Two separate decisions
 
@@ -421,9 +432,9 @@ table are gone (`recommendations/0007`; its rows were not turned into confirmati
 depend on `ROAD_MATCHING_ENABLED`. **The routing notice changed, so `POLICY_VERSION` is 3:** it no longer says that
 homes are sent for employers or that they see whether a commute looks workable. Less is
 processed than before, but the rule is that a permission belongs to the text that was read, so
-earlier ones do not count and nothing is sent until the worker agrees again. `employer_commutes`
-stays in `commute_service.py` for the evaluation with made-up people. No application code uses it, a
-test checks that, and the notice does not cover it. Pages are part of 3F.
+earlier ones do not count and nothing is sent until the worker agrees again. Pages are part of 3F.
+Then also removed: `employer_commutes`, its grid and its context, the last code that could route for an
+employer (`recommendations/0008` deletes stored results of it). Applications show the confirmation too.
 
 **3E.3-R1, corrections after an independent review:** the address no longer counts for
 employers, and both endpoints refuse `max_distance_km`. The attack of section 8 runs over 110

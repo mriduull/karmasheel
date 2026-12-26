@@ -14,21 +14,24 @@ from django.conf import settings
 from django.core.management import call_command
 from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from rest_framework.test import APIClient
 
 from accounts.models import User
 from applications import commute_confirmations
+from applications.models import Application
 from jobs.models import JobPost
 from profiles import commute_consent
 from profiles.models import EmployerProfile, WorkerProfile
 from profiles.test_commute_consent import make_user
 from taxonomy.models import SkillTag
 
-from . import geoapify_matrix, geoapify_routing, route_service, services
+from . import commute_service, geoapify_matrix, geoapify_routing, route_service, services
 from . import test_commute_service as base
 from .candidates import recommend_candidates
 from .geoapify_routing import Coordinates, _metres_between
+from .models import CommuteUse
 from .test_route_service import POLICY, ROUTING
 
 PLACE = "27.700000", "85.300000"
@@ -282,13 +285,14 @@ class CandidateTests(Employers, TestCase):
         self.assertEqual(set(self.labels().values()), {"not_confirmed"})
 
     def test_no_code_for_employers_can_route(self):
-        """``employer_commutes`` remains for the evaluation only."""
+        """The old entry point is gone, and nothing that employers use imports routing."""
 
-        used = {path.name for path in Path(settings.BASE_DIR).rglob("*.py")
-                if "employer_commutes(" in path.read_text() and not path.name.startswith("test_")}
-        self.assertEqual(used, {"commute_service.py", "routing_evaluation.py"})
-        for path in ("applications/commute_confirmations.py", "applications/signals.py", "recommendations/candidates.py"):
-            code = (settings.BASE_DIR / path).read_text().split('"""', 2)[2]
+        self.assertFalse(hasattr(commute_service, "employer_commutes"))
+        self.assertEqual(CommuteUse.Context.values, ["worker"])
+        for path in ("applications/commute_confirmations.py", "applications/signals.py", "applications/serializers.py",
+                     "applications/views.py", "applications/services.py", "recommendations/candidates.py"):
+            code = (settings.BASE_DIR / path).read_text()
+            code = "".join(line for line in code.splitlines(True) if line.lstrip().startswith(("import ", "from ")))
             for word in ("route_service", "commute_service", "geoapify", "commute_consent", "ranking"):
                 self.assertNotIn(word, code)
 
@@ -315,3 +319,157 @@ class CandidateTests(Employers, TestCase):
                     (_metres_between(Coordinates(*point), Coordinates(*place)) / 1000 - km) ** 2 for place, km in measured))
             step /= 2
         return Coordinates(*centre)
+
+
+@override_settings(GEOAPIFY_ROUTING=ROUTING, ROUTE_SERVICE=POLICY, ROAD_MATCHING_ENABLED=True)
+class EmployerApplicationTests(Employers, TestCase):
+    """The confirmation in the applications of a job. Every request runs under ``no_routing``."""
+
+    FIELDS = {"id", "job", "job_title", "worker_id", "worker_username", "worker_display_name", "status",
+              "worker_note", "employer_note", "created_at", "updated_at", "has_rated", "can_rate",
+              "requester_rating_direction", "commute"}
+
+    def setUp(self):
+        self.make()
+        self.one, self.two = self.candidate("one"), self.candidate("two", home=None, agrees=False)
+        self.application, _ = [Application.objects.create(worker=worker, job=self.site) for worker in (self.one, self.two)]
+
+    def rows(self, job=None):
+        with self.api() as client:
+            response = client.get(reverse("jobs:job_applications", args=[(job or self.site).pk]))
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def shown(self, job=None):
+        return {row["worker_id"]: row["commute"] for row in self.rows(job)}
+
+    def patch(self, status, **values):
+        with self.api() as client:
+            return client.patch(
+                reverse("applications:status_update", args=[self.application.pk]), {"status": status, **values}, format="json")
+
+    def move(self, latitude):
+        job = JobPost.objects.get(pk=self.site.pk)
+        job.latitude = Decimal(latitude)
+        job.save()
+
+    def test_each_applicant_has_their_own_state(self):
+        self.assertEqual(self.shown(), {self.one.pk: "not_confirmed", self.two.pk: "not_confirmed"})
+        self.confirm(self.two)
+        other = self.job(*PLACE)
+        Application.objects.create(worker=self.two, job=other)
+        self.assertEqual(self.shown(), {self.one.pk: "not_confirmed", self.two.pk: "confirmed"})
+        self.assertEqual(self.shown(other), {self.two.pk: "not_confirmed"})  # the same place, but another job
+        self.assertEqual(self.shown(), self.labels())  # as in recommendations
+
+    def test_fields(self):
+        self.confirm(self.one)
+        rows = [*self.rows(), self.patch("SHORTLISTED").json()]
+        for row in rows:
+            self.assertEqual(set(row), self.FIELDS)
+        text = json.dumps(rows)
+        for word in ("latitude", "longitude", "distance", "duration", "transport", "consent", "radius", "withdrawn",
+                     "confirmed_at", "workplace", "27.71", "85.31"):
+            self.assertNotIn(word, text)
+
+    def test_all_reasons_for_no_look_the_same(self):
+        never = self.rows()
+        self.confirm(self.one)
+        self.assertNotEqual(self.rows(), never)
+        commute_confirmations.withdraw(self.one.pk, self.site.pk)
+        self.assertEqual(self.rows(), never)
+        self.confirm(self.one)
+        self.move("27.720000")
+        self.assertEqual(self.rows(), never)
+        self.move(PLACE[0])  # back again
+        self.assertEqual(self.rows(), never)
+        commute_consent.withdraw(self.one)
+        self.assertEqual(self.rows(), never)
+
+    def test_a_closed_job_keeps_it_and_it_can_still_be_withdrawn(self):
+        self.confirm(self.one)
+        for status in ("CLOSED", "ACTIVE", "CLOSED"):
+            job = JobPost.objects.get(pk=self.site.pk)
+            job.status = status
+            job.save()
+            self.assertEqual(self.shown()[self.one.pk], "confirmed")
+        commute_confirmations.withdraw(self.one.pk, self.site.pk)
+        self.assertEqual(self.shown()[self.one.pk], "not_confirmed")
+
+    def test_the_answer_to_a_new_status(self):
+        for status, expected in (("SHORTLISTED", "not_confirmed"), ("CONTACTED", "confirmed"), ("HIRED", "confirmed"),
+                                 ("COMPLETED", "not_confirmed")):
+            if status == "CONTACTED":
+                self.confirm(self.one)
+            if status == "COMPLETED":
+                self.move("27.720000")
+            response = self.patch(status, employer_note="Note")
+            self.assertEqual((response.status_code, response.json()["status"], response.json()["commute"]),
+                             (200, status, expected))
+
+    def test_it_decides_nothing(self):
+        """The same order, answers and transitions with and without it."""
+
+        def run():
+            Application.objects.update(status="APPLIED", employer_note="", updated_at="2026-01-01T00:00Z")
+            answers = [self.rows()]
+            for status in ("COMPLETED", "SHORTLISTED", "HIRED", "SHORTLISTED", "COMPLETED"):
+                response = self.patch(status)
+                answers.append((response.status_code, {
+                    name: value for name, value in response.json().items() if name not in ("updated_at", "commute")}))
+            answers[0] = [{**row, "commute": None} for row in answers[0]]
+            return answers
+
+        without = run()
+        self.assertEqual([answer[0] for answer in without[1:]], [400, 200, 200, 400, 200])
+        self.confirm(self.one)
+        self.assertEqual(run(), without)
+        self.assertEqual(commute_confirmations.confirmed_workers(self.site, [self.one.pk]), {self.one.pk})
+
+    def test_other_employers_see_nothing(self):
+        self.confirm(self.one)
+        rival = make_user("rival", User.Role.EMPLOYER)
+        EmployerProfile.objects.create(user=rival, verification_status="VERIFIED")
+        client = APIClient()
+        listing = reverse("jobs:job_applications", args=[self.site.pk])
+        detail = reverse("applications:status_update", args=[self.application.pk])
+        for user, status in ((None, 401), (rival, 403), (self.two.user, 403)):
+            client.force_authenticate(user)
+            with self.no_routing():
+                answers = [client.get(listing), client.patch(detail, {"status": "SHORTLISTED"}, format="json")]
+            for answer in answers:
+                self.assertEqual(answer.status_code, status)
+                self.assertNotIn("commute", answer.content.decode())
+        self.application.refresh_from_db()
+        self.assertEqual(self.application.status, "APPLIED")
+
+    def test_only_a_verified_employer_sees_it(self):
+        """As with recommendations, which they do not get at all then."""
+
+        self.confirm(self.one)
+        for status, expected in (("UNVERIFIED", "not_confirmed"), ("VERIFIED", "confirmed")):
+            EmployerProfile.objects.filter(pk=self.company.pk).update(verification_status=status)
+            self.assertEqual(self.shown()[self.one.pk], expected)
+
+    def test_workers_get_their_usual_answer(self):
+        self.confirm(self.one)
+        client = APIClient()
+        client.force_authenticate(self.one.user)
+        answers = client.get(reverse("applications:list_create")).json()
+        answers.append(client.patch(reverse("applications:status_update", args=[self.application.pk]),
+                                    {"status": "WITHDRAWN"}, format="json").json())
+        for row in answers:
+            self.assertEqual(set(row), self.FIELDS - {"commute"})
+
+    def test_many_applicants_need_no_more_queries(self):
+        def count():
+            with CaptureQueriesContext(connection) as queries:
+                self.rows()
+            return len(queries)
+
+        few = count()
+        for number in range(5):
+            worker = self.candidate(f"more{number}")
+            Application.objects.create(worker=worker, job=self.site)
+            self.confirm(worker)
+        self.assertEqual(count(), few)

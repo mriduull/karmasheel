@@ -613,6 +613,7 @@ class AdminPhotoStorageTests(PhotoStorageTestsBase):
                 "user": self.profile.user_id,
                 "address": "Pokhara",
                 "experience_years": 1,
+                "transport_preference": "unspecified",
                 **extra,
             },
         )
