@@ -670,6 +670,9 @@ msgstr "कामका सर्त"
 msgid "Language"
 msgstr "भाषा"
 
+msgid "Changes on this page that are not saved will be lost. Change the language anyway?"
+msgstr "यो पेजमा सेभ नगरेका कुरा हराउँछन्। तैपनि भाषा बदल्ने?"
+
 msgid "Mark selected users as contact verified"
 msgstr "छानिएका प्रयोगकर्ताको सम्पर्क प्रमाणित गर्नुहोस्"
 

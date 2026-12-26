@@ -156,6 +156,62 @@ class NepaliWordingTests(CVLanguageBase):
             self.assertNotIn(cv_text.LABELS["ne"][key], html)
 
 
+class SummaryTradeTests(CVTestsBase):
+    """The trade in the summary is chosen by name, before it is translated."""
+
+    def setUp(self):
+        super().setUp()
+        self.profile.skills.clear()
+        self.plumbing = self.trade("A", "Plumbing", "धारा र पाइपको काम", "P1", "P2")
+        self.first = self.trade("B", "Electrical", "बिजुलीको काम", "E1", "E2")
+        self.second = self.trade("C", "Electrical", "बिजुलीको काम", "E3", "E4")
+
+    def trade(self, category, name, name_ne, *skills):
+        subcategory = Subcategory.objects.create(
+            category=Category.objects.create(name=category), name=name, name_ne=name_ne
+        )
+        for skill in skills:
+            self.profile.skills.add(
+                SkillTag.objects.create(name=skill, subcategory=subcategory)
+            )
+        return subcategory
+
+    def summaries(self, *order):
+        """Both summaries, with the skills in this order of trades."""
+        skills = list(self.profile.skills.select_related("subcategory"))
+        skills.sort(key=lambda skill: (order.index(skill.subcategory), skill.name))
+        with patch.object(type(self.profile.skills), "all", lambda _: skills):
+            return [services.generate_worker_summary(self.profile, code) for code in ("en", "ne")]
+
+    def test_trades_with_one_name_are_counted_together(self):
+        english, nepali = self.summaries(self.plumbing, self.first, self.second)
+        self.assertIn("4 years of experience in electrical work", english)
+        self.assertIn("कामको क्षेत्र: बिजुलीको काम।", nepali)
+
+    def test_the_first_trade_wins_a_tie(self):
+        self.profile.skills.remove(*SkillTag.objects.filter(subcategory=self.second))
+        english, nepali = self.summaries(self.plumbing, self.first)
+        self.assertIn("in plumbing work", english)
+        self.assertIn("धारा र पाइपको काम", nepali)
+        english, nepali = self.summaries(self.first, self.plumbing)
+        self.assertIn("in electrical work", english)
+        self.assertIn("बिजुलीको काम", nepali)
+
+    def test_nepali_name_of_trades_with_one_name(self):
+        order = (self.plumbing, self.first, self.second)
+        for names, expected in (
+            (("", "बिजुलीको काम"), "बिजुलीको काम"),
+            (("", ""), "Electrical"),
+            # Two meanings: naming either would say more than the English CV.
+            (("बिजुलीको काम", "गाडीको बिजुली"), "Electrical"),
+        ):
+            for trade, name in zip((self.first, self.second), names):
+                trade.name_ne = name
+                trade.save()
+            with self.subTest(names):
+                self.assertIn(f"कामको क्षेत्र: {expected}।", self.summaries(*order)[1])
+
+
 class CVLanguageRequestTests(CVLanguageBase):
     def test_a_request_without_a_language_is_english(self):
         for query in ("", "?language=en"):

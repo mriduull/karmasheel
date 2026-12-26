@@ -86,8 +86,12 @@ def _profile_photo_data_uri(worker_profile):
     return f"data:{content_type};base64,{encoded}"
 
 
-def _dominant_subcategory(skills):
-    """The most common subcategory among `skills`, or `None` without skills."""
+def _dominant_trade(skills, language):
+    """Name of the most common trade among `skills`, or `None` without skills.
+
+    Subcategories with the same name, in different categories, are one trade. The
+    trade is chosen by the stored name, so that it is the same in every language.
+    """
 
     if not skills:
         return None
@@ -96,12 +100,19 @@ def _dominant_subcategory(skills):
     order = []
 
     for skill in skills:
-        subcategory = skill.subcategory
-        if subcategory not in counts:
-            order.append(subcategory)
-        counts[subcategory] = counts.get(subcategory, 0) + 1
+        name = skill.subcategory.name
+        if name not in counts:
+            order.append(name)
+        counts[name] = counts.get(name, 0) + 1
 
-    return max(order, key=lambda subcategory: counts[subcategory])
+    top_name = max(order, key=lambda name: counts[name])
+    translations = {
+        cv_text.taxonomy_name(skill.subcategory, language)
+        for skill in skills
+        if skill.subcategory.name == top_name
+    } - {top_name}
+    # With several translations, any one of them could be the wrong trade.
+    return translations.pop() if len(translations) == 1 else top_name
 
 
 def generate_worker_summary(worker_profile, language=cv_text.ENGLISH):
@@ -117,10 +128,9 @@ def generate_worker_summary(worker_profile, language=cv_text.ENGLISH):
     """
 
     skills = list(worker_profile.skills.all())
-    subcategory = _dominant_subcategory(skills)
     return cv_text.summary(
         experience_years=worker_profile.experience_years,
-        field=subcategory and cv_text.taxonomy_name(subcategory, language),
+        field=_dominant_trade(skills, language),
         skill_names=[
             cv_text.taxonomy_name(skill, language)
             for skill in skills[:MAX_SUMMARY_SKILLS]

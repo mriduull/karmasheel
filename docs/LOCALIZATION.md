@@ -142,7 +142,8 @@ Nepali skill names contain that word.
 `/admin/` is in English until somebody chooses **नेपाली** in its header or on its
 login page. The choice is kept in a cookie of that browser (`admin_language`, only
 sent to `/admin/`), separate from the website's. The browser's language is not
-used. Changing the language reloads the page, so save a form first.
+used. Changing the language reloads the page. On pages with something to fill in,
+the switch first asks whether unsaved changes may be lost (needs JavaScript).
 
 - **Only `/admin/` is translated by Django** (`config/admin_language.py`). The API
   always answers in English with codes, whatever cookie or header it gets.

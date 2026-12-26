@@ -186,6 +186,16 @@ class LanguageChoiceTests(AdminLanguageBase):
         self.assertEqual(self.choose("ne", next="https://evil.example/").url, "/")
         self.assertEqual(self.client.get(LANGUAGE_URL).status_code, 302)
 
+    def test_the_warning_about_unsaved_changes(self):
+        """The script itself is tested in frontend/tests/adminLanguage.test.ts."""
+
+        url = f"/admin/jobs/jobpost/{self.job.pk}/change/"
+        for language, warning in (("en", "not saved will be lost"), ("ne", "सेभ नगरेका कुरा हराउँछन्")):
+            self.choose(language)
+            response = self.client.get(url)
+            self.assertContains(response, "/accounts/admin_language.js")
+            self.assertRegex(response.content.decode(), f'data-confirm="[^"]*{warning}')
+
     def test_the_choice_needs_a_csrf_token(self):
         client = self.client_class(enforce_csrf_checks=True)
         self.assertEqual(client.post(LANGUAGE_URL, {"language": "ne"}).status_code, 403)
