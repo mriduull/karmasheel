@@ -2,7 +2,7 @@
 
 The only intended way to the adapters ``geoapify_routing`` and ``geoapify_matrix``.
 Not used by the recommendation engine or by any endpoint yet, and it knows nothing
-about consent: callers must not pass real homes before Phase 3C.3.
+about consent: for the homes of workers, call ``commute_service`` instead.
 
 A lookup has four steps. ``_begin`` reads the cache, claims the missing pairs and
 reserves credits in one short transaction. ``_authorize`` allows the request, once,
@@ -31,7 +31,7 @@ from .geoapify_routing import (
     COORDINATE_DECIMALS, Coordinates, RouteStatus, TravelMode, _is_valid, _metres_between,
     _unavailable, find_route,
 )
-from .models import CachedRoute, RouteClaim, RouteGate, RouteRequest
+from .models import CachedRoute, CommuteUse, RouteClaim, RouteGate, RouteRequest
 
 logger = logging.getLogger(__name__)
 
@@ -114,12 +114,15 @@ def guarded_route(origin, destination, mode, *, transport=None):
     return _look_up([pair], TravelMode(mode), send)[1][pair]
 
 
-def guarded_matrix(sources, destinations, mode, *, transport=None):
+def guarded_matrix(sources, destinations, mode, *, transport=None, scope="", check=None):
     """Return every route between the points, asking Geoapify only for unknown ones.
 
     At most one request is sent: the smallest matrix that covers all unknown pairs.
     It may contain known pairs, which are paid for as well but keep their cached
     result. The rules of ``guarded_route`` apply.
+
+    Lookups with another ``scope`` never share results. ``check`` is called in the
+    transaction that allows the request; if it returns false, nothing is sent.
     """
 
     sources, destinations = tuple(sources), tuple(destinations)
@@ -135,7 +138,7 @@ def guarded_matrix(sources, destinations, mode, *, transport=None):
 
     sources, destinations = list(map(_rounded, sources)), list(map(_rounded, destinations))
     pairs = [(origin, destination) for origin in sources for destination in destinations]
-    status, routes = _look_up(list(dict.fromkeys(pairs)), TravelMode(mode), send)
+    status, routes = _look_up(list(dict.fromkeys(pairs)), TravelMode(mode), send, scope, check)
     return GuardedMatrix(status, tuple(
         tuple(routes[origin, destination] for destination in destinations) for origin in sources
     ))
@@ -153,6 +156,14 @@ def forget_location(point):
     with _gate():
         RouteClaim.objects.filter(here).delete()
         return CachedRoute.objects.filter(here).delete()[0]
+
+
+def drop_unused(keys):
+    """Delete those of these measurements that no commute uses any more."""
+
+    with _gate():
+        used = CommuteUse.objects.filter(key__in=keys).values("key")
+        CachedRoute.objects.filter(key__in=keys).exclude(key__in=used).delete()
 
 
 def prune(limit=1000):
@@ -178,8 +189,8 @@ def prune(limit=1000):
         return tuple(deleted)
 
 
-def _look_up(pairs, mode, send):
-    keys = {pair: _pair_key(pair, mode) for pair in pairs}
+def _look_up(pairs, mode, send, scope="", check=None):
+    keys = {pair: _pair_key(pair, mode, scope) for pair in pairs}
     known, plan, permit = {}, None, None
     try:
         known = _read(keys, _now())
@@ -189,7 +200,7 @@ def _look_up(pairs, mode, send):
         if plan is not None:
             # Read before the lease begins, so that it never ends later than the lease.
             not_after = time.time() + _lease_seconds()
-            permit = _authorize(plan)
+            permit = _authorize(plan, check)
             if permit is None:
                 status = RouteStatus.RESERVATION_LOST
     except Error as error:
@@ -259,11 +270,12 @@ def _begin(keys):
     return RouteStatus.OK, known, _Plan(request.pk, origins, destinations, missing, claimed, base)
 
 
-def _authorize(plan):
+def _authorize(plan, check=None):
     """Allow the request of this plan to be sent, once. Return a permit, or ``None``.
 
     Refused if the reservation is gone, too old, used or finished, or if its claims
-    are not exactly those of the plan. The permit is needed to finish the request.
+    are not exactly those of the plan, or if ``check`` says no. The permit is needed to
+    finish the request.
     """
 
     with _gate():
@@ -272,6 +284,8 @@ def _authorize(plan):
         owned = RouteClaim.objects.filter(request_id=plan.request_id)
         permit = uuid.uuid4()
         if set(owned.values_list("key", "origin_key", "destination_key")) == plan.claims and (
+            check is None or check()
+        ) and (
             unused.filter(lease_expires_at__gt=now).update(
                 authorized_at=now, permit=permit, lease_expires_at=now + timedelta(seconds=_lease_seconds()))
         ):
@@ -421,5 +435,6 @@ def _point_key(point):
     )
 
 
-def _pair_key(pair, mode):
-    return _fingerprint("route", PROFILE, mode.value, _point_key(pair[0]), _point_key(pair[1]))
+def _pair_key(pair, mode, scope=""):
+    parts = [scope] if scope else []
+    return _fingerprint("route", PROFILE, mode.value, _point_key(pair[0]), _point_key(pair[1]), *parts)

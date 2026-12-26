@@ -3,11 +3,12 @@
 Two backend adapters return road distance and travel time, and a guarded service in
 front of them adds a cache, a credit budget and protection against duplicate
 requests. All of it is disabled by default (`GEOAPIFY_ROUTING_ENABLED`), and nothing
-in the application uses it yet. **It knows nothing about worker consent, so no real
-home may be passed to it before Phase 3C.3.**
+in the application uses it yet.
 
-Use only the service: `guarded_route` and `guarded_matrix` in
-`recommendations/route_service.py`. The adapters below it have no limits.
+**For the home of a worker, use only `recommendations/commute_service.py`**, which
+checks the worker's permission (see "Commutes of workers"). `guarded_route` and
+`guarded_matrix` in `recommendations/route_service.py` know nothing about permissions,
+and the adapters below them have no limits either.
 
 | | One route | Matrix |
 |---|---|---|
@@ -78,8 +79,8 @@ can do that here too, so the secret must not be kept with database backups.
 Routes are kept for 7 days and "no route" for 1 hour. Failures are not cached.
 `python manage.py prune_routes` deletes expired rows, 1000 at a time; nothing runs it
 automatically. `forget_location(point)` deletes all routes of a place and stops
-running lookups from storing theirs. Phase 3C.3 needs it with the old coordinates,
-before they are overwritten.
+running lookups from storing theirs, for everybody who uses that place. Changes of one
+worker or job do not use it; see "Commutes of workers".
 
 ### Credits
 
@@ -156,3 +157,86 @@ service adds these to the failures of the adapters: `budget_exhausted`,
 `rate_limited`, `busy`, `in_progress`, `unavailable` (the database cannot be used) and
 `reservation_lost` (it took too long to start, or its place was forgotten meanwhile).
 In all of these nothing was sent, and every number is null.
+
+## Commutes of workers
+
+`worker_commutes(user, job_ids)` and `employer_commutes(user, job_id, worker_ids)` in
+`recommendations/commute_service.py` take a user and record IDs, never coordinates.
+**No endpoint, recommendation or advice uses them yet.**
+
+### Permission
+
+Routing sends locations to Geoapify, an outside company. It is off for every worker
+until they agree. A saved address, a complete profile or the location permission of
+the browser is not an agreement.
+
+`/api/profiles/worker/me/commute-consent/`, for workers and only for their own profile:
+
+| Request | Effect |
+|---|---|
+| `GET` | State, dates, the current version and the notice to show |
+| `POST {"policy_version": 1}` | Agrees to that version. Refused with `commute_consent_outdated` if it is not the current one |
+| `DELETE` | Withdraws. The saved location stays |
+
+All three answer with `granted`, `granted_policy_version`, `granted_at`,
+`withdrawn_at`, `current_policy_version`, `notice` and `notice_code`.
+
+If the notice (`commute_consent_notice`) changes its meaning, raise `POLICY_VERSION` in
+`profiles/commute_consent.py`. All workers then have to be asked again. Each agreement
+is a row of its own in `CommuteConsent`; withdrawn ones stay as a record until the
+profile is deleted. The admin does not show or change them.
+
+Without permission there is no commute and no number. That must never lower a score.
+
+### Way of travelling
+
+`transport_preference` of the worker profile: `walk`, `bicycle`, `motorcycle`, `drive`,
+`transit` or `unspecified` (the default). The last two are valid but cannot be routed
+(`mode_unsupported`, `mode_unspecified`). No other way is used instead.
+
+### Measurements and links
+
+A measurement (`CachedRoute`) belongs to nobody, and workers with the same rounded
+home share it. `CommuteUse` links one worker, one job and one side to it, with the
+agreement, the way of travelling and the revisions it was based on. It has no
+coordinates. Neither is a permission: every lookup checks the current state, also
+when the answer is in the cache.
+
+`RoutingRevision` counts changes of the location or way of travelling of a worker, of
+their permission, and of the location or status of a job. Each such change deletes the
+links of this worker or job in the same transaction, and afterwards the measurements
+that nobody else uses. This covers the API, the admin, commands and deletions.
+`QuerySet.update()` skips the count, but location, way, status and permission are also
+compared directly, so an old result is still refused. Only a change there and back
+again by such updates is not noticed; the result is then right again.
+
+The permission, the owner, the state and the revisions are checked:
+
+1. before the lookup;
+2. in the transaction that allows the request. If anything changed, nothing is sent.
+   Other workers of the same matrix then get `reservation_lost`;
+3. in the transaction that accepts the answer, with the profiles and jobs locked. If
+   something changed, the answer is dropped (`changed`, or the new reason).
+
+`is_current(commute)` checks a result that was kept, just before it is used.
+
+**A request that was sent cannot be called back.** A withdrawal between step 2 and the
+sending, normally a moment, comes too late as well; so does one during the suspension
+described under "Duplicates and crashes". The result is then not used, but Geoapify
+has received the rounded location. Its own storage is outside our control.
+
+### Two sides
+
+| Side | Home | Job |
+|---|---|---|
+| Worker | 0.001 degrees, about 100 m | 0.001 degrees |
+| Employer | 0.01 degrees, about 1 km | 0.001 degrees |
+
+Homes are rounded before the cache is asked and before anything is sent. The side is
+part of the cache key, so the two never share a result, even for the same point.
+
+**A rounded home is not anonymous.** In a village it can mean one house, and distances
+to several jobs narrow it down further. Employer results are therefore for internal use:
+no distance, time, score or order made from them may be shown until protection against
+this is built and tested together with matching. The distances that employers already see
+today are a separate open problem (see DEPLOYMENT.md).

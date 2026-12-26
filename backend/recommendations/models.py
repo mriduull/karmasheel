@@ -1,4 +1,4 @@
-"""Storage of the guarded road-routing service (route_service.py).
+"""Storage of road routing (route_service.py and commute_service.py).
 
 No table holds a coordinate, an address, a request or an answer of the provider.
 Points and pairs are keyed fingerprints (HMAC). Nothing here is shown in the admin.
@@ -76,3 +76,51 @@ class RouteGate(models.Model):
     """A single row. Whoever updates it may change the ledger, one at a time."""
 
     uses = models.PositiveBigIntegerField(default=0)
+
+
+class RoutingRevision(models.Model):
+    """Counts the changes of a worker or a job that matter for routing.
+
+    Kept apart from both, because saving them writes back every field and could undo
+    a newer count. Without a row the revision is 0.
+    """
+
+    worker = models.OneToOneField("profiles.WorkerProfile", on_delete=models.CASCADE, null=True)
+    job = models.OneToOneField("jobs.JobPost", on_delete=models.CASCADE, null=True)
+    revision = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                name="routing_revision_of_worker_or_job",
+                condition=Q(worker__isnull=False, job=None) | Q(worker=None, job__isnull=False),
+            ),
+        ]
+
+
+class CommuteUse(models.Model):
+    """That a commute of this worker to this job uses a measurement, and on what basis.
+
+    ``CachedRoute`` holds measurements that several people may share. This row is the
+    link of one worker to one of them. It is not a permission: commute_service.py
+    checks the current state every time.
+    """
+
+    class Context(models.TextChoices):
+        WORKER = "worker"
+        EMPLOYER = "employer"
+
+    worker = models.ForeignKey("profiles.WorkerProfile", on_delete=models.CASCADE, related_name="+")
+    job = models.ForeignKey("jobs.JobPost", on_delete=models.CASCADE, related_name="+")
+    context = models.CharField(max_length=8, choices=Context)
+    consent = models.ForeignKey("profiles.CommuteConsent", on_delete=models.CASCADE, related_name="+")
+    worker_revision = models.PositiveBigIntegerField()
+    job_revision = models.PositiveBigIntegerField()
+    mode = models.CharField(max_length=16)
+    key = models.CharField(max_length=64, db_index=True)  # of the CachedRoute
+    created_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["worker", "job", "context"], name="one_use_for_each_commute"),
+        ]

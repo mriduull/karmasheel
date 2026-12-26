@@ -222,6 +222,33 @@ msgstr "काम गर्न सक्ने"
 msgid "expected wage"
 msgstr "चाहेको ज्याला"
 
+msgid "transport preference"
+msgstr "काममा जाने साधन"
+
+msgid "Not specified"
+msgstr "नतोकिएको"
+
+msgid "Walking"
+msgstr "हिँडेर"
+
+msgid "Bicycle"
+msgstr "साइकल"
+
+msgid "Motorcycle"
+msgstr "मोटरसाइकल"
+
+msgid "Car"
+msgstr "कार"
+
+msgid "Public transport"
+msgstr "सार्वजनिक यातायात"
+
+msgid "commute consent"
+msgstr "बाटोको दूरी निकाल्ने सहमति"
+
+msgid "commute consents"
+msgstr "बाटोको दूरी निकाल्ने सहमतिहरू"
+
 msgid "preferred travel radius km"
 msgstr "काममा जान सक्ने दूरी (किमि)"
 

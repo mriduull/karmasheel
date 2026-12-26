@@ -86,6 +86,7 @@ class WorkerProfileAdmin(admin.ModelAdmin):
                     "is_available",
                     "expected_wage",
                     "preferred_travel_radius_km",
+                    "transport_preference",
                 )
             },
         ),

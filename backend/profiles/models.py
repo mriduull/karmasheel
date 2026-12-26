@@ -21,6 +21,16 @@ pan_vat_number_validator = RegexValidator(
 class WorkerProfile(models.Model):
     """Role-specific profile for a worker account."""
 
+    class TransportPreference(models.TextChoices):
+        """How the worker gets to work. Not every choice can be routed."""
+
+        UNSPECIFIED = "unspecified", "Not specified"
+        WALK = "walk", "Walking"
+        BICYCLE = "bicycle", "Bicycle"
+        MOTORCYCLE = "motorcycle", "Motorcycle"
+        DRIVE = "drive", "Car"
+        TRANSIT = "transit", "Public transport"
+
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -78,6 +88,13 @@ class WorkerProfile(models.Model):
         blank=True,
     )
 
+    transport_preference = models.CharField(
+        max_length=16,
+        choices=TransportPreference.choices,
+        default=TransportPreference.UNSPECIFIED,
+        db_default=TransportPreference.UNSPECIFIED,
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     updated_at = models.DateTimeField(auto_now=True)
@@ -110,10 +127,12 @@ class WorkerProfile(models.Model):
             "profile_photo" not in self.get_deferred_fields()
             and (update_fields is None or "profile_photo" in update_fields)
         )
-        if not touches_photo:
-            return super().save(*args, **kwargs)
-
         using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
+        if not touches_photo:
+            # One transaction with what recommendations/signals.py does.
+            with transaction.atomic(using=using):
+                return super().save(*args, **kwargs)
+
         photo = self.profile_photo
         is_new_file = bool(photo) and not photo._committed
         commits_here = not connections[using].in_atomic_block
@@ -157,6 +176,32 @@ class WorkerProfile(models.Model):
 
     def __str__(self) -> str:
         return f"Worker profile: {self.user.username}"
+
+
+class CommuteConsent(models.Model):
+    """One permission of a worker to have commutes worked out by an outside provider.
+
+    Each permission is a new row, so a permission that was withdrawn and given again
+    is not the same one. It is kept apart from the profile because saving a profile
+    writes back every field, and could otherwise restore a withdrawn permission.
+    Change it only through commute_consent.py.
+    """
+
+    worker = models.ForeignKey(
+        WorkerProfile, on_delete=models.CASCADE, related_name="commute_consents"
+    )
+    policy_version = models.PositiveSmallIntegerField()
+    granted_at = models.DateTimeField(auto_now_add=True)
+    withdrawn_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["worker"],
+                condition=models.Q(withdrawn_at=None),
+                name="one_active_commute_consent",
+            ),
+        ]
 
 
 class EmployerProfile(models.Model):

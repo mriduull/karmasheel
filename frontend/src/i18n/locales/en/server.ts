@@ -62,6 +62,10 @@ export const server = {
   pan_vat_taken: 'This PAN/VAT number is already registered.',
   pan_vat_exists: 'employer profile with this pan vat number already exists.',
   coordinates_incomplete: 'Latitude and longitude must be provided together.',
+  commute_consent_outdated:
+    'The notice about commute routing has changed. Read the current one and try again.',
+  commute_consent_notice:
+    'If you agree, approximate locations of your home and of jobs are sent to Geoapify, an outside company, to work out road distances and travel times. Your home is first rounded to a grid of about 100 metres, or about 1 kilometre when this is done for an employer. It can still show roughly where you live. You can withdraw at any time, but what was already sent cannot be taken back. Your saved location stays in your profile. Not agreeing does not lower your matches.',
   cv_language_unsupported: 'Choose English or Nepali for the CV.',
   cv_pdf_nepali_unavailable:
     "The CV can't be downloaded in Nepali right now. You can still view it on this page, or download it in English.",

@@ -54,6 +54,12 @@ def _validate_coordinate_pair(attrs, instance):
     return attrs
 
 
+class CommuteConsentSerializer(serializers.Serializer):
+    """The version of the notice that the worker has read and agrees to."""
+
+    policy_version = serializers.IntegerField(min_value=1, max_value=32767)
+
+
 class SkillTagSummarySerializer(serializers.ModelSerializer):
     """Read-only, minimal representation of a standardized skill."""
 
@@ -115,6 +121,7 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
             "is_available",
             "expected_wage",
             "preferred_travel_radius_km",
+            "transport_preference",
             "skills",
             "skill_input",
             "skill_ids",

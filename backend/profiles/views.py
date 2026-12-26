@@ -8,11 +8,14 @@ from rest_framework.views import APIView
 
 from accounts.permissions import IsEmployer, IsWorker
 from config.api_errors import coded_error
+from config.api_messages import message, reference
 
+from . import commute_consent
 from .models import EmployerProfile, WorkerProfile
 from .photo_storage import require_no_transaction
 from .photos import PhotoProcessingBusy
 from .serializers import (
+    CommuteConsentSerializer,
     EmployerProfileSerializer,
     PhotoServiceBusy,
     WorkerProfileSerializer,
@@ -109,6 +112,49 @@ class WorkerProfileView(APIView):
             profile.delete()
 
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class CommuteConsentView(APIView):
+    """The authenticated worker's own permission for commute routing.
+
+    GET tells the current state and the notice, POST gives the permission for the
+    version of the notice that is sent, and DELETE withdraws it. Scoped entirely to
+    `request.user`: nobody can see or change the permission of another worker.
+    """
+
+    permission_classes = [IsAuthenticated, IsWorker]
+
+    def get(self, request):
+        return self._respond(lambda profile: None)
+
+    def post(self, request):
+        serializer = CommuteConsentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        version = serializer.validated_data["policy_version"]
+        try:
+            return self._respond(lambda profile: commute_consent.grant(profile, version))
+        except commute_consent.OutdatedPolicy:
+            return coded_error("commute_consent_outdated", status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request):
+        return self._respond(commute_consent.withdraw)
+
+    def _respond(self, change):
+        profile = WorkerProfile.objects.filter(user=self.request.user).first()
+        if profile is None:
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
+        change(profile)
+        consent = commute_consent.latest(profile)
+        notice = message("commute_consent_notice")
+        return Response({
+            "granted": commute_consent.is_valid(consent),
+            "granted_policy_version": consent and consent.policy_version,
+            "granted_at": consent and consent.granted_at,
+            "withdrawn_at": consent and consent.withdrawn_at,
+            "current_policy_version": commute_consent.POLICY_VERSION,
+            "notice": notice,
+            "notice_code": reference(notice),
+        })
 
 
 def _cv_language(request):

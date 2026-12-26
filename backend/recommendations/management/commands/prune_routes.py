@@ -1,5 +1,6 @@
 from django.core.management.base import BaseCommand
 
+from recommendations.commute_service import prune_uses
 from recommendations.route_service import prune
 
 
@@ -10,5 +11,7 @@ class Command(BaseCommand):
         parser.add_argument("--limit", type=int, default=1000, help="Most rows of each kind (default 1000).")
 
     def handle(self, *args, limit, **options):
-        routes, requests = prune(max(limit, 0))
+        limit = max(limit, 0)
+        routes, requests = prune(limit)
+        prune_uses(limit)
         self.stdout.write(f"Deleted {routes} expired routes and {requests} old requests.")
