@@ -726,6 +726,63 @@ class SeedDemoCommandTests(TestCase):
 
         self.assertEqual(jobs.filter(application_deadline__gt=timezone.now()).count(), count)
 
+    def test_rerun_keeps_closed_jobs_closed_and_renews_active_ones(self):
+        call_command("seed_demo", stdout=StringIO())
+        past = timezone.now() - timedelta(days=60)
+        # One closed job has applications and ratings, the other has a schedule.
+        wiring = JobPost.objects.get(
+            title="House Wiring for New Apartment Block",
+            employer__user__username="demo_employer_verified",
+        )
+        scheduled = JobPost.objects.get(
+            title="Electrician Needed for House Wiring",
+            employer__user__username="demo_employer_retail",
+        )
+        closed_ids = [wiring.id, scheduled.id]
+        active = JobPost.objects.exclude(id__in=closed_ids)
+        JobPost.objects.update(application_deadline=past)
+        JobPost.objects.filter(id__in=closed_ids).update(
+            status=JobPost.Status.CLOSED, scheduled_datetime=past
+        )
+
+        def related_records():
+            return (
+                list(JobPost.objects.order_by("id").values_list("id", "employer_id", "status")),
+                list(Application.objects.order_by("id").values_list("id", "worker_id", "job_id", "status")),
+                list(Rating.objects.order_by("id").values_list("id", "application_id", "direction", "score")),
+            )
+
+        before = related_records()
+        self.assertTrue(Rating.objects.filter(application__job=wiring).exists())
+
+        call_command("seed_demo", stdout=StringIO())
+
+        self.assertEqual(related_records(), before)
+        for job in JobPost.objects.filter(id__in=closed_ids):
+            self.assertEqual(job.status, JobPost.Status.CLOSED)
+            self.assertEqual(job.application_deadline, past)
+            self.assertEqual(job.scheduled_datetime, past)
+        self.assertTrue(active.exists())
+        for job in active:
+            self.assertEqual(job.status, JobPost.Status.ACTIVE)
+            self.assertGreater(job.application_deadline, timezone.now())
+
+    def test_rerun_renews_the_schedule_of_an_active_job(self):
+        call_command("seed_demo", stdout=StringIO())
+        past = timezone.now() - timedelta(days=60)
+        jobs = JobPost.objects.filter(
+            title="Electrician Needed for House Wiring",
+            employer__user__username="demo_employer_retail",
+        )
+        jobs.update(scheduled_datetime=past, application_deadline=past - timedelta(days=1))
+
+        call_command("seed_demo", stdout=StringIO())
+
+        job = jobs.get()
+        self.assertEqual(job.status, JobPost.Status.ACTIVE)
+        self.assertGreater(job.application_deadline, timezone.now())
+        self.assertGreater(job.scheduled_datetime, job.application_deadline)
+
     def test_older_dataset_with_the_electricians_phone_on_another_account_is_repaired(self):
         old = User.objects.create_user(
             username="demo_worker_ramesh", password="old-password", phone_number="9811100011",

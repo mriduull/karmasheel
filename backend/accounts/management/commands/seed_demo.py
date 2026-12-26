@@ -24,6 +24,8 @@ them. Application status changes go through
 `submit_rating` - the same state machine and rules the API enforces -
 never by writing `status` directly, and reruns skip transitions already
 applied so an already-COMPLETED demo application is never re-transitioned.
+Vacancies are created ACTIVE; a rerun renews the dates of those still active
+and never reopens one that has been closed.
 
 Refuses to run when `settings.DEBUG` is `False` (the local/production
 signal already used elsewhere in this project), unless `--force` is
@@ -574,30 +576,43 @@ class Command(BaseCommand):
         category = Category.objects.get(name=category_name)
         subcategory = Subcategory.objects.get(category=category, name=subcategory_name)
 
+        employer = employer or self.verified_employer
+
+        details = {
+            "category": category,
+            "subcategory": subcategory,
+            "description": description,
+            "address": address,
+            "latitude": Decimal(latitude),
+            "longitude": Decimal(longitude),
+            "required_experience_years": required_experience_years,
+            "wage_type": wage_type,
+            "wage_amount": Decimal(wage_amount),
+            "work_type": work_type,
+            "duration_days": duration_days,
+            "number_of_workers_required": number_of_workers_required,
+        }
+        dates = {
+            "scheduled_datetime": scheduled_datetime,
+            "application_deadline": (
+                application_deadline
+                if application_deadline is not None
+                else timezone.now() + timezone.timedelta(days=30)
+            ),
+        }
+
+        # The status is only set on creation, so a rerun never reopens a
+        # vacancy that was closed since. A closed vacancy also keeps its own
+        # dates; only vacancies that are still active are renewed.
+        is_closed = JobPost.objects.filter(
+            employer=employer, title=title, status=JobPost.Status.CLOSED
+        ).exists()
+
         job, created = JobPost.objects.update_or_create(
-            employer=employer or self.verified_employer,
+            employer=employer,
             title=title,
-            defaults={
-                "category": category,
-                "subcategory": subcategory,
-                "description": description,
-                "address": address,
-                "latitude": Decimal(latitude),
-                "longitude": Decimal(longitude),
-                "required_experience_years": required_experience_years,
-                "wage_type": wage_type,
-                "wage_amount": Decimal(wage_amount),
-                "work_type": work_type,
-                "scheduled_datetime": scheduled_datetime,
-                "duration_days": duration_days,
-                "number_of_workers_required": number_of_workers_required,
-                "application_deadline": (
-                    application_deadline
-                    if application_deadline is not None
-                    else timezone.now() + timezone.timedelta(days=30)
-                ),
-                "status": JobPost.Status.ACTIVE,
-            },
+            defaults=details if is_closed else {**details, **dates},
+            create_defaults={**details, **dates, "status": JobPost.Status.ACTIVE},
         )
 
         job.required_skills.set([

@@ -34,7 +34,9 @@ script once, or partway through, `python manage.py seed_demo` is
 idempotent and will report `already up to date` for everything it finds
 unchanged - you do not need to reset the database between demo runs. Each
 run also resets the demo passwords and moves the deadlines of the active demo
-jobs to about 30 days ahead, so rerun it if those jobs have expired. Add
+jobs to about 30 days ahead, so rerun it if those jobs have expired. A demo
+job that has been closed stays closed and keeps its dates; since a closed job
+cannot be reopened, use a fresh database if you need it active again. Add
 `--skip-taxonomy` to refresh the demo records without running
 `seed_taxonomy`, for a database whose taxonomy must stay as it is. A profile
 created for `demo_worker_ramesh` during a demo is kept. The
