@@ -22,6 +22,12 @@ from . import geoapify_routing
 from .geoapify_routing import Coordinates, RouteResult, RouteStatus, TravelMode, find_route
 
 KEY = "not-a-real-key"
+MALFORMED_KEYS = [
+    *(f"synthetic{character}key" for character in (
+        "\u200b", "\n", "\r", "\r\nX-Other: 1", "\t", " ", "\0", "\x1b", "\x7f", "\x85", "\xa0", "é", "क", "\ud800",
+    )),
+    "synthetic-key\n", " synthetic-key", "\ufeffsynthetic-key", " ", "\t\n",
+]
 HOME = Coordinates(latitude=27.71234, longitude=85.32456)
 JOB = Coordinates(latitude=27.67111, longitude=85.42999)
 SECRETS = (KEY, "27.71234", "85.32456", "27.67111", "85.42999", "api.geoapify.com")
@@ -132,6 +138,25 @@ class RoutingTests(SimpleTestCase):
             ):
                 self.assertFailed(self.route(body()), status)
         self.assertEqual(self.requests, [])
+
+    def test_malformed_keys_are_refused_before_sending(self):
+        for key in MALFORMED_KEYS:
+            with self.subTest(ascii(key)), override_settings(
+                GEOAPIFY_ROUTING={**settings.GEOAPIFY_ROUTING, "API_KEY": key}
+            ):
+                result = self.route(body())
+                self.assertFailed(result, "invalid_api_key")
+                for text in (repr(result), self.log.getvalue()):
+                    self.assertNotIn("synthetic", text)
+        self.assertEqual(self.requests, [])
+
+    def test_ordinary_keys_are_sent_unchanged(self):
+        for key in ("0123456789abcdef", "a-b_c.d~e", "!%+/=&?#%", "x"):
+            with self.subTest(key), override_settings(
+                GEOAPIFY_ROUTING={**settings.GEOAPIFY_ROUTING, "API_KEY": key}
+            ):
+                self.assertTrue(self.route(body()).ok)
+                self.assertEqual(self.requests[-1].url.params["apiKey"], key)
 
     def test_no_route(self):
         for message in (
@@ -350,6 +375,12 @@ class RoutingSettingsTests(SimpleTestCase):
         self.assertEqual(json.loads(result.stdout), {
             "ENABLED": False, "API_KEY": "", "TIMEOUT_SECONDS": 10.0, "MATRIX_MAX_PAIRS": 100,
         })
+
+    def test_the_key_is_not_repaired(self):
+        for given in (" synthetic-key", "synthetic-key\n", "synthetic\u200bkey", " "):
+            with self.subTest(ascii(given)):
+                result = self.load(GEOAPIFY_ROUTING_API_KEY=given)
+                self.assertEqual(json.loads(result.stdout)["API_KEY"], given)
 
     def test_timeout_must_be_sensible(self):
         for value in ("0", "-1", "61", "nan", "inf"):

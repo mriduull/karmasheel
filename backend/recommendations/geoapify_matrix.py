@@ -14,7 +14,7 @@ from django.conf import settings
 
 from .geoapify_routing import (
     COORDINATE_DECIMALS, HOST, Coordinates, RouteStatus, TravelMode, _is_valid, _load,
-    _metres_between, _number, _send,
+    _metres_between, _number, _send, _unavailable,
 )
 
 logger = logging.getLogger(__name__)
@@ -77,10 +77,8 @@ def find_matrix(sources, destinations, mode, *, transport=None):
     def failed(status):
         return MatrixResult(status, len(sources), len(destinations))
 
-    if not config["ENABLED"]:
-        return failed(RouteStatus.DISABLED)
-    if not config["API_KEY"]:
-        return failed(RouteStatus.NOT_CONFIGURED)
+    if unavailable := _unavailable(config):
+        return failed(unavailable)
     try:
         mode = TravelMode(mode)
     except ValueError:

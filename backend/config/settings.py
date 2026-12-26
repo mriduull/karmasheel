@@ -478,7 +478,8 @@ EMBEDDINGS = {
 # VITE_GEOAPIFY_API_KEY of the frontend.
 GEOAPIFY_ROUTING = {
     "ENABLED": env_bool("GEOAPIFY_ROUTING_ENABLED", False),
-    "API_KEY": os.getenv("GEOAPIFY_ROUTING_API_KEY", "").strip(),
+    # Not stripped: the adapters refuse a key with spaces or invisible characters.
+    "API_KEY": os.getenv("GEOAPIFY_ROUTING_API_KEY", ""),
     "TIMEOUT_SECONDS": float(os.getenv("GEOAPIFY_ROUTING_TIMEOUT_SECONDS", "10")),
     # Origins x destinations in one matrix. Geoapify itself allows 1000.
     "MATRIX_MAX_PAIRS": int(os.getenv("GEOAPIFY_MATRIX_MAX_PAIRS", "100")),

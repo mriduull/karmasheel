@@ -17,6 +17,7 @@ from config.offline_tests import LiveRequestBlocked
 from . import geoapify_routing
 from .geoapify_matrix import MatrixPair, MatrixResult, find_matrix
 from .geoapify_routing import Coordinates, RouteStatus, TravelMode
+from .test_geoapify_routing import MALFORMED_KEYS
 
 KEY = "not-a-real-key"
 WORKERS = [Coordinates(27.71234, 85.32456), Coordinates(27.65001, 85.31002), Coordinates(27.69003, 85.35004)]
@@ -155,6 +156,25 @@ class MatrixTests(SimpleTestCase):
             ):
                 self.assertFailed(self.matrix({}), status)
         self.assertEqual(self.requests, [])
+
+    def test_malformed_keys_are_refused_before_sending(self):
+        for key in MALFORMED_KEYS:
+            with self.subTest(ascii(key)), override_settings(
+                GEOAPIFY_ROUTING={**settings.GEOAPIFY_ROUTING, "API_KEY": key}
+            ):
+                result = self.matrix({})
+                self.assertFailed(result, "invalid_api_key")
+                for text in (repr(result), self.log.getvalue()):
+                    self.assertNotIn("synthetic", text)
+        self.assertEqual(self.requests, [])
+
+    def test_ordinary_keys_are_sent_unchanged(self):
+        for key in ("0123456789abcdef", "a-b_c.d~e", "!%+/=&?#%", "x"):
+            with self.subTest(key), override_settings(
+                GEOAPIFY_ROUTING={**settings.GEOAPIFY_ROUTING, "API_KEY": key}
+            ):
+                self.assertTrue(self.matrix(answer(WORKERS, JOBS)).ok)
+                self.assertEqual(self.requests[-1].headers["x-api-key"], key)
 
     def test_indexes_decide_and_not_the_order(self):
         def shuffle(data):

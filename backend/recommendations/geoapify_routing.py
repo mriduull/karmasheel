@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 import math
+import re
 import time
 from dataclasses import dataclass
 from decimal import Decimal
@@ -46,6 +47,7 @@ class RouteStatus(StrEnum):
     UNSUPPORTED_MODE = "unsupported_mode"
     DISABLED = "disabled"
     NOT_CONFIGURED = "not_configured"
+    INVALID_API_KEY = "invalid_api_key"  # malformed; Geoapify never saw it
     AUTHENTICATION_FAILED = "authentication_failed"
     QUOTA_EXCEEDED = "quota_exceeded"
     TIMEOUT = "timeout"
@@ -118,10 +120,8 @@ def find_route(origin, destination, mode, *, transport=None):
     """
 
     config = settings.GEOAPIFY_ROUTING
-    if not config["ENABLED"]:
-        return RouteResult(RouteStatus.DISABLED)
-    if not config["API_KEY"]:
-        return RouteResult(RouteStatus.NOT_CONFIGURED)
+    if unavailable := _unavailable(config):
+        return RouteResult(unavailable)
     try:
         mode = TravelMode(mode)
     except ValueError:
@@ -145,6 +145,20 @@ def find_route(origin, destination, mode, *, transport=None):
         # Only the category: exceptions and error messages may quote the request.
         logger.warning("Geoapify routing failed: %s", result.status.value)
     return result
+
+
+def _unavailable(config):
+    """Return why no request can be made with these settings, or ``None``."""
+
+    if not config["ENABLED"]:
+        return RouteStatus.DISABLED
+    if not config["API_KEY"]:
+        return RouteStatus.NOT_CONFIGURED
+    # Visible ASCII only. Otherwise httpx may fail with an exception that quotes the
+    # key. It is not repaired, because it would then be a different key.
+    if not re.fullmatch(r"[!-~]+", config["API_KEY"]):
+        return RouteStatus.INVALID_API_KEY
+    return None
 
 
 def _is_valid(point):
