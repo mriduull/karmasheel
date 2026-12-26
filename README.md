@@ -169,6 +169,9 @@ together:
 # Taxonomy only (categories, subcategories, skills, aliases) - no accounts, jobs, or applications.
 python manage.py seed_taxonomy
 
+# Nepali display names of that taxonomy. Keeps names edited in the admin.
+python manage.py load_taxonomy_translations
+
 # A full demo dataset: taxonomy (via seed_taxonomy) + a superuser, verified
 # and pending employers, four workers with varied skills/experience/
 # location/availability/reliability, active jobs across every subcategory,

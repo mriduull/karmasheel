@@ -8,9 +8,13 @@
 export interface SkillTagSummary {
   id: number
   name: string
+  /** Display names only (`i18n/taxonomy.ts`); empty if not translated. */
+  name_ne?: string
   /** Present in current API responses; optional for older cached responses. */
   category?: string
+  category_ne?: string
   subcategory: string
+  subcategory_ne?: string
 }
 
 export type SkillMatchMethod =

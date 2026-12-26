@@ -65,19 +65,19 @@ class OccupationalTextAnalysisRequestSerializer(serializers.Serializer):
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
-        fields = ["id", "name"]
+        fields = ["id", "name", "name_ne"]
 
 
 class SubcategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Subcategory
-        fields = ["id", "name", "category"]
+        fields = ["id", "name", "name_ne", "category"]
 
 
 class SkillTagSerializer(serializers.ModelSerializer):
     class Meta:
         model = SkillTag
-        fields = ["id", "name", "subcategory"]
+        fields = ["id", "name", "name_ne", "subcategory"]
 
 
 class SkillTagTreeSerializer(serializers.ModelSerializer):
@@ -90,7 +90,7 @@ class SkillTagTreeSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SkillTag
-        fields = ["id", "name"]
+        fields = ["id", "name", "name_ne"]
 
 
 class SubcategoryTreeSerializer(serializers.ModelSerializer):
@@ -98,7 +98,7 @@ class SubcategoryTreeSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Subcategory
-        fields = ["id", "name", "skills"]
+        fields = ["id", "name", "name_ne", "skills"]
 
 
 class CategoryTreeSerializer(serializers.ModelSerializer):
@@ -106,4 +106,4 @@ class CategoryTreeSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Category
-        fields = ["id", "name", "subcategories"]
+        fields = ["id", "name", "name_ne", "subcategories"]

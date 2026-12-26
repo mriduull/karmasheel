@@ -202,9 +202,12 @@ Release/bootstrap, in this order:
 ```bash
 python backend/manage.py migrate --noinput
 python backend/manage.py seed_taxonomy
+python backend/manage.py load_taxonomy_translations
 ```
 
-`seed_taxonomy` is idempotent and loads 15 categories, 61 subcategories,
+`load_taxonomy_translations` fills in the Nepali display names and keeps edited
+ones ([LOCALIZATION.md](LOCALIZATION.md#category-and-skill-names)); it needs no
+index rebuild. `seed_taxonomy` is idempotent and loads 15 categories, 61 subcategories,
 376 skills and 536 aliases. The label migration reports any conflicting
 IDs before enforcing case-insensitive uniqueness. Resolve the flagged
 labels and rerun the migration if needed. Existing profile and job links

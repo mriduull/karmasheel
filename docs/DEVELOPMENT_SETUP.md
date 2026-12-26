@@ -156,6 +156,9 @@ python manage.py check
 # Taxonomy only — categories, subcategories, standardized skills, aliases.
 python manage.py seed_taxonomy
 
+# Nepali display names of the taxonomy. Without them it is shown in English.
+python manage.py load_taxonomy_translations
+
 # Full demo dataset (also seeds the taxonomy internally): employers,
 # workers, jobs, applications, ratings — everything the recommendation
 # engine and the frontend demo walkthrough need.

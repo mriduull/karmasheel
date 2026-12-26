@@ -4,12 +4,15 @@ import type { SkillMatchMethod, SkillMatchSuggestion } from './skill'
 export interface Category {
   id: number
   name: string
+  /** Display names only (`i18n/taxonomy.ts`); empty if not translated. */
+  name_ne?: string
 }
 
 /** taxonomy/serializers.py:SubcategorySerializer — GET /api/taxonomy/subcategories/?category= */
 export interface Subcategory {
   id: number
   name: string
+  name_ne?: string
   category: number
 }
 
@@ -17,12 +20,14 @@ export interface Subcategory {
 export interface SkillTagTree {
   id: number
   name: string
+  name_ne?: string
 }
 
 /** taxonomy/serializers.py:SubcategoryTreeSerializer */
 export interface SubcategoryTree {
   id: number
   name: string
+  name_ne?: string
   skills: SkillTagTree[]
 }
 
@@ -31,6 +36,7 @@ export interface SubcategoryTree {
 export interface CategoryTree {
   id: number
   name: string
+  name_ne?: string
   subcategories: SubcategoryTree[]
 }
 
@@ -46,10 +52,13 @@ export interface JobTaxonomyMatchedTerm {
   source: 'required_skill' | 'preferred_skill' | 'job_text'
   skill_id: number
   skill_name: string
+  skill_name_ne?: string
   subcategory: number
   subcategory_name: string
+  subcategory_name_ne?: string
   category: number
   category_name: string
+  category_name_ne?: string
   confidence: number
   method: SkillMatchMethod
   suggestions: SkillMatchSuggestion[]
@@ -59,8 +68,10 @@ export interface JobTaxonomyMatchedTerm {
 export interface JobTaxonomyInferenceResult {
   category: number | null
   category_name: string | null
+  category_name_ne?: string | null
   subcategory: number | null
   subcategory_name: string | null
+  subcategory_name_ne?: string | null
   matched_terms: JobTaxonomyMatchedTerm[]
   suggested_terms: JobTaxonomyMatchedTerm[]
   confidence: number
@@ -75,8 +86,11 @@ export interface OccupationalTextAnalysisResult {
   local_skill_suggestions: Array<{
     id: number
     name: string
+    name_ne?: string
     category: string
+    category_ne?: string
     subcategory: string
+    subcategory_ne?: string
     input_phrase: string
     requirement?: OccupationalRequirement
     evidence?: 'explicit' | 'inferred'
@@ -85,8 +99,11 @@ export interface OccupationalTextAnalysisResult {
   local_skill_review_suggestions?: Array<{
     id: number
     name: string
+    name_ne?: string
     category: string
+    category_ne?: string
     subcategory: string
+    subcategory_ne?: string
     input_phrase: string
     relation: 'broader' | 'narrower' | 'related'
     requirement: OccupationalRequirement

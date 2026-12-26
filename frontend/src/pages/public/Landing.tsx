@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
+import { textLanguage } from '@/i18n/language'
+import { categoryName, subcategoryName, taxonomyName } from '@/i18n/taxonomy'
 import { CheckCircle2, Clock, MapPin, Search, UserPlus } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { fetchTaxonomyTree } from '@/api/endpoints/taxonomy'
@@ -42,7 +44,12 @@ const SECTION_WRAP = 'mx-auto max-w-6xl px-4 sm:px-6 lg:px-8'
  * `/api/recommendations/*` — those endpoints require an authenticated
  * Worker/Employer and have no public/anonymous variant.
  */
-const EXAMPLE_MISSING_SKILL = 'Panel Fault Diagnosis'
+const EXAMPLE_MISSING_SKILL = {
+  id: 105,
+  name: 'Panel Fault Diagnosis',
+  name_ne: 'बिजुलीको प्यानलको खराबी पत्ता लगाउने',
+  subcategory: 'Electrical',
+}
 
 const exampleJobRecommendation = (t: TFunction): JobRecommendation => ({
   final_score: 92,
@@ -51,12 +58,12 @@ const exampleJobRecommendation = (t: TFunction): JobRecommendation => ({
     required_skill_coverage: 80,
     cosine_similarity_score: 88,
     matched_required_skills: [
-      { id: 101, name: 'House Wiring', subcategory: 'Electrical' },
-      { id: 102, name: 'Circuit Breaker Installation', subcategory: 'Electrical' },
-      { id: 103, name: 'Electrical Safety', subcategory: 'Electrical' },
-      { id: 104, name: 'Conduit Fitting', subcategory: 'Electrical' },
+      { id: 101, name: 'House Wiring', name_ne: 'घरमा बिजुलीको तार जडान', subcategory: 'Electrical' },
+      { id: 102, name: 'Circuit Breaker Installation', name_ne: 'सर्किट ब्रेकर जडान', subcategory: 'Electrical' },
+      { id: 103, name: 'Electrical Safety', name_ne: 'बिजुलीको काममा सुरक्षा', subcategory: 'Electrical' },
+      { id: 104, name: 'Conduit Fitting', name_ne: 'तार राख्ने पाइप जडान', subcategory: 'Electrical' },
     ],
-    missing_required_skills: [{ id: 105, name: EXAMPLE_MISSING_SKILL, subcategory: 'Electrical' }],
+    missing_required_skills: [EXAMPLE_MISSING_SKILL],
     matched_preferred_skills: [],
   },
   distance_km: 2.4,
@@ -83,12 +90,14 @@ const exampleJobRecommendation = (t: TFunction): JobRecommendation => ({
     t('landing.explained.reasonAvailable'),
     t('landing.explained.reasonExperience', { years: 4 }),
   ],
-  warnings: [t('landing.explained.warningSkill', { skill: EXAMPLE_MISSING_SKILL })],
+  warnings: [t('landing.explained.warningSkill', { skill: taxonomyName(t, EXAMPLE_MISSING_SKILL) })],
   job: {
     id: 0,
     title: t('landing.explained.jobTitle'),
     category_name: 'Construction & Repair',
+    category_name_ne: 'निर्माण र मर्मत',
     subcategory_name: 'Electrical',
+    subcategory_name_ne: 'बिजुलीको काम',
     employer_name: 'Kathmandu Home Services Pvt. Ltd.',
     address: 'Baneshwor, Kathmandu',
     required_experience_years: 3,
@@ -343,10 +352,10 @@ export function Landing() {
                 <p className="text-lg font-semibold text-text-primary">
                   {exampleMatch.job.title}
                 </p>
-                <p className="text-sm text-text-secondary" lang="en">
+                <p className="text-sm text-text-secondary" lang={textLanguage(categoryName(t, exampleMatch.job))}>
                   {exampleMatch.job.employer_name} &middot;{' '}
-                  {exampleMatch.job.category_name} /{' '}
-                  {exampleMatch.job.subcategory_name}
+                  {categoryName(t, exampleMatch.job)} /{' '}
+                  {subcategoryName(t, exampleMatch.job)}
                 </p>
                 <p className="text-sm text-text-secondary" lang="en">{exampleMatch.job.address}</p>
               </div>

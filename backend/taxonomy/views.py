@@ -22,6 +22,7 @@ from .services import (
     normalize_skill_phrase,
     preprocess_skill_phrase,
 )
+from .translations import with_nepali_names
 
 
 def _parse_int_query_param(request, name):
@@ -147,18 +148,24 @@ class JobTaxonomyInferenceView(APIView):
                 "source": source,
                 "skill_id": skill.id,
                 "skill_name": skill.name,
+                "skill_name_ne": skill.name_ne,
                 "subcategory": subcategory.id,
                 "subcategory_name": subcategory.name,
+                "subcategory_name_ne": subcategory.name_ne,
                 "category": subcategory.category_id,
                 "category_name": subcategory.category.name,
+                "category_name_ne": subcategory.category.name_ne,
                 "confidence": round(confidence, 2),
                 "method": method,
                 "suggestions": [
                     {
                         "id": candidate.id,
                         "name": candidate.name,
+                        "name_ne": candidate.name_ne,
                         "subcategory": candidate.subcategory.name,
+                        "subcategory_ne": candidate.subcategory.name_ne,
                         "category": candidate.subcategory.category.name,
+                        "category_ne": candidate.subcategory.category.name_ne,
                         "confidence": round(score, 2),
                     }
                     for candidate, score in suggestions
@@ -201,8 +208,10 @@ class JobTaxonomyInferenceView(APIView):
                 {
                     "category": None,
                     "category_name": None,
+                    "category_name_ne": None,
                     "subcategory": None,
                     "subcategory_name": None,
+                    "subcategory_name_ne": None,
                     "matched_terms": [],
                     "suggested_terms": suggested_terms,
                     "confidence": 0,
@@ -216,8 +225,10 @@ class JobTaxonomyInferenceView(APIView):
             {
                 "category": best_subcategory.category_id,
                 "category_name": best_subcategory.category.name,
+                "category_name_ne": best_subcategory.category.name_ne,
                 "subcategory": best_subcategory.id,
                 "subcategory_name": best_subcategory.name,
+                "subcategory_name_ne": best_subcategory.name_ne,
                 "matched_terms": matched_terms,
                 "suggested_terms": suggested_terms,
                 "confidence": round((scores[best_subcategory] / total_score) * 100, 2),
@@ -242,4 +253,4 @@ class OccupationalTextAnalysisView(APIView):
             raise ValidationError({"text": message("analysis_personal_details")}) from exc
         except ValueError as exc:
             raise ValidationError({"text": str(exc)}) from exc
-        return Response(result)
+        return Response(with_nepali_names(result))

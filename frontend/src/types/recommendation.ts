@@ -71,7 +71,9 @@ export interface RecommendedJobSummary {
   id: number
   title: string
   category_name: string
+  category_name_ne?: string
   subcategory_name: string
+  subcategory_name_ne?: string
   employer_name: string
   address: string
   required_experience_years: number

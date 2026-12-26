@@ -13,6 +13,7 @@ import { SkillChipList } from '@/components/shared/SkillChipList'
 import { ApplyPanel } from '@/components/shared/ApplyPanel'
 import { useFormatters } from '@/lib/useFormatters'
 import { textLanguage } from '@/i18n/language'
+import { categoryName, subcategoryName } from '@/i18n/taxonomy'
 import { addressText } from '@/lib/address'
 import { JobStatusBadge } from '@/components/shared/JobStatusBadge'
 
@@ -90,8 +91,8 @@ export function JobDetail() {
             </h1>
             <JobStatusBadge status={job.status} />
           </div>
-          <p className="mt-1 text-base text-text-secondary" lang={textLanguage(job.category_name)}>
-            {job.category_name} · {job.subcategory_name}
+          <p className="mt-1 text-base text-text-secondary" lang={textLanguage(categoryName(t, job))}>
+            {categoryName(t, job)} · {subcategoryName(t, job)}
           </p>
 
           <section className="mt-6">

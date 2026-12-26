@@ -6,6 +6,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { updateWorkerProfile } from '@/api/endpoints/profiles'
 import { includesSkill, withoutSkills } from '@/lib/skillNames'
+import { useSkillLabels } from '@/hooks/useSkillLabels'
+import { skillPath, skillSubcategory, taxonomyName } from '@/i18n/taxonomy'
 import { ApiError, failureMessage, toBannerMessage, toFieldErrors } from '@/api/errors'
 import { useWorkerProfile, WORKER_PROFILE_QUERY_KEY } from '@/hooks/useWorkerProfile'
 import { WORKER_JOB_RECOMMENDATIONS_QUERY_KEY } from '@/hooks/useWorkerJobRecommendations'
@@ -302,6 +304,9 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
   const [skillInput, setSkillInput] = useState<string[]>([])
   // Confirmed ESCO labels without a local skill: saved for review, never matched automatically.
   const [escoLabels, setEscoLabels] = useState<string[]>([])
+  const { rememberSkills, skillLabel } = useSkillLabels()
+  // An ESCO label keeps its official English text, even if a local skill has the same name.
+  const chipLabel = (name: string) => (includesSkill(escoLabels, name) ? name : skillLabel(name))
   // Suggested labels already recorded by a save on this page.
   const [sentEscoLabels, setSentEscoLabels] = useState<string[]>([])
   const [selectedSkills, setSelectedSkills] = useState<SkillTagSummary[]>(profile.skills)
@@ -385,7 +390,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
     setUnmatchedTerms([])
     setSubmittedReviewTerms([])
     setShowManualPicker(false)
-    setEditNotice({ text: (t) => t('profile.skills.selectedNotice', { skill: replacement.name }) })
+    setEditNotice({ text: (t) => t('profile.skills.selectedNotice', { skill: taxonomyName(t, replacement) }) })
     setIsSaved(false)
     restoreSkillDecisionFocus()
   }
@@ -440,7 +445,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
     setIsSaved(false)
     setSubmittedReviewTerms([])
     setShowManualPicker(false)
-    setEditNotice({ text: (t) => t('profile.skills.selectedNotice', { skill: skill.name }) })
+    setEditNotice({ text: (t) => t('profile.skills.selectedNotice', { skill: taxonomyName(t, skill) }) })
     restoreSkillDecisionFocus()
   }
 
@@ -571,6 +576,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
             markSkillsEdited([...withoutSkills(skillInput, [name]), name])
             if (escoOnly) setEscoLabels((labels) => [...withoutSkills(labels, [name]), name])
           }}
+          onAcceptLocalSkill={(skill) => rememberSkills([skill])}
           isPendingReview={(name) => includesSkill(skillInput, name) && includesSkill(escoLabels, name)}
           isSentForReview={(name) => includesSkill(sentEscoLabels, name)}
           selectedAs={(name) =>
@@ -584,6 +590,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
           value={skillInput}
           onChange={markSkillsEdited}
           reviewOnly={escoLabels}
+          valueLabel={chipLabel}
         />
 
         {matchableCount > 0 && !isSubmitting && (
@@ -591,6 +598,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
             terms={matchableSkills}
             onSelect={(term, skill) => selectSkill(skill, term)}
             onReject={rejectPreview}
+            termLabel={chipLabel}
           />
         )}
 
@@ -638,7 +646,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                       next.add(kept.id)
                       return next
                     })
-                    setEditNotice({ text: (t) => t('profile.skills.keptNotice', { skill: kept.name }) })
+                    setEditNotice({ text: (t) => t('profile.skills.keptNotice', { skill: taxonomyName(t, kept) }) })
                   }
                   dismissAcceptedMatch(match)
                   restoreSkillDecisionFocus()
@@ -671,7 +679,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                     )
                       ? t('profile.skills.queuedRemoves', {
                           term: queued.term,
-                          skill: queued.match.matched_skill.name,
+                          skill: taxonomyName(t, queued.match.matched_skill),
                         })
                       : t('profile.skills.queued', { term: queued.term })}
                   </span>
@@ -715,14 +723,14 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                         onClick={() => setExpandedSkillId(isExpanded ? null : skill.id)}
                       >
                         <span>
-                          <span className="block text-sm font-semibold" lang={textLanguage(skill.name)}>
-                            {skill.name}
+                          <span className="block text-sm font-semibold" lang={textLanguage(taxonomyName(t, skill))}>
+                            {taxonomyName(t, skill)}
                           </span>
                           <span
                             className="block text-xs font-normal text-text-secondary"
-                            lang={textLanguage(skill.subcategory)}
+                            lang={textLanguage(skillPath(t, skill))}
                           >
-                            {skill.category ? `${skill.category} → ` : ''}{skill.subcategory}
+                            {skillPath(t, skill)}
                           </span>
                         </span>
                         <span className="text-xs font-semibold">
@@ -735,8 +743,8 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                         type="button"
                         className="flex min-h-touch min-w-touch items-center justify-center rounded-r-md border-l border-text-secondary/20 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
                         aria-label={t('profile.skills.remove', {
-                          skill: skill.name,
-                          subcategory: skill.subcategory,
+                          skill: taxonomyName(t, skill),
+                          subcategory: skillSubcategory(t, skill),
                         })}
                         onClick={() => {
                           setSelectedSkills((current) =>
@@ -754,7 +762,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                           setIsSaved(false)
                           setUnmatchedTerms([])
                           setSubmittedReviewTerms([])
-                          setEditNotice({ text: (t) => t('profile.skills.removedNotice', { skill: skill.name }) })
+                          setEditNotice({ text: (t) => t('profile.skills.removedNotice', { skill: taxonomyName(t, skill) }) })
                           restoreSkillDecisionFocus()
                         }}
                       >
@@ -766,7 +774,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                       <div
                         id={`skill-match-details-${skill.id}`}
                         role="region"
-                        aria-label={t('profile.skills.detailsLabel', { skill: skill.name })}
+                        aria-label={t('profile.skills.detailsLabel', { skill: taxonomyName(t, skill) })}
                         className="border-t border-text-secondary/20 px-3 py-3"
                       >
                         {match ? (
@@ -776,11 +784,11 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                                 i18nKey="profile.skills.matched"
                                 values={{
                                   term: match.input_term,
-                                  skill: skill.name,
+                                  skill: taxonomyName(t, skill),
                                   percent: Math.round(match.confidence),
                                 }}
                                 components={{
-                                  skill: <strong lang={textLanguage(skill.name)} />,
+                                  skill: <strong lang={textLanguage(taxonomyName(t, skill))} />,
                                   score: <strong />,
                                 }}
                               />
@@ -797,7 +805,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                                       onClick={() => replaceAutomaticMatch(match, alternative)}
                                     >
                                       <StoredText>
-                                        {`${alternative.name} (${Math.round(alternative.confidence)}%)`}
+                                        {`${taxonomyName(t, alternative)} (${Math.round(alternative.confidence)}%)`}
                                       </StoredText>
                                     </Button>
                                   ))}

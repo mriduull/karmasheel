@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { fetchSubcategories } from '@/api/endpoints/taxonomy'
 import { textLanguage } from '@/i18n/language'
+import { taxonomyName } from '@/i18n/taxonomy'
 
 interface SubcategorySelectProps {
   categoryId: number | null
@@ -37,8 +38,8 @@ export function SubcategorySelect({ categoryId, value, onChange }: SubcategorySe
           {categoryId === null ? t('jobs.filter.categoryFirst') : t('jobs.filter.allSubcategories')}
         </option>
         {data?.map((subcategory) => (
-          <option key={subcategory.id} value={subcategory.id} lang={textLanguage(subcategory.name)}>
-            {subcategory.name}
+          <option key={subcategory.id} value={subcategory.id} lang={textLanguage(taxonomyName(t, subcategory))}>
+            {taxonomyName(t, subcategory)}
           </option>
         ))}
       </select>

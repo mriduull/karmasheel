@@ -1,0 +1,762 @@
+{
+  "language": "ne",
+  "status": "draft",
+  "categories": [
+    {
+      "name": "Construction & Repair", "name_ne": "निर्माण र मर्मत",
+      "subcategories": [
+        {
+          "name": "Electrical", "name_ne": "बिजुलीको काम",
+          "skills": [
+            {"name": "House Wiring", "name_ne": "घरमा बिजुलीको तार जडान"},
+            {"name": "Circuit Breaker Installation", "name_ne": "सर्किट ब्रेकर जडान"},
+            {"name": "Electrical Repair", "name_ne": "बिजुली मर्मत"},
+            {"name": "Electrical Safety", "name_ne": "बिजुलीको काममा सुरक्षा"},
+            {"name": "Ceiling Fan Installation", "name_ne": "सिलिङ फ्यान जडान"},
+            {"name": "Switchboard Installation", "name_ne": "स्विच बोर्ड जडान"},
+            {"name": "Earthing And Grounding Installation", "name_ne": "अर्थिङ र ग्राउन्डिङ जडान"},
+            {"name": "Inverter Installation", "name_ne": "इन्भर्टर जडान"},
+            {"name": "Electrical Panel Wiring", "name_ne": "बिजुलीको प्यानलमा तार जडान"},
+            {"name": "Commercial Wiring", "name_ne": "पसल र अफिसमा बिजुलीको तार जडान"},
+            {"name": "Doorbell Installation", "name_ne": "ढोकाको घण्टी जडान"},
+            {"name": "Solar Panel Installation", "name_ne": "सोलार प्यानल जडान"},
+            {"name": "CCTV Camera Installation", "name_ne": "सीसीटीभी क्यामेरा जडान"}
+          ]
+        },
+        {
+          "name": "Plumbing", "name_ne": "धारा र पाइपको काम",
+          "skills": [
+            {"name": "Pipe Fitting", "name_ne": "पाइप जडान"},
+            {"name": "Leak Repair", "name_ne": "चुहिएको पाइप वा धारा मर्मत"},
+            {"name": "Bathroom Fitting Installation", "name_ne": "बाथरुमका धारा र सामान जडान"},
+            {"name": "Water Tank Installation", "name_ne": "पानी ट्याङ्की जडान"},
+            {"name": "PVC Pipe Jointing", "name_ne": "पीभीसी पाइप जोड्ने"},
+            {"name": "Drainage Line Installation", "name_ne": "ढलको पाइप जडान"},
+            {"name": "Water Pump Installation", "name_ne": "पानी तान्ने मोटर (पम्प) जडान"},
+            {"name": "Valve Installation", "name_ne": "भल्भ जडान"},
+            {"name": "Drain Unclogging", "name_ne": "जाम भएको ढल खोल्ने"},
+            {"name": "Water Purifier Installation", "name_ne": "पानी फिल्टर जडान"},
+            {"name": "Solar Water Heater Installation", "name_ne": "सोलार गिजर जडान"},
+            {"name": "Water Pump Repair", "name_ne": "पानी तान्ने मोटर (पम्प) मर्मत"}
+          ]
+        },
+        {
+          "name": "Masonry", "name_ne": "डकर्मीको काम",
+          "skills": [
+            {"name": "Brick Laying", "name_ne": "इँटाको गारो लगाउने"},
+            {"name": "Plastering", "name_ne": "प्लास्टर गर्ने"},
+            {"name": "Tile Installation", "name_ne": "टायल लगाउने"},
+            {"name": "Concrete Mixing", "name_ne": "ढलानको कंक्रिट मिसाउने"},
+            {"name": "Foundation Laying", "name_ne": "घरको जग हाल्ने"},
+            {"name": "Wall Alignment And Leveling", "name_ne": "गारो सोझो र लेभल मिलाउने"},
+            {"name": "Stone Fitting", "name_ne": "ढुङ्गा जडान"},
+            {"name": "Cement Rendering", "name_ne": "सिमेन्टको बाहिरी लेप लगाउने", "review": "Rendering is close to plastering. Is this the usual way to tell them apart?"}
+          ]
+        },
+        {
+          "name": "Painting", "name_ne": "रङ लगाउने काम",
+          "skills": [
+            {"name": "Wall Painting", "name_ne": "भित्तामा रङ लगाउने"},
+            {"name": "Ceiling Painting", "name_ne": "सिलिङमा रङ लगाउने"},
+            {"name": "Spray Painting", "name_ne": "स्प्रेले रङ लगाउने"},
+            {"name": "Waterproof Coating Application", "name_ne": "वाटरप्रुफ लेप लगाउने"},
+            {"name": "Surface Primer Application", "name_ne": "रङ लगाउनुअघि प्राइमर लगाउने"},
+            {"name": "Distemper Painting", "name_ne": "डिस्टेम्पर लगाउने"},
+            {"name": "Textured Wall Finishing", "name_ne": "भित्तामा टेक्स्चर (बुट्टा) बनाउने"}
+          ]
+        },
+        {
+          "name": "Carpentry", "name_ne": "सिकर्मीको काम",
+          "skills": [
+            {"name": "Furniture Making", "name_ne": "फर्निचर बनाउने"},
+            {"name": "Door And Window Framing", "name_ne": "झ्यालढोकाको चौकोस बनाउने", "review": "Is चौकोस understood everywhere, and does it cover fitting the frame as well as making it?"},
+            {"name": "Wood Cutting And Shaping", "name_ne": "काठ काट्ने र आकार दिने"},
+            {"name": "Furniture Repair", "name_ne": "फर्निचर मर्मत"},
+            {"name": "Wooden Flooring Installation", "name_ne": "काठको भुइँ जडान"},
+            {"name": "Cabinet Installation", "name_ne": "क्याबिनेट जडान"},
+            {"name": "Wood Polishing And Varnishing", "name_ne": "काठमा पालिस र भार्निस लगाउने"},
+            {"name": "Plywood Paneling", "name_ne": "प्लाइउडको प्यानल लगाउने"}
+          ]
+        },
+        {
+          "name": "Welding & Metalwork", "name_ne": "वेल्डिङ र फलामको काम",
+          "skills": [
+            {"name": "Arc Welding", "name_ne": "आर्क वेल्डिङ"},
+            {"name": "Gas Welding", "name_ne": "ग्यास वेल्डिङ"},
+            {"name": "Metal Grill Fabrication", "name_ne": "फलामको ग्रिल बनाउने"},
+            {"name": "Metal Cutting", "name_ne": "फलाम र अरू धातु काट्ने"},
+            {"name": "Steel Fixing", "name_ne": "ढलानको डन्डी बाँध्ने", "review": "Steel fixing means tying reinforcement rods. Is डन्डी the word used on site, or रड or छड?"},
+            {"name": "Gate And Railing Fabrication", "name_ne": "गेट र रेलिङ बनाउने"},
+            {"name": "Welding Machine Handling", "name_ne": "वेल्डिङ मेसिन चलाउने"}
+          ]
+        },
+        {
+          "name": "Tiling & Flooring", "name_ne": "टायल र भुइँको काम",
+          "skills": [
+            {"name": "Floor Tiling", "name_ne": "भुइँमा टायल लगाउने"},
+            {"name": "Wall Tiling", "name_ne": "भित्तामा टायल लगाउने"},
+            {"name": "Marble Flooring Installation", "name_ne": "भुइँमा मार्बल बिछ्याउने"},
+            {"name": "Granite Fitting", "name_ne": "ग्रेनाइट जडान"},
+            {"name": "Epoxy Flooring", "name_ne": "इपोक्सी भुइँ बनाउने", "review": "Is इपोक्सी known, or does it need an explanation?"},
+            {"name": "Tile Grouting", "name_ne": "टायलको जोर्नी भर्ने"},
+            {"name": "Vitrified Tile Cutting", "name_ne": "भिट्रिफाइड टायल काट्ने", "review": "Is भिट्रिफाइड the word tile workers use?"}
+          ]
+        },
+        {
+          "name": "Roofing", "name_ne": "छानाको काम",
+          "skills": [
+            {"name": "Roof Sheet Installation", "name_ne": "जस्तापाता वा शिटको छाना हाल्ने"},
+            {"name": "Roof Waterproofing", "name_ne": "छाना वाटरप्रुफ गर्ने"},
+            {"name": "Gutter Installation", "name_ne": "छानाको पानी बग्ने डुँड जडान", "review": "Is डुँड the usual word for a roof gutter, or गटर?"},
+            {"name": "Roof Truss Assembly", "name_ne": "छानाको ट्रस जोड्ने", "review": "Is ट्रस understood, or is there a carpenters' word for the roof frame?"},
+            {"name": "Roof Repair", "name_ne": "छाना मर्मत"},
+            {"name": "Skylight Installation", "name_ne": "छानामा उज्यालो आउने झ्याल जडान"}
+          ]
+        },
+        {
+          "name": "Scaffolding & Formwork", "name_ne": "खट र फर्माको काम", "review": "Is खट the usual word for scaffolding, or मचान or स्काफोल्डिङ?",
+          "skills": [
+            {"name": "Scaffolding Erection", "name_ne": "खट (स्काफोल्डिङ) बाँध्ने"},
+            {"name": "Shuttering And Formwork", "name_ne": "ढलानको फर्मा (सटरिङ) लगाउने"},
+            {"name": "Scaffold Dismantling", "name_ne": "खट (स्काफोल्डिङ) खोल्ने"},
+            {"name": "Concrete Formwork Assembly", "name_ne": "ढलानको फर्माका भाग जोड्ने", "review": "The English taxonomy also lists Shuttering And Formwork. Is the difference clear to workers?"},
+            {"name": "Site Safety Rigging", "name_ne": "निर्माण ठाउँमा सुरक्षा डोरी र सामान जडान", "review": "Rigging has no everyday Nepali word. Does this describe the work?"},
+            {"name": "Ladder And Platform Safety Setup", "name_ne": "भर्‍याङ र उभिने ठाउँ सुरक्षित बनाउने"}
+          ]
+        },
+        {
+          "name": "General Construction Labor", "name_ne": "निर्माणको सामान्य काम",
+          "skills": [
+            {"name": "General Construction Helper", "name_ne": "निर्माणको काममा सहयोगी"},
+            {"name": "Material Loading And Unloading", "name_ne": "निर्माणका सामान चढाउने र झार्ने"},
+            {"name": "Excavation Work", "name_ne": "जमिन खन्ने"},
+            {"name": "Site Cleanup", "name_ne": "निर्माण भएको ठाउँ सफा गर्ने"},
+            {"name": "Cement Carrying", "name_ne": "सिमेन्ट बोक्ने"},
+            {"name": "Demolition Work", "name_ne": "घर वा गारो भत्काउने"},
+            {"name": "Debris Removal", "name_ne": "भत्काएका सामान र फोहोर हटाउने"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Domestic & Local Services", "name_ne": "घरायसी र स्थानीय सेवा",
+      "subcategories": [
+        {
+          "name": "Cleaning", "name_ne": "सरसफाइ",
+          "skills": [
+            {"name": "House Cleaning", "name_ne": "घर सफा गर्ने"},
+            {"name": "Deep Cleaning", "name_ne": "कुनाकाप्चासम्म सफा गर्ने"},
+            {"name": "Window Cleaning", "name_ne": "झ्याल सफा गर्ने"},
+            {"name": "Carpet Cleaning", "name_ne": "कार्पेट सफा गर्ने"},
+            {"name": "Bathroom Cleaning", "name_ne": "बाथरुम सफा गर्ने"},
+            {"name": "Kitchen Cleaning", "name_ne": "भान्सा सफा गर्ने"},
+            {"name": "Sofa Cleaning", "name_ne": "सोफा सफा गर्ने"},
+            {"name": "Office Cleaning", "name_ne": "अफिस सफा गर्ने"},
+            {"name": "Balcony Cleaning", "name_ne": "बार्दली सफा गर्ने"},
+            {"name": "Water Tank Cleaning", "name_ne": "पानी ट्याङ्की सफा गर्ने"}
+          ]
+        },
+        {
+          "name": "Cooking", "name_ne": "खाना पकाउने काम",
+          "skills": [
+            {"name": "Home Cooking", "name_ne": "घरमा खाना पकाउने"},
+            {"name": "Catering Assistance", "name_ne": "क्याटरिङको काममा सहयोग"},
+            {"name": "Meal Preparation", "name_ne": "खाना तयार गर्ने"},
+            {"name": "Kitchen Helper", "name_ne": "भान्सा सहयोगी"},
+            {"name": "Nepali Cuisine Cooking", "name_ne": "नेपाली खाना पकाउने"},
+            {"name": "Indian Cuisine Cooking", "name_ne": "भारतीय खाना पकाउने"},
+            {"name": "Baking", "name_ne": "केक र पाउरोटी पकाउने (बेकिङ)"},
+            {"name": "Tiffin Service Cooking", "name_ne": "टिफिन सेवाको खाना पकाउने"},
+            {"name": "Snack Preparation", "name_ne": "खाजा बनाउने"}
+          ]
+        },
+        {
+          "name": "Laundry & Ironing", "name_ne": "लुगा धुने र इस्त्री गर्ने",
+          "skills": [
+            {"name": "Clothes Washing", "name_ne": "लुगा धुने"},
+            {"name": "Ironing", "name_ne": "इस्त्री गर्ने"},
+            {"name": "Dry Cleaning Assistance", "name_ne": "ड्राई क्लिनिङमा सहयोग"},
+            {"name": "Stain Removal", "name_ne": "लुगाको दाग हटाउने"},
+            {"name": "Laundry Folding And Sorting", "name_ne": "धोएका लुगा छुट्याउने र पट्याउने"},
+            {"name": "Curtain Washing", "name_ne": "पर्दा धुने"}
+          ]
+        },
+        {
+          "name": "Gardening & Outdoor Maintenance", "name_ne": "बगैँचा र घरबाहिरको हेरचाह",
+          "skills": [
+            {"name": "Lawn Mowing", "name_ne": "चौरको घाँस काट्ने"},
+            {"name": "Plant Care", "name_ne": "बोटबिरुवाको हेरचाह"},
+            {"name": "Hedge Trimming", "name_ne": "बारका झाडी छाँट्ने"},
+            {"name": "Garden Watering", "name_ne": "बगैँचामा पानी हाल्ने"},
+            {"name": "Landscaping Assistance", "name_ne": "बगैँचा बनाउने काममा सहयोग"},
+            {"name": "Outdoor Cleaning", "name_ne": "घरबाहिर सफा गर्ने"},
+            {"name": "Composting Assistance", "name_ne": "कम्पोस्ट मल बनाउन सहयोग"}
+          ]
+        },
+        {
+          "name": "Pest Control", "name_ne": "कीरा र मुसा नियन्त्रण",
+          "skills": [
+            {"name": "General Pest Spraying", "name_ne": "कीरा मार्ने औषधि छर्ने"},
+            {"name": "Termite Treatment", "name_ne": "धमिरा नियन्त्रण"},
+            {"name": "Rodent Control", "name_ne": "मुसा नियन्त्रण"},
+            {"name": "Mosquito Fogging", "name_ne": "लामखुट्टे मार्ने धुवाँ लगाउने (फगिङ)"},
+            {"name": "Bed Bug Treatment", "name_ne": "उडुस नियन्त्रण"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Hospitality & Food Services", "name_ne": "होटल र खानपान सेवा",
+      "subcategories": [
+        {
+          "name": "Restaurant Cooking", "name_ne": "रेस्टुरेन्टमा खाना पकाउने",
+          "skills": [
+            {"name": "Restaurant Line Cooking", "name_ne": "रेस्टुरेन्टको भान्सामा पकाउने काम", "review": "A line cook runs one station of a restaurant kitchen. Is a more exact name used in Nepal?"},
+            {"name": "Grill Cooking", "name_ne": "ग्रिलमा पोलेर पकाउने"},
+            {"name": "Tandoor Cooking", "name_ne": "तन्दुरमा पकाउने"},
+            {"name": "Continental Cooking", "name_ne": "कन्टिनेन्टल (पश्चिमी) खाना पकाउने"},
+            {"name": "Menu Portioning", "name_ne": "खानाको भाग मिलाउने"},
+            {"name": "Food Plating", "name_ne": "प्लेटमा खाना सजाउने"},
+            {"name": "Sauce And Gravy Preparation", "name_ne": "सस र ग्रेभी बनाउने"},
+            {"name": "Momo Preparation", "name_ne": "मम बनाउने"},
+            {"name": "Chow Mein Cooking", "name_ne": "चाउमिन पकाउने"},
+            {"name": "Sel Roti Preparation", "name_ne": "सेल रोटी पकाउने"}
+          ]
+        },
+        {
+          "name": "Waitstaff & Table Service", "name_ne": "वेटर र टेबल सेवा",
+          "skills": [
+            {"name": "Table Service", "name_ne": "टेबलमा खाना पुर्‍याउने"},
+            {"name": "Order Taking", "name_ne": "अर्डर लिने"},
+            {"name": "Guest Seating Assistance", "name_ne": "ग्राहकलाई टेबलमा बसाउने"},
+            {"name": "Room Service Delivery", "name_ne": "होटलको कोठामा खाना पुर्‍याउने"},
+            {"name": "Table Setting", "name_ne": "टेबलमा प्लेट र चम्चा मिलाउने"},
+            {"name": "Bill Presentation", "name_ne": "ग्राहकलाई बिल दिने"}
+          ]
+        },
+        {
+          "name": "Hotel Housekeeping", "name_ne": "होटलको हाउसकिपिङ",
+          "skills": [
+            {"name": "Guest Room Cleaning", "name_ne": "पाहुनाको कोठा सफा गर्ने"},
+            {"name": "Bed Making", "name_ne": "ओछ्यान मिलाउने"},
+            {"name": "Linen Change", "name_ne": "तन्ना र तौलिया फेर्ने"},
+            {"name": "Minibar Restocking", "name_ne": "मिनीबारमा सामान थप्ने"},
+            {"name": "Hotel Laundry Handling", "name_ne": "होटलको लन्ड्री सम्हाल्ने"},
+            {"name": "Bathroom Amenity Restocking", "name_ne": "बाथरुममा साबुन र स्याम्पु थप्ने"}
+          ]
+        },
+        {
+          "name": "Barista & Beverage Service", "name_ne": "कफी र अरू पेय बनाउने",
+          "skills": [
+            {"name": "Coffee Brewing", "name_ne": "कफी बनाउने"},
+            {"name": "Tea Preparation", "name_ne": "चिया बनाउने"},
+            {"name": "Juice And Beverage Preparation", "name_ne": "जुस र अरू पेय बनाउने"},
+            {"name": "Bartending Assistance", "name_ne": "बारमा पेय बनाउन सहयोग"},
+            {"name": "Cash Handling At Counter", "name_ne": "काउन्टरमा पैसा लिने र दिने"},
+            {"name": "Milkshake Preparation", "name_ne": "मिल्कसेक बनाउने"}
+          ]
+        },
+        {
+          "name": "Catering & Event Food", "name_ne": "क्याटरिङ र भोजको खाना",
+          "skills": [
+            {"name": "Bulk Food Preparation", "name_ne": "धेरै जनाको खाना बनाउने"},
+            {"name": "Buffet Setup", "name_ne": "बुफे मिलाएर राख्ने"},
+            {"name": "Event Catering Service", "name_ne": "कार्यक्रममा क्याटरिङ सेवा"},
+            {"name": "Food Packing For Events", "name_ne": "कार्यक्रमको खाना प्याक गर्ने"},
+            {"name": "Serving At Functions", "name_ne": "भोजमा खाना पस्किने"},
+            {"name": "Table Clearing At Events", "name_ne": "कार्यक्रममा टेबलका भाँडा उठाउने"}
+          ]
+        },
+        {
+          "name": "Front Desk & Reception (Hospitality)", "name_ne": "होटलको रिसेप्सन",
+          "skills": [
+            {"name": "Guest Check-In Assistance", "name_ne": "पाहुनाको चेक-इनमा सहयोग"},
+            {"name": "Reservation Handling", "name_ne": "बुकिङ सम्हाल्ने"},
+            {"name": "Guest Query Handling", "name_ne": "पाहुनाका प्रश्नको जवाफ दिने"},
+            {"name": "Telephone Handling At Desk", "name_ne": "रिसेप्सनमा फोन उठाउने"},
+            {"name": "Cash And Billing At Front Desk", "name_ne": "रिसेप्सनमा बिल र पैसा सम्हाल्ने"},
+            {"name": "Guest Feedback Handling", "name_ne": "पाहुनाको प्रतिक्रिया सम्हाल्ने"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Driving & Delivery", "name_ne": "गाडी चलाउने र डेलिभरी",
+      "subcategories": [
+        {
+          "name": "Two-Wheeler Delivery", "name_ne": "बाइक र स्कुटरमा डेलिभरी",
+          "skills": [
+            {"name": "Motorbike Food Delivery", "name_ne": "बाइकमा खाना डेलिभरी"},
+            {"name": "Parcel Delivery", "name_ne": "पार्सल डेलिभरी"},
+            {"name": "Route Navigation", "name_ne": "बाटो पत्ता लगाएर जाने"},
+            {"name": "Cash-On-Delivery Handling", "name_ne": "सामान दिँदा पैसा लिने (क्यास अन डेलिभरी)"},
+            {"name": "Two-Wheeler Maintenance Basics", "name_ne": "बाइक र स्कुटरको सामान्य हेरचाह"},
+            {"name": "Delivery App Navigation", "name_ne": "डेलिभरी एप चलाउने"}
+          ]
+        },
+        {
+          "name": "Car & Taxi Driving", "name_ne": "कार र ट्याक्सी चलाउने",
+          "skills": [
+            {"name": "Car Driving", "name_ne": "कार चलाउने"},
+            {"name": "Taxi Driving", "name_ne": "ट्याक्सी चलाउने"},
+            {"name": "Airport Pickup And Drop", "name_ne": "एयरपोर्टबाट ल्याउने र पुर्‍याउने"},
+            {"name": "Passenger Assistance", "name_ne": "यात्रुलाई सहयोग गर्ने"},
+            {"name": "Ride-Hailing App Operation", "name_ne": "राइड एप चलाउने"},
+            {"name": "Fuel And Vehicle Upkeep", "name_ne": "इन्धन र गाडीको हेरचाह"}
+          ]
+        },
+        {
+          "name": "Heavy Vehicle & Truck Driving", "name_ne": "ट्रक र ठूला गाडी चलाउने",
+          "skills": [
+            {"name": "Truck Driving", "name_ne": "ट्रक चलाउने"},
+            {"name": "Goods Loading Supervision", "name_ne": "सामान चढाउने काम रेखदेख गर्ने"},
+            {"name": "Long Route Driving", "name_ne": "लामो दूरीमा गाडी चलाउने"},
+            {"name": "Vehicle Safety Check", "name_ne": "गाडी सुरक्षित छ कि जाँच्ने"},
+            {"name": "Reversing And Parking Heavy Vehicles", "name_ne": "ठूला गाडी ब्याक र पार्क गर्ने"},
+            {"name": "Fuel Log Maintenance", "name_ne": "इन्धनको रेकर्ड राख्ने"}
+          ]
+        },
+        {
+          "name": "Courier & Logistics", "name_ne": "कुरियर र सामान ढुवानी",
+          "skills": [
+            {"name": "Parcel Sorting", "name_ne": "पार्सल छुट्याउने"},
+            {"name": "Warehouse Loading", "name_ne": "गोदाममा सामान लोड गर्ने"},
+            {"name": "Delivery Route Planning", "name_ne": "डेलिभरीको बाटो तय गर्ने"},
+            {"name": "Proof Of Delivery Handling", "name_ne": "सामान पुगेको प्रमाण लिने"},
+            {"name": "Package Tracking", "name_ne": "पार्सल कहाँ पुग्यो हेर्ने"},
+            {"name": "Fragile Item Handling", "name_ne": "फुट्ने सामान जोगाएर बोक्ने"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Security Services", "name_ne": "सुरक्षा सेवा",
+      "subcategories": [
+        {
+          "name": "Security Guarding", "name_ne": "सुरक्षा गार्डको काम",
+          "skills": [
+            {"name": "Premises Patrolling", "name_ne": "वरिपरि घुमेर पहरा दिने"},
+            {"name": "Visitor Log Management", "name_ne": "आउने-जानेको रेकर्ड राख्ने"},
+            {"name": "Gate Duty", "name_ne": "गेटमा ड्युटी गर्ने"},
+            {"name": "Frisking And Bag Checking", "name_ne": "शरीर र झोला जाँच्ने"},
+            {"name": "Night Watch Duty", "name_ne": "राती पहरा दिने"},
+            {"name": "Incident Reporting", "name_ne": "घटनाको रिपोर्ट गर्ने"},
+            {"name": "Visitor Identity Verification", "name_ne": "आउने मान्छेको परिचय जाँच्ने"}
+          ]
+        },
+        {
+          "name": "Fire Safety & Emergency Response", "name_ne": "आगलागी र आपतकालीन सुरक्षा",
+          "skills": [
+            {"name": "Fire Extinguisher Handling", "name_ne": "आगो निभाउने सिलिन्डर चलाउने"},
+            {"name": "Fire Alarm Monitoring", "name_ne": "फायर अलार्मको निगरानी"},
+            {"name": "Emergency Evacuation Assistance", "name_ne": "आपतकालमा मान्छे बाहिर निकाल्न सहयोग"},
+            {"name": "First Aid Response", "name_ne": "प्राथमिक उपचार गर्ने"},
+            {"name": "Fire Drill Coordination", "name_ne": "आगलागी अभ्यास मिलाउने"}
+          ]
+        },
+        {
+          "name": "Access Control & Surveillance", "name_ne": "प्रवेश नियन्त्रण र निगरानी",
+          "skills": [
+            {"name": "CCTV Monitoring", "name_ne": "सीसीटीभी हेरेर निगरानी गर्ने"},
+            {"name": "Access Card Management", "name_ne": "प्रवेश कार्ड सम्हाल्ने"},
+            {"name": "Entry Gate Control", "name_ne": "गेटबाट प्रवेश नियन्त्रण गर्ने"},
+            {"name": "Alarm System Monitoring", "name_ne": "अलार्म सिस्टमको निगरानी"},
+            {"name": "Security Log Recording", "name_ne": "सुरक्षाको रेकर्ड लेख्ने"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Facility & Property Maintenance", "name_ne": "भवन मर्मत र हेरचाह",
+      "subcategories": [
+        {
+          "name": "General Facility Maintenance", "name_ne": "भवनको सामान्य मर्मत",
+          "skills": [
+            {"name": "Building Maintenance", "name_ne": "भवनको हेरचाह र मर्मत"},
+            {"name": "Minor Repair Work", "name_ne": "सानातिना मर्मत"},
+            {"name": "Furniture Assembly", "name_ne": "फर्निचर जोड्ने"},
+            {"name": "Light Fixture Replacement", "name_ne": "बत्ती फेर्ने"},
+            {"name": "Facility Inspection Rounds", "name_ne": "भवन घुमेर जाँच गर्ने"},
+            {"name": "Preventive Maintenance Checks", "name_ne": "बिग्रनुअघि नै जाँच र हेरचाह गर्ने"},
+            {"name": "Signage And Fixture Mounting", "name_ne": "साइनबोर्ड र अरू सामान टाँग्ने"}
+          ]
+        },
+        {
+          "name": "HVAC & Refrigeration Support", "name_ne": "एसी, फ्रिज र कुलिङको काम",
+          "skills": [
+            {"name": "AC Servicing", "name_ne": "एसी सर्भिसिङ"},
+            {"name": "Refrigerator Repair Assistance", "name_ne": "फ्रिज मर्मतमा सहयोग"},
+            {"name": "Cooling System Cleaning", "name_ne": "कुलिङ सिस्टम सफा गर्ने"},
+            {"name": "Ventilation System Maintenance", "name_ne": "भेन्टिलेसन (हावा आउजाउ) सिस्टमको हेरचाह"},
+            {"name": "Gas Refilling Assistance", "name_ne": "कुलिङ ग्यास भर्न सहयोग", "review": "The English only says gas refilling. It is read as AC and fridge gas because of its group. Correct?"},
+            {"name": "Water Cooler Maintenance", "name_ne": "वाटर कुलरको हेरचाह"}
+          ]
+        },
+        {
+          "name": "Parking & Building Support", "name_ne": "पार्किङ र भवन सहयोग",
+          "skills": [
+            {"name": "Parking Attendant Duty", "name_ne": "पार्किङ सहयोगीको काम"},
+            {"name": "Vehicle Parking Management", "name_ne": "गाडी पार्किङ व्यवस्थापन"},
+            {"name": "Elevator Operation Assistance", "name_ne": "लिफ्ट चलाउन सहयोग"},
+            {"name": "Common Area Upkeep", "name_ne": "साझा ठाउँको हेरचाह"},
+            {"name": "Visitor Vehicle Guidance", "name_ne": "आउने गाडीलाई ठाउँ देखाउने"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Caregiving & Personal Support", "name_ne": "हेरचाह र व्यक्तिगत सहयोग",
+      "subcategories": [
+        {
+          "name": "Elderly Care", "name_ne": "ज्येष्ठ नागरिकको हेरचाह",
+          "skills": [
+            {"name": "Elderly Personal Care", "name_ne": "ज्येष्ठ नागरिकको दैनिक हेरचाह"},
+            {"name": "Mobility Assistance", "name_ne": "हिँडडुल गर्न सहयोग"},
+            {"name": "Medication Reminder Support", "name_ne": "औषधि खान सम्झाउने"},
+            {"name": "Companionship Care", "name_ne": "साथ दिने र कुराकानी गर्ने"},
+            {"name": "Vital Signs Monitoring", "name_ne": "प्रेसर, ज्वरो र नाडी जाँच्ने", "review": "Vital signs can include breathing and oxygen. Is this list enough, and does it avoid implying a medical qualification?"},
+            {"name": "Elderly Meal Assistance", "name_ne": "ज्येष्ठ नागरिकलाई खान सहयोग"},
+            {"name": "Elderly Bathing Assistance", "name_ne": "ज्येष्ठ नागरिकलाई नुहाउन सहयोग"}
+          ]
+        },
+        {
+          "name": "Child Care & Babysitting", "name_ne": "बच्चाको हेरचाह",
+          "skills": [
+            {"name": "Babysitting", "name_ne": "बच्चा हेर्ने"},
+            {"name": "Infant Feeding Assistance", "name_ne": "शिशुलाई खुवाउन सहयोग"},
+            {"name": "Child Supervision", "name_ne": "बच्चाको निगरानी गर्ने"},
+            {"name": "Homework Assistance", "name_ne": "गृहकार्यमा सहयोग"},
+            {"name": "Child Hygiene Care", "name_ne": "बच्चाको सरसफाइ गर्ने"},
+            {"name": "Play Activity Supervision", "name_ne": "बच्चा खेल्दा रेखदेख गर्ने"},
+            {"name": "Newborn Care Assistance", "name_ne": "भर्खर जन्मेको बच्चाको हेरचाहमा सहयोग"}
+          ]
+        },
+        {
+          "name": "Home Health Aide", "name_ne": "घरमै बिरामीको हेरचाह",
+          "skills": [
+            {"name": "Patient Personal Hygiene Assistance", "name_ne": "बिरामीको सरसफाइमा सहयोग"},
+            {"name": "Wheelchair Assistance", "name_ne": "ह्विलचेयर चलाउन सहयोग"},
+            {"name": "Bedridden Patient Care", "name_ne": "ओछ्यानमा परेका बिरामीको हेरचाह"},
+            {"name": "Basic Nursing Support", "name_ne": "सामान्य नर्सिङमा सहयोग", "review": "Must not suggest that the worker is a qualified nurse. Is सहयोग clear enough?"},
+            {"name": "Medication Schedule Tracking", "name_ne": "औषधि खाने समयको रेकर्ड राख्ने"},
+            {"name": "Physiotherapy Exercise Assistance", "name_ne": "फिजियोथेरापी कसरतमा सहयोग"}
+          ]
+        },
+        {
+          "name": "Special Needs Support", "name_ne": "विशेष आवश्यकता भएकालाई सहयोग", "review": "Is this phrase respectful and understood?",
+          "skills": [
+            {"name": "Disability Support Assistance", "name_ne": "अपाङ्गता भएका व्यक्तिलाई सहयोग"},
+            {"name": "Physical Therapy Assistance", "name_ne": "फिजिकल थेरापीमा सहयोग", "review": "The taxonomy also has Physiotherapy Exercise Assistance. Is there a real difference in Nepal?"},
+            {"name": "Special Needs Communication Support", "name_ne": "विशेष आवश्यकता भएकासँग कुराकानीमा सहयोग"},
+            {"name": "Mobility Equipment Handling", "name_ne": "हिँडडुलका सहायक सामान सम्हाल्ने"},
+            {"name": "Sign Language Basic Communication", "name_ne": "सांकेतिक भाषामा सामान्य कुराकानी"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Retail & Customer Service", "name_ne": "पसल र ग्राहक सेवा",
+      "subcategories": [
+        {
+          "name": "Shop Sales Assistant", "name_ne": "पसलमा बिक्री सहयोगी",
+          "skills": [
+            {"name": "Customer Greeting And Assistance", "name_ne": "ग्राहकलाई स्वागत र सहयोग"},
+            {"name": "Product Display Arrangement", "name_ne": "सामान सजाएर राख्ने"},
+            {"name": "Sales Counter Assistance", "name_ne": "बिक्री काउन्टरमा सहयोग"},
+            {"name": "Product Demonstration", "name_ne": "सामान चलाएर देखाउने"},
+            {"name": "Upselling Assistance", "name_ne": "ग्राहकलाई थप सामान सुझाउने"},
+            {"name": "Gift Wrapping", "name_ne": "उपहार प्याक गर्ने"}
+          ]
+        },
+        {
+          "name": "Cashier & Billing", "name_ne": "क्यासियर र बिलिङ",
+          "skills": [
+            {"name": "Cash Billing", "name_ne": "नगदको बिल काट्ने"},
+            {"name": "Point Of Sale Terminal Handling", "name_ne": "पीओएस मेसिन चलाउने"},
+            {"name": "Cash Register Handling", "name_ne": "क्यास रजिस्टर चलाउने"},
+            {"name": "Receipt Management", "name_ne": "रसिद मिलाएर राख्ने"},
+            {"name": "Discount And Offer Application", "name_ne": "छुट र अफर मिलाउने"}
+          ]
+        },
+        {
+          "name": "Inventory & Stock Management", "name_ne": "स्टक र सामानको हिसाब",
+          "skills": [
+            {"name": "Stock Counting", "name_ne": "स्टक गन्ने"},
+            {"name": "Inventory Recording", "name_ne": "स्टकको रेकर्ड राख्ने"},
+            {"name": "Shelf Restocking", "name_ne": "र्‍याकमा सामान थप्ने"},
+            {"name": "Stock Room Organization", "name_ne": "स्टोर कोठा मिलाउने"},
+            {"name": "Goods Receiving", "name_ne": "आएको सामान जाँचेर बुझ्ने"},
+            {"name": "Barcode Scanning", "name_ne": "बारकोड स्क्यान गर्ने"}
+          ]
+        },
+        {
+          "name": "Customer Support", "name_ne": "ग्राहक सहयोग",
+          "skills": [
+            {"name": "Customer Query Handling", "name_ne": "ग्राहकका प्रश्नको जवाफ दिने"},
+            {"name": "Complaint Handling", "name_ne": "ग्राहकको गुनासो सम्हाल्ने"},
+            {"name": "Phone Customer Support", "name_ne": "फोनमा ग्राहकलाई सहयोग"},
+            {"name": "Returns And Exchange Handling", "name_ne": "सामान फिर्ता र साटफेर सम्हाल्ने"},
+            {"name": "Online Order Support", "name_ne": "अनलाइन अर्डरमा सहयोग"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Office & Administrative Support", "name_ne": "अफिसको काम",
+      "subcategories": [
+        {
+          "name": "General Office Assistant", "name_ne": "अफिस सहयोगी",
+          "skills": [
+            {"name": "Office Filing", "name_ne": "अफिसका फाइल मिलाउने"},
+            {"name": "Photocopying And Scanning", "name_ne": "फोटोकपी र स्क्यान गर्ने"},
+            {"name": "Courier Handling", "name_ne": "कुरियर पठाउने र बुझ्ने"},
+            {"name": "Office Supply Management", "name_ne": "अफिसका सामान सम्हाल्ने"},
+            {"name": "Meeting Room Setup", "name_ne": "मिटिङ कोठा तयार गर्ने"},
+            {"name": "Document Binding And Printing", "name_ne": "कागजात प्रिन्ट र बाइन्डिङ गर्ने"}
+          ]
+        },
+        {
+          "name": "Data Entry", "name_ne": "डाटा इन्ट्री",
+          "skills": [
+            {"name": "Data Entry", "name_ne": "डाटा इन्ट्री गर्ने"},
+            {"name": "Spreadsheet Data Handling", "name_ne": "स्प्रेडसिट (एक्सेल जस्ता) मा काम गर्ने"},
+            {"name": "Form Digitization", "name_ne": "कागजका फारम कम्प्युटरमा राख्ने"},
+            {"name": "Database Record Updating", "name_ne": "डाटाबेसका रेकर्ड अपडेट गर्ने"},
+            {"name": "Typing And Transcription", "name_ne": "टाइप गर्ने र सुनेर लेख्ने"}
+          ]
+        },
+        {
+          "name": "Reception & Front Office", "name_ne": "रिसेप्सन र फ्रन्ट अफिस",
+          "skills": [
+            {"name": "Visitor Reception", "name_ne": "आउने मान्छेलाई स्वागत गर्ने"},
+            {"name": "Telephone Call Handling", "name_ne": "फोनमा कुरा गर्ने"},
+            {"name": "Appointment Scheduling", "name_ne": "भेट्ने समय मिलाउने"},
+            {"name": "Front Desk Coordination", "name_ne": "फ्रन्ट डेस्कको काम मिलाउने"},
+            {"name": "Mail Sorting And Distribution", "name_ne": "चिठी छुट्याउने र बाँड्ने"},
+            {"name": "Visitor Badge Issuance", "name_ne": "आउने मान्छेलाई भिजिटर कार्ड दिने"}
+          ]
+        },
+        {
+          "name": "Basic Bookkeeping Support", "name_ne": "सामान्य हिसाबकिताबमा सहयोग",
+          "skills": [
+            {"name": "Basic Bookkeeping", "name_ne": "सामान्य हिसाबकिताब राख्ने"},
+            {"name": "Invoice Preparation", "name_ne": "बिल (इन्भ्वाइस) बनाउने"},
+            {"name": "Expense Recording", "name_ne": "खर्चको हिसाब लेख्ने"},
+            {"name": "Petty Cash Handling", "name_ne": "सानो नगद खर्च सम्हाल्ने"},
+            {"name": "Payment Follow-Up Calls", "name_ne": "बाँकी पैसाका लागि फोन गर्ने"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Event & Temporary Work", "name_ne": "कार्यक्रम र अस्थायी काम",
+      "subcategories": [
+        {
+          "name": "Event Setup & Logistics", "name_ne": "कार्यक्रमको तयारी",
+          "skills": [
+            {"name": "Stage Setup", "name_ne": "स्टेज बनाउने"},
+            {"name": "Tent And Pandal Setup", "name_ne": "टेन्ट र पन्डाल लगाउने"},
+            {"name": "Chair And Table Arrangement", "name_ne": "कुर्सी र टेबल मिलाउने"},
+            {"name": "Decoration Setup", "name_ne": "सजावट गर्ने"},
+            {"name": "Event Equipment Transport", "name_ne": "कार्यक्रमका सामान ओसार्ने"},
+            {"name": "Backdrop And Banner Setup", "name_ne": "ब्याकड्रप र ब्यानर लगाउने"}
+          ]
+        },
+        {
+          "name": "Event Staffing & Ushering", "name_ne": "कार्यक्रममा पाहुना सहयोग",
+          "skills": [
+            {"name": "Guest Ushering", "name_ne": "पाहुनालाई बाटो देखाउने र बसाउने"},
+            {"name": "Crowd Flow Management", "name_ne": "भीड व्यवस्थापन"},
+            {"name": "Registration Desk Assistance", "name_ne": "दर्ता डेस्कमा सहयोग"},
+            {"name": "Event Coordination Support", "name_ne": "कार्यक्रम मिलाउन सहयोग"},
+            {"name": "Parking Coordination At Events", "name_ne": "कार्यक्रममा पार्किङ मिलाउने"}
+          ]
+        },
+        {
+          "name": "Sound & Basic AV Support", "name_ne": "साउन्ड, लाइट र पर्दाको काम",
+          "skills": [
+            {"name": "Sound System Setup", "name_ne": "साउन्ड सिस्टम जडान"},
+            {"name": "Microphone Handling", "name_ne": "माइक सम्हाल्ने"},
+            {"name": "Basic Lighting Setup", "name_ne": "सामान्य लाइट जडान"},
+            {"name": "Projector And Screen Setup", "name_ne": "प्रोजेक्टर र पर्दा जडान"},
+            {"name": "Cable And Wiring Setup For Events", "name_ne": "कार्यक्रममा केबल र तार जडान"}
+          ]
+        },
+        {
+          "name": "General Labor & Loading", "name_ne": "सामान्य काम र सामान ओसार्ने",
+          "skills": [
+            {"name": "Event Material Loading", "name_ne": "कार्यक्रमका सामान चढाउने"},
+            {"name": "General Event Helper", "name_ne": "कार्यक्रममा सामान्य सहयोगी"},
+            {"name": "Cleanup After Events", "name_ne": "कार्यक्रमपछि सफा गर्ने"},
+            {"name": "Manual Loading And Unloading", "name_ne": "हातले सामान चढाउने र झार्ने"},
+            {"name": "Furniture Rearrangement For Events", "name_ne": "कार्यक्रमका लागि फर्निचर सार्ने"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Beauty & Personal Care Services", "name_ne": "ब्युटी र शरीरको हेरचाह",
+      "subcategories": [
+        {
+          "name": "Barbering", "name_ne": "कपाल र दाह्रीको काम",
+          "skills": [
+            {"name": "Haircutting", "name_ne": "कपाल काट्ने"},
+            {"name": "Beard Trimming", "name_ne": "दाह्री मिलाउने"},
+            {"name": "Hair Styling", "name_ne": "कपालको स्टाइल मिलाउने"},
+            {"name": "Shaving Service", "name_ne": "दाह्री खौरिने"},
+            {"name": "Head Massage", "name_ne": "टाउको मालिस"},
+            {"name": "Hair Coloring", "name_ne": "कपालमा रङ लगाउने"}
+          ]
+        },
+        {
+          "name": "Beautician Services", "name_ne": "ब्युटिसियनको काम",
+          "skills": [
+            {"name": "Facial Treatment", "name_ne": "फेसियल गर्ने"},
+            {"name": "Threading", "name_ne": "थ्रेडिङ (धागोले रौँ हटाउने)"},
+            {"name": "Waxing", "name_ne": "वाक्सिङ गर्ने"},
+            {"name": "Manicure And Pedicure", "name_ne": "मेनिक्योर र पेडिक्योर"},
+            {"name": "Bridal Makeup", "name_ne": "दुलहीको मेकअप"},
+            {"name": "Basic Makeup Application", "name_ne": "सामान्य मेकअप"},
+            {"name": "Eyebrow Shaping", "name_ne": "आँखीभौँ मिलाउने"}
+          ]
+        },
+        {
+          "name": "Spa & Massage Therapy", "name_ne": "स्पा र मालिस",
+          "skills": [
+            {"name": "Body Massage", "name_ne": "शरीर मालिस"},
+            {"name": "Foot Reflexology", "name_ne": "पैतालाको रिफ्लेक्सोलोजी", "review": "Is रिफ्लेक्सोलोजी known, or would पैताला मालिस be understood without losing the difference?"},
+            {"name": "Spa Treatment Assistance", "name_ne": "स्पा सेवामा सहयोग"},
+            {"name": "Aromatherapy Massage", "name_ne": "अरोमाथेरापी (बास्नादार तेल) मालिस"},
+            {"name": "Hot Stone Massage Assistance", "name_ne": "तातो ढुङ्गाको मालिसमा सहयोग"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Tailoring & Garment Work", "name_ne": "सिलाइ र कपडाको काम",
+      "subcategories": [
+        {
+          "name": "Tailoring & Stitching", "name_ne": "लुगा सिलाउने काम",
+          "skills": [
+            {"name": "Garment Stitching", "name_ne": "लुगा सिलाउने"},
+            {"name": "Pattern Cutting", "name_ne": "लुगाको ढाँचा (प्याटर्न) काट्ने", "review": "Must stay different from Garment Cutting. Do tailors say प्याटर्न or फर्मा?"},
+            {"name": "Blouse Stitching", "name_ne": "ब्लाउज सिलाउने"},
+            {"name": "Suit Stitching", "name_ne": "सुट सिलाउने", "review": "Suit may mean कोट-पाइन्ट or कुर्ता-सुरुवाल. Which is meant?"},
+            {"name": "Machine Embroidery", "name_ne": "मेसिनले बुट्टा भर्ने"},
+            {"name": "Hand Stitching", "name_ne": "हातले सिलाउने"},
+            {"name": "Kurta Stitching", "name_ne": "कुर्ता सिलाउने"}
+          ]
+        },
+        {
+          "name": "Garment Fabrication", "name_ne": "लुगा उत्पादन",
+          "skills": [
+            {"name": "Garment Cutting", "name_ne": "लुगा बनाउने कपडा काट्ने"},
+            {"name": "Fabric Measuring", "name_ne": "कपडा नाप्ने"},
+            {"name": "Bulk Garment Production", "name_ne": "ठूलो सङ्ख्यामा लुगा बनाउने"},
+            {"name": "Sewing Machine Handling", "name_ne": "सिलाइ मेसिन चलाउने"},
+            {"name": "Garment Finishing", "name_ne": "लुगाको फिनिसिङ गर्ने"},
+            {"name": "Quality Checking Of Garments", "name_ne": "लुगाको गुणस्तर जाँच्ने"}
+          ]
+        },
+        {
+          "name": "Alterations & Repair", "name_ne": "लुगा मिलाउने र मर्मत",
+          "skills": [
+            {"name": "Clothing Alteration", "name_ne": "लुगाको नाप मिलाउने"},
+            {"name": "Zipper Repair", "name_ne": "चेन (जिपर) मर्मत"},
+            {"name": "Hemming", "name_ne": "लुगाको छेउ मोडेर सिलाउने"},
+            {"name": "Button Fixing", "name_ne": "टाँक (बटन) लगाउने"},
+            {"name": "Waist Size Adjustment", "name_ne": "कम्मरको नाप मिलाउने"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Agriculture & Livestock", "name_ne": "खेती र पशुपालन",
+      "subcategories": [
+        {
+          "name": "Field Crops & Irrigation", "name_ne": "अन्नबाली र सिँचाइ",
+          "skills": [
+            {"name": "Rice Transplanting", "name_ne": "धान रोप्ने"},
+            {"name": "Paddy Harvesting", "name_ne": "धान काट्ने"},
+            {"name": "Maize Sowing", "name_ne": "मकै छर्ने"},
+            {"name": "Grain Threshing", "name_ne": "अन्न चुट्ने"},
+            {"name": "Drip Irrigation Installation", "name_ne": "थोपा सिँचाइ जडान"}
+          ]
+        },
+        {
+          "name": "Fruit & Vegetable Production", "name_ne": "फलफूल र तरकारी खेती",
+          "skills": [
+            {"name": "Vegetable Seedling Production", "name_ne": "तरकारीको बेर्ना उमार्ने"},
+            {"name": "Vegetable Harvesting", "name_ne": "तरकारी टिप्ने"},
+            {"name": "Fruit Tree Pruning", "name_ne": "फलफूलका बोट छाँट्ने"},
+            {"name": "Fruit Grading And Packing", "name_ne": "फलफूल छान्ने र प्याक गर्ने"},
+            {"name": "Mushroom Cultivation", "name_ne": "च्याउ खेती"}
+          ]
+        },
+        {
+          "name": "Dairy & Animal Care", "name_ne": "गाईवस्तुको हेरचाह",
+          "skills": [
+            {"name": "Dairy Cattle Milking", "name_ne": "गाई दुहुने", "review": "The skill is dairy cattle. Should buffalo (भैंसी) be named too?"},
+            {"name": "Goat Feeding", "name_ne": "बाख्रालाई दाना र घाँस दिने"},
+            {"name": "Poultry Shed Cleaning", "name_ne": "कुखुराको खोर सफा गर्ने"},
+            {"name": "Livestock Fodder Cutting", "name_ne": "गाईवस्तुको घाँस काट्ने"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Vehicle Maintenance & Repair", "name_ne": "गाडी मर्मत र हेरचाह",
+      "subcategories": [
+        {
+          "name": "Motorcycle Servicing", "name_ne": "मोटरसाइकल सर्भिसिङ",
+          "skills": [
+            {"name": "Motorcycle Chain Adjustment", "name_ne": "मोटरसाइकलको चेन मिलाउने"},
+            {"name": "Motorcycle Oil Change", "name_ne": "मोटरसाइकलको मोबिल फेर्ने"},
+            {"name": "Motorcycle Clutch Repair", "name_ne": "मोटरसाइकलको क्लच मर्मत"},
+            {"name": "Scooter Belt Replacement", "name_ne": "स्कुटरको बेल्ट फेर्ने"}
+          ]
+        },
+        {
+          "name": "Tyres & Wheels", "name_ne": "टायर र पाङ्ग्रा",
+          "skills": [
+            {"name": "Tyre Puncture Repair", "name_ne": "टायरको पन्चर टाल्ने"},
+            {"name": "Wheel Alignment", "name_ne": "पाङ्ग्राको अलाइनमेन्ट मिलाउने"},
+            {"name": "Wheel Balancing", "name_ne": "पाङ्ग्राको ब्यालेन्स मिलाउने"},
+            {"name": "Tyre Replacement", "name_ne": "टायर फेर्ने"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Appliance & Electronics Services", "name_ne": "बिजुलीका सामान र इलेक्ट्रोनिक्स",
+      "subcategories": [
+        {
+          "name": "Home Appliance Repair", "name_ne": "घरका बिजुली सामान मर्मत",
+          "skills": [
+            {"name": "Washing Machine Repair", "name_ne": "वासिङ मेसिन मर्मत"},
+            {"name": "Rice Cooker Repair", "name_ne": "राइस कुकर मर्मत"},
+            {"name": "Induction Cooktop Repair", "name_ne": "इन्डक्सन चुलो मर्मत"},
+            {"name": "Electric Iron Repair", "name_ne": "बिजुलीको इस्त्री मर्मत"}
+          ]
+        },
+        {
+          "name": "Mobile Phone Repair", "name_ne": "मोबाइल मर्मत",
+          "skills": [
+            {"name": "Phone Screen Replacement", "name_ne": "मोबाइलको स्क्रिन फेर्ने"},
+            {"name": "Phone Battery Replacement", "name_ne": "मोबाइलको ब्याट्री फेर्ने"},
+            {"name": "Phone Charging Port Repair", "name_ne": "मोबाइलको चार्जिङ पोर्ट मर्मत"}
+          ]
+        },
+        {
+          "name": "Computer & Network Setup", "name_ne": "कम्प्युटर र नेटवर्क जडान",
+          "skills": [
+            {"name": "Wi-Fi Router Setup", "name_ne": "वाइफाइ राउटर जडान"},
+            {"name": "Network Cable Installation", "name_ne": "नेटवर्क केबल जडान"},
+            {"name": "Printer Setup", "name_ne": "प्रिन्टर जडान"},
+            {"name": "Computer Memory Upgrade", "name_ne": "कम्प्युटरमा मेमोरी (RAM) थप्ने"}
+          ]
+        }
+      ]
+    }
+  ]
+}

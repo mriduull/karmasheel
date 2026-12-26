@@ -7,7 +7,7 @@ import { Route, Routes } from 'react-router-dom'
 import { axe } from 'jest-axe'
 import { server } from '@/test/msw/server'
 import { API_ROOT } from '@/test/msw/handlers'
-import { renderWithProviders, resetAuthStore, setAuthenticatedUser, watchForResponse } from '@/test/utils'
+import { lineWithText, renderWithProviders, resetAuthStore, setAuthenticatedUser, watchForResponse } from '@/test/utils'
 import { CATEGORY_FIXTURES, SUBCATEGORY_FIXTURES, buildEmployerJobFixture } from '@/test/fixtures'
 import { JobForm } from './JobForm'
 
@@ -217,7 +217,7 @@ describe('JobForm', () => {
 
       const review = await screen.findByRole('list', { name: 'Similar skills, for review only' })
       expect(within(review).queryByRole('button')).not.toBeInTheDocument()
-      const row = (name: RegExp) => within(screen.getByText(name).closest('li') as HTMLElement)
+      const row = (name: RegExp) => within(screen.getByText(lineWithText(name)).closest('li') as HTMLElement)
       await user.click(row(/Pipe Fitting · required/).getByRole('button', { name: 'Add' }))
       await user.click(row(/Leak Repair · requirement not specified/).getByRole('button', { name: 'Add as preferred' }))
       await user.click(row(/Tile Installation · preferred/).getByRole('button', { name: 'Add' }))
@@ -258,13 +258,13 @@ describe('JobForm', () => {
       await fillRequiredBasics(user)
       await user.type(screen.getByLabelText('Describe the work needed'), 'wiring, fans, pipes')
       await user.click(screen.getByRole('checkbox', { name: /I removed names/ }))
-      const row = (text: RegExp) => within(screen.getByText(text).closest('li') as HTMLElement)
+      const row = (text: RegExp) => within(screen.getByText(lineWithText(text)).closest('li') as HTMLElement)
       const chips = (kind: string) =>
         within(screen.queryByRole('list', { name: `${kind} skills waiting to be saved` }) ?? document.createElement('ul'))
           .queryAllByRole('listitem').map((item) => item.textContent)
 
       await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
-      await screen.findByText(/House Wiring · required/)
+      await screen.findByText(lineWithText(/House Wiring · required/))
       await user.click(row(/House Wiring · required/).getByRole('button', { name: 'Add' }))
       await user.click(row(/Fan Installation · preferred/).getByRole('button', { name: 'Add' }))
       await user.click(row(/lay pipe installation · preferred/).getByRole('button', { name: 'Add' }))
@@ -274,7 +274,7 @@ describe('JobForm', () => {
       // A new analysis with another label changes nothing until the employer moves the skill.
       requirement = 'preferred'
       await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
-      await screen.findByText(/House Wiring · preferred/)
+      await screen.findByText(lineWithText(/House Wiring · preferred/))
       expect(row(/House Wiring · preferred/).getByRole('button', { name: 'Added' })).toBeDisabled()
       expect(chips('Required')).toContain('House Wiring')
       await user.click(row(/House Wiring · preferred/).getByRole('button', { name: 'Move to preferred' }))

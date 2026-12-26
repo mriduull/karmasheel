@@ -99,3 +99,11 @@ export function mockWindowLocationAssign(): { assignSpy: ReturnType<typeof vi.fn
     },
   }
 }
+
+/** Matches the paragraph, or list item without paragraphs, that has this text,
+ * also when a part of it is in its own element, such as a name marked with its
+ * language. Other elements are skipped: reading the text of each one is slow. */
+export const lineWithText = (pattern: RegExp) => (_: string, element: Element | null) =>
+  element !== null &&
+  (element.tagName === 'P' || (element.tagName === 'LI' && !element.querySelector('p'))) &&
+  pattern.test(element.textContent ?? '')

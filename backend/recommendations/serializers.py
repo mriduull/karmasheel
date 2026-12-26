@@ -37,6 +37,8 @@ class RecommendedJobSerializer(serializers.Serializer):
     title = serializers.CharField()
     category_name = serializers.CharField(source="category.name")
     subcategory_name = serializers.CharField(source="subcategory.name")
+    category_name_ne = serializers.CharField(source="category.name_ne")
+    subcategory_name_ne = serializers.CharField(source="subcategory.name_ne")
     employer_name = serializers.SerializerMethodField()
     address = serializers.CharField()
     required_experience_years = serializers.IntegerField()

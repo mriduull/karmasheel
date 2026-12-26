@@ -69,7 +69,50 @@ Decisions that need the team, not only a language reviewer:
   "Karmasheel", in Latin letters in both languages. Should Nepali text use
   कर्मशील?
 
-## Occupational terms, for the taxonomy stage
+## Category and skill names
+
+Nepali names for all 15 categories, 61 subcategories and 376 skills are in
+`backend/taxonomy/data/taxonomy_ne.json`. **All 452 are drafts**, not only the
+ones listed below. They are for display only; how to change and load them:
+[LOCALIZATION.md](LOCALIZATION.md#category-and-skill-names).
+
+How they were worded:
+
+- Names say what the person does, mostly with a verb: पाइप जडान, गाडी चलाउने.
+- Trade words and loanwords people use at work are kept: टायल, प्लास्टर, वेल्डिङ,
+  सर्किट ब्रेकर.
+- Different skills keep different names, even when they are close: *Pattern
+  Cutting* and *Garment Cutting*, *Physical Therapy Assistance* and *Physiotherapy
+  Exercise Assistance*. No two names at one level are the same.
+- Care and health names say सहयोग where the English says assistance or support, so
+  that they do not suggest a professional qualification.
+
+Specialized or ambiguous names that need a decision first:
+
+| English | Draft Nepali | Question for the reviewer | Reviewed |
+|---|---|---|---|
+| Cement Rendering | सिमेन्टको बाहिरी लेप लगाउने | Rendering is close to plastering. Is this the usual way to tell them apart? | |
+| Door And Window Framing | झ्यालढोकाको चौकोस बनाउने | Is चौकोस understood everywhere, and does it cover fitting the frame as well as making it? | |
+| Steel Fixing | ढलानको डन्डी बाँध्ने | Steel fixing means tying reinforcement rods. Is डन्डी the word used on site, or रड or छड? | |
+| Epoxy Flooring | इपोक्सी भुइँ बनाउने | Is इपोक्सी known, or does it need an explanation? | |
+| Vitrified Tile Cutting | भिट्रिफाइड टायल काट्ने | Is भिट्रिफाइड the word tile workers use? | |
+| Gutter Installation | छानाको पानी बग्ने डुँड जडान | Is डुँड the usual word for a roof gutter, or गटर? | |
+| Roof Truss Assembly | छानाको ट्रस जोड्ने | Is ट्रस understood, or is there a carpenters' word for the roof frame? | |
+| Scaffolding & Formwork | खट र फर्माको काम | Is खट the usual word for scaffolding, or मचान or स्काफोल्डिङ? | |
+| Concrete Formwork Assembly | ढलानको फर्माका भाग जोड्ने | The English taxonomy also lists Shuttering And Formwork. Is the difference clear to workers? | |
+| Site Safety Rigging | निर्माण ठाउँमा सुरक्षा डोरी र सामान जडान | Rigging has no everyday Nepali word. Does this describe the work? | |
+| Restaurant Line Cooking | रेस्टुरेन्टको भान्सामा पकाउने काम | A line cook runs one station of a restaurant kitchen. Is a more exact name used in Nepal? | |
+| Gas Refilling Assistance | कुलिङ ग्यास भर्न सहयोग | The English only says gas refilling. It is read as AC and fridge gas because of its group. Correct? | |
+| Vital Signs Monitoring | प्रेसर, ज्वरो र नाडी जाँच्ने | Vital signs can include breathing and oxygen. Is this list enough, and does it avoid implying a medical qualification? | |
+| Basic Nursing Support | सामान्य नर्सिङमा सहयोग | Must not suggest that the worker is a qualified nurse. Is सहयोग clear enough? | |
+| Special Needs Support | विशेष आवश्यकता भएकालाई सहयोग | Is this phrase respectful and understood? | |
+| Physical Therapy Assistance | फिजिकल थेरापीमा सहयोग | The taxonomy also has Physiotherapy Exercise Assistance. Is there a real difference in Nepal? | |
+| Foot Reflexology | पैतालाको रिफ्लेक्सोलोजी | Is रिफ्लेक्सोलोजी known, or would पैताला मालिस be understood without losing the difference? | |
+| Pattern Cutting | लुगाको ढाँचा (प्याटर्न) काट्ने | Must stay different from Garment Cutting. Do tailors say प्याटर्न or फर्मा? | |
+| Suit Stitching | सुट सिलाउने | Suit may mean कोट-पाइन्ट or कुर्ता-सुरुवाल. Which is meant? | |
+| Dairy Cattle Milking | गाई दुहुने | The skill is dairy cattle. Should buffalo (भैंसी) be named too? | |
+
+## Occupational terms, for search aliases
 
 These came up when the merged taxonomy was tested (INT.4). They concern skill
 names and search aliases, so **nothing has been changed**: an alias change

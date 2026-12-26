@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { axe } from 'jest-axe'
 import { server } from '@/test/msw/server'
 import { API_ROOT } from '@/test/msw/handlers'
-import { renderWithProviders, resetAuthStore, setAuthenticatedUser } from '@/test/utils'
+import { lineWithText, renderWithProviders, resetAuthStore, setAuthenticatedUser } from '@/test/utils'
 import { buildWorkerProfileFixture, CATEGORY_TREE_FIXTURES } from '@/test/fixtures'
 import { WorkerProfile } from './Profile'
 
@@ -272,7 +272,7 @@ describe('WorkerProfile', () => {
     const review = await screen.findByRole('list', { name: 'Similar skills, for review only' })
     expect(within(review).queryByRole('button')).not.toBeInTheDocument()
     expect(capturedBody).toBeNull()
-    const suggestion = screen.getByText(/Pipe Fitting · from your description/).closest('li') as HTMLElement
+    const suggestion = screen.getByText(lineWithText(/Pipe Fitting · from your description/)).closest('li') as HTMLElement
     await user.click(within(suggestion).getByRole('button', { name: 'Add' }))
 
     const form = screen.getByLabelText('Your skills').closest('form') as HTMLFormElement
@@ -314,10 +314,10 @@ describe('WorkerProfile', () => {
     const view = renderWithProviders(<WorkerProfile />)
     await user.type(await screen.findByLabelText('Describe your work experience'), 'I do wiring and pipes')
     await user.click(screen.getByRole('checkbox', { name: /I removed names/ }))
-    const row = (text: RegExp) => within(screen.getByText(text).closest('li') as HTMLElement)
+    const row = (text: RegExp) => within(screen.getByText(lineWithText(text)).closest('li') as HTMLElement)
     const analyze = async () => {
       await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
-      await screen.findByText(/Pipe Fitting · from your description/)
+      await screen.findByText(lineWithText(/Pipe Fitting · from your description/))
     }
 
     await analyze()

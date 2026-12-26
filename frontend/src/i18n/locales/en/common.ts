@@ -3,6 +3,8 @@ export const common = {
     name: 'Workforce Matching',
   },
   language: {
+    /** Tells code that has only `t` which language it writes. */
+    code: 'en',
     label: 'Language',
   },
   common: {

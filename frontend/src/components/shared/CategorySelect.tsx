@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { fetchCategories } from '@/api/endpoints/taxonomy'
 import { textLanguage } from '@/i18n/language'
+import { taxonomyName } from '@/i18n/taxonomy'
 
 interface CategorySelectProps {
   value: number | null
@@ -29,8 +30,8 @@ export function CategorySelect({ value, onChange }: CategorySelectProps) {
       >
         <option value="">{t('match.allCategories')}</option>
         {data?.map((category) => (
-          <option key={category.id} value={category.id} lang={textLanguage(category.name)}>
-            {category.name}
+          <option key={category.id} value={category.id} lang={textLanguage(taxonomyName(t, category))}>
+            {taxonomyName(t, category)}
           </option>
         ))}
       </select>

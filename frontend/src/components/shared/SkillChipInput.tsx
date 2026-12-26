@@ -15,6 +15,8 @@ interface SkillChipInputProps {
   onChange: (next: string[]) => void
   /** Names that will be sent for review on save instead of being matched to a skill. */
   reviewOnly?: string[]
+  /** How to show a value. The value itself is what the form sends. */
+  valueLabel?: (value: string) => string
 }
 
 export interface SkillChipInputHandle {
@@ -30,7 +32,7 @@ export interface SkillChipInputHandle {
  * alias-list endpoint to check against).
  */
 export const SkillChipInput = forwardRef<SkillChipInputHandle, SkillChipInputProps>(
-  function SkillChipInput({ label, hint, value, onChange, reviewOnly = [] }, ref) {
+  function SkillChipInput({ label, hint, value, onChange, reviewOnly = [], valueLabel = (skill) => skill }, ref) {
   const { t } = useTranslation()
     const pendingReview = value.filter((skill) => includesSkill(reviewOnly, skill))
     const [draft, setDraft] = useState('')
@@ -133,13 +135,13 @@ export const SkillChipInput = forwardRef<SkillChipInputHandle, SkillChipInputPro
           <ul className="flex flex-wrap gap-2" aria-label={t('skills.waitingToSave', { label })}>
             {value.map((skill, index) => (
               <li key={skill} className="flex items-center gap-1 rounded-sm bg-surface-muted px-2 py-1">
-                <span className="text-sm text-text-primary" lang={textLanguage(skill)}>
-                  {skill}
+                <span className="text-sm text-text-primary" lang={textLanguage(valueLabel(skill))}>
+                  {valueLabel(skill)}
                 </span>
                 <button
                   type="button"
                   onClick={() => removeAt(index)}
-                  aria-label={t('skills.remove', { skill })}
+                  aria-label={t('skills.remove', { skill: valueLabel(skill) })}
                   className="flex min-h-touch min-w-touch items-center justify-center rounded-sm text-text-secondary hover:text-danger-text"
                 >
                   <X size={16} aria-hidden="true" />

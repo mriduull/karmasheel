@@ -471,3 +471,146 @@ describe('application statuses in Nepali', () => {
     )
   })
 })
+
+describe('category and skill names', () => {
+  const NEPALI: Record<string, string> = {
+    'Construction & Repair': 'निर्माण र मर्मत',
+    'Domestic & Local Services': 'घरायसी र स्थानीय सेवा',
+    Electrical: 'बिजुलीको काम',
+    Masonry: 'डकर्मीको काम',
+    'House Wiring': 'घरमा बिजुलीको तार जडान',
+    'Tile Installation': 'टायल लगाउने',
+    // Panel Repair and Electrical Repair have no Nepali name.
+  }
+  const NAMES = /^(name|category|subcategory|category_name|subcategory_name|skill_name)$/
+
+  /** The same response with the Nepali names the API sends beside the English ones. */
+  const withNepali = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(withNepali)
+    if (value === null || typeof value !== 'object') return value
+    return Object.fromEntries(
+      Object.entries(value).flatMap(([key, item]) =>
+        NAMES.test(key) && typeof item === 'string'
+          ? [[key, item], [`${key}_ne`, NEPALI[item] ?? '']]
+          : [[key, withNepali(item)]],
+      ),
+    )
+  }
+
+  beforeEach(() => {
+    const get = (path: string, body: object) =>
+      http.get(`${API_ROOT}/${path}`, () => HttpResponse.json(withNepali(body) as object))
+    server.use(
+      get('taxonomy/tree/', CATEGORY_TREE_FIXTURES),
+      get('taxonomy/categories/', CATEGORY_FIXTURES),
+      get('taxonomy/subcategories/', SUBCATEGORY_FIXTURES),
+      get('jobs/browse/', [buildJobFixture()]),
+      get('jobs/browse/5/', buildJobFixture()),
+      get('jobs/5/', buildEmployerJobFixture()),
+      get('jobs/', [buildEmployerJobFixture()]),
+      get('jobs/5/candidates/', [buildWorkerCandidateFixture()]),
+      get('profiles/worker/me/', buildWorkerProfileFixture()),
+      get('recommendations/jobs/', [buildJobRecommendationFixture()]),
+      get('recommendations/opportunities/', buildOpportunityAdvisoryFixture()),
+      get('recommendations/jobs/5/workers/', [buildWorkerRecommendationFixture()]),
+      http.post(`${API_ROOT}/taxonomy/analyze-occupational-text/`, () =>
+        HttpResponse.json(withNepali(ANALYSIS) as object),
+      ),
+    )
+  })
+
+  const visible = (container: HTMLElement) => container.textContent ?? ''
+
+  it.each<[string, CurrentUser | null, string[]]>([
+    ['/', null, ['निर्माण र मर्मत']],
+    ['/jobs', null, ['निर्माण र मर्मत', 'बिजुलीको काम']],
+    ['/jobs/5', WORKER, ['निर्माण र मर्मत', 'बिजुलीको काम', 'घरमा बिजुलीको तार जडान']],
+    ['/worker/profile', WORKER, ['घरमा बिजुलीको तार जडान', 'बिजुलीको काम']],
+    ['/worker/recommendations', WORKER, ['निर्माण र मर्मत', 'बिजुलीको काम']],
+    ['/worker/opportunities', WORKER, ['टायल लगाउने', 'डकर्मीको काम']],
+    ['/employer/jobs', EMPLOYER, ['निर्माण र मर्मत']],
+    ['/employer/jobs/5', EMPLOYER, ['निर्माण र मर्मत', 'घरमा बिजुलीको तार जडान']],
+    ['/employer/jobs/5/edit', EMPLOYER, ['निर्माण र मर्मत', 'घरमा बिजुलीको तार जडान']],
+    ['/employer/jobs/5/candidates', EMPLOYER, ['घरमा बिजुलीको तार जडान']],
+    ['/employer/jobs/5/recommendations', EMPLOYER, ['घरमा बिजुलीको तार जडान']],
+  ])('%s changes them without another request', async (path, user, expected) => {
+    const { container } = open(path, user)
+    const englishNames = expected.map((name) => Object.keys(NEPALI).find((key) => NEPALI[key] === name)!)
+    await waitFor(() => englishNames.forEach((name) => expect(visible(container)).toContain(name)))
+    expected.forEach((name) => expect(visible(container)).not.toContain(name))
+    // The job form looks up its skills shortly after it opens.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)))
+
+    expect(await requestsAfterSwitch('ne')).toEqual([])
+    expected.forEach((name) => expect(visible(container)).toContain(name))
+    for (const element of container.querySelectorAll('[lang="en"]')) {
+      expect(element.textContent).not.toMatch(/\p{Script=Devanagari}/u)
+    }
+    await switchTo('en')
+    expected.forEach((name) => expect(visible(container)).not.toContain(name))
+  })
+
+  it('keep a chosen category and send its id', async () => {
+    const user = userEvent.setup()
+    const searches: string[] = []
+    server.events.on('request:start', ({ request }) => {
+      if (request.url.includes('jobs/browse')) searches.push(new URL(request.url).search)
+    })
+    await i18next.changeLanguage('ne')
+    open('/jobs')
+    const select = await screen.findByLabelText('कामको क्षेत्र')
+    await user.selectOptions(select, await screen.findByRole('option', { name: 'निर्माण र मर्मत' }))
+    await waitFor(() => expect(searches.at(-1)).toContain('category=1'))
+    await switchTo('en')
+    expect(select).toHaveValue('1')
+    expect(screen.getByRole('option', { name: 'Construction & Repair' })).toHaveProperty('selected', true)
+  })
+
+  it('show in a job form, which still sends the English ones', async () => {
+    let saved: Record<string, unknown> | undefined
+    const inferred: unknown[] = []
+    server.use(
+      http.patch(`${API_ROOT}/jobs/5/`, async ({ request }) => {
+        saved = (await request.json()) as Record<string, unknown>
+        return HttpResponse.json(buildEmployerJobFixture())
+      }),
+      http.post(`${API_ROOT}/taxonomy/infer-job-category/`, async ({ request }) => {
+        inferred.push(await request.json())
+        return HttpResponse.json({
+          category: null, category_name: null, subcategory: null, subcategory_name: null,
+          matched_terms: [], suggested_terms: [], confidence: 0,
+        })
+      }),
+    )
+    const user = userEvent.setup()
+    await i18next.changeLanguage('ne')
+    open('/employer/jobs/5/edit', EMPLOYER)
+    const required = await screen.findByLabelText('चाहिने सीप')
+    await user.type(required, 'conduit bending{Enter}')
+    const chips = screen.getByRole('list', { name: 'चाहिने सीप — सेभ हुन बाँकी' })
+    expect(within(chips).getByText('घरमा बिजुलीको तार जडान')).toHaveAttribute('lang', 'ne')
+    expect(within(chips).getByText('conduit bending')).toHaveAttribute('lang', 'en')
+    // No Nepali name: English, and marked so.
+    expect(screen.getByText('Electrical Repair')).toHaveAttribute('lang', 'en')
+
+    await user.click(screen.getByRole('button', { name: 'बदलेको सेभ गर्नुहोस्' }))
+    await waitFor(() => expect(saved).toBeDefined())
+    expect(saved).toMatchObject({ required_skills_input: ['House Wiring', 'conduit bending'] })
+    expect(JSON.stringify([saved, inferred])).not.toMatch(/\p{Script=Devanagari}/u)
+  })
+
+  it('show for a skill added from the assistant, but not for official ESCO names', async () => {
+    const user = userEvent.setup()
+    open('/employer/jobs/new', EMPLOYER)
+    await user.type(await screen.findByLabelText('Describe the work needed'), 'Must do wiring. Lights preferred.')
+    await user.click(screen.getByLabelText(/^I removed names/))
+    await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
+    for (const button of await screen.findAllByRole('button', { name: /^Add/ })) await user.click(button)
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)))
+
+    expect(await requestsAfterSwitch('ne')).toEqual([])
+    expect(screen.getByRole('list', { name: 'चाहिने सीप — सेभ हुन बाँकी' })).toHaveTextContent('घरमा बिजुलीको तार जडान')
+    expect(screen.getByRole('list', { name: 'भए राम्रो सीप — सेभ हुन बाँकी' })).toHaveTextContent('install lighting')
+    expect(screen.getByText('Panel Repair')).toHaveAttribute('lang', 'en')
+  })
+})

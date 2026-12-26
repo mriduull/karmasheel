@@ -6,6 +6,8 @@ export const common: Translation<typeof en.common> = {
     name: 'Workforce Matching',
   },
   language: {
+    /** Tells code that has only `t` which language it writes. */
+    code: 'ne',
     label: 'भाषा',
   },
   common: {

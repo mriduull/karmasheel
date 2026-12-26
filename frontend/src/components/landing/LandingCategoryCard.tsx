@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Briefcase, HardHat, Home, Sparkles, Truck, UtensilsCrossed, Zap } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { textLanguage } from '@/i18n/language'
+import { taxonomyName } from '@/i18n/taxonomy'
 import type { CategoryTree } from '@/types/taxonomy'
 
 interface LandingCategoryCardProps {
@@ -49,8 +50,8 @@ export function LandingCategoryCard({ category }: LandingCategoryCardProps) {
       <span className="flex h-11 w-11 items-center justify-center rounded-md bg-surface-muted text-brand-primary">
         <Icon size={22} aria-hidden="true" />
       </span>
-      <span className="text-lg font-semibold text-text-primary" lang={textLanguage(category.name)}>
-        {category.name}
+      <span className="text-lg font-semibold text-text-primary" lang={textLanguage(taxonomyName(t, category))}>
+        {taxonomyName(t, category)}
       </span>
       <span className="text-sm text-text-secondary">
         {t('landing.categories.subcategories', { count: subcategoryCount })}

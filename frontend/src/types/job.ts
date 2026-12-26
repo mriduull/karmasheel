@@ -21,8 +21,10 @@ export interface PublicJobPost {
   description: string
   category: number
   category_name: string
+  category_name_ne?: string
   subcategory: number
   subcategory_name: string
+  subcategory_name_ne?: string
   employer_name: string
   employer_verification_status: EmployerVerificationStatus
   required_skills: SkillTagSummary[]

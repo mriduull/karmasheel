@@ -66,5 +66,8 @@ def reference(text):
 
 
 def skill_reference(skill):
-    """A skill as a parameter: its id lets clients look up another name for it."""
-    return {"id": skill.pk, "name": skill.name}
+    """A skill as a parameter, with its Nepali display name if it has one."""
+    found = {"id": skill.pk, "name": skill.name}
+    if skill.name_ne:
+        found["name_ne"] = skill.name_ne
+    return found

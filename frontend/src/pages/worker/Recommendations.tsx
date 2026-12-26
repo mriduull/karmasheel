@@ -12,6 +12,7 @@ import { RecommendationApplyAction } from '@/components/shared/RecommendationApp
 import { StoredText } from '@/components/primitives/StoredText'
 import { useFormatters } from '@/lib/useFormatters'
 import { textLanguage } from '@/i18n/language'
+import { categoryName, subcategoryName } from '@/i18n/taxonomy'
 import { addressText } from '@/lib/address'
 import { JobStatusBadge } from '@/components/shared/JobStatusBadge'
 
@@ -73,9 +74,9 @@ export function WorkerRecommendations() {
                     >
                       <StoredText>{recommendation.job.title}</StoredText>
                     </Link>
-                    <p className="text-sm text-text-secondary" lang={textLanguage(recommendation.job.category_name)}>
-                      {recommendation.job.employer_name} · {recommendation.job.category_name} /{' '}
-                      {recommendation.job.subcategory_name}
+                    <p className="text-sm text-text-secondary" lang={textLanguage(categoryName(t, recommendation.job))}>
+                      {recommendation.job.employer_name} · {categoryName(t, recommendation.job)} /{' '}
+                      {subcategoryName(t, recommendation.job)}
                     </p>
                     <p className="text-sm text-text-secondary">
                       <StoredText>{addressText(t, recommendation.job.address)}</StoredText>

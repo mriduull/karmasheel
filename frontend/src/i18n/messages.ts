@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next'
 import { en } from './locales/en'
+import { taxonomyName } from './taxonomy'
 
 /**
  * A message kept in state: how to word it, not the finished text, so one that
@@ -81,11 +82,10 @@ function findMessage({ code, params }: MessageReference): { key: ServerKey; name
   return complete ? { key: code as ServerKey, names } : null
 }
 
-/** One parameter as text. A skill arrives as `{ id, name }`; this is the place
- * to show another name for its id. */
+/** One parameter as text. A skill arrives as `{ id, name, name_ne }`. */
 function parameterText(t: TFunction, name: string, value: unknown): string {
   if (Array.isArray(value)) return value.map((item) => parameterText(t, name, item)).join(', ')
-  if (value && typeof value === 'object') return (value as { name: string }).name
+  if (value && typeof value === 'object') return taxonomyName(t, value as { name: string; name_ne?: string })
   const text = String(value)
   if (name.endsWith('_status') && Object.hasOwn(en.serverStatus, text)) {
     return t(`serverStatus.${text as keyof typeof en.serverStatus}`)

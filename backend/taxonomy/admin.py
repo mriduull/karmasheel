@@ -18,9 +18,14 @@ from .models import (
 )
 
 
+# Finds entries that are still shown in English.
+MISSING_NEPALI_NAME = ("name_ne", admin.EmptyFieldListFilter)
+
+
 @admin.register(Category)
 class CategoryAdmin(admin.ModelAdmin):
-    list_display = ("name", "created_at")
+    list_display = ("name", "name_ne", "created_at")
+    list_filter = (MISSING_NEPALI_NAME,)
     search_fields = ("name",)
     ordering = ("name",)
     readonly_fields = ("created_at",)
@@ -28,8 +33,8 @@ class CategoryAdmin(admin.ModelAdmin):
 
 @admin.register(Subcategory)
 class SubcategoryAdmin(admin.ModelAdmin):
-    list_display = ("name", "category", "created_at")
-    list_filter = ("category",)
+    list_display = ("name", "name_ne", "category", "created_at")
+    list_filter = ("category", MISSING_NEPALI_NAME)
     search_fields = ("name", "category__name")
     ordering = ("category__name", "name")
     list_select_related = ("category",)
@@ -51,6 +56,7 @@ class SkillAliasInline(admin.TabularInline):
 class SkillTagAdmin(admin.ModelAdmin):
     list_display = (
         "name",
+        "name_ne",
         "subcategory",
         "is_active",
         "created_at",
@@ -60,6 +66,7 @@ class SkillTagAdmin(admin.ModelAdmin):
         "is_active",
         "subcategory__category",
         "subcategory",
+        MISSING_NEPALI_NAME,
     )
 
     search_fields = (

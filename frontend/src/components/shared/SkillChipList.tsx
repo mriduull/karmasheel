@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { textLanguage } from '@/i18n/language'
+import { taxonomyName } from '@/i18n/taxonomy'
 import { StatusBadge } from '@/components/primitives/StatusBadge'
 import type { SkillTagSummary } from '@/types/job'
 
@@ -21,7 +22,7 @@ export function SkillChipList({ skills }: SkillChipListProps) {
     <div className="flex flex-wrap gap-2">
       {skills.map((skill) => (
         <StatusBadge key={skill.id} tone="neutral">
-          <span lang={textLanguage(skill.name)}>{skill.name}</span>
+          <span lang={textLanguage(taxonomyName(t, skill))}>{taxonomyName(t, skill)}</span>
         </StatusBadge>
       ))}
     </div>

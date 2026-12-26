@@ -7,6 +7,8 @@ import type { OccupationalRequirement, OccupationalTextAnalysisResult } from '@/
 import { Button } from '@/components/primitives/Button'
 import type { LocalizedText } from '@/i18n/messages'
 import { textLanguage } from '@/i18n/language'
+import { taxonomyName } from '@/i18n/taxonomy'
+import { StoredText } from '@/components/primitives/StoredText'
 
 /** Only an explicit label may decide which list a job skill joins. */
 function isExplicitJobRequirement(
@@ -47,6 +49,8 @@ interface Props {
   context: 'worker' | 'job'
   /** `escoOnly` names have no local skill: send them for review, never match them automatically. */
   onAcceptSkill: (name: string, requirement: OccupationalRequirement, escoOnly: boolean) => void
+  /** Called with an added local skill, so that the form can show its display name. */
+  onAcceptLocalSkill?: (skill: { id: number; name: string; name_ne?: string }) => void
   /** Where the form already has this skill, if anywhere. The form is the only record of what was added. */
   selectedAs?: (name: string) => OccupationalRequirement | null
   /** Whether the form holds this ESCO name for review on save, not a local skill of the same name. */
@@ -56,7 +60,7 @@ interface Props {
 }
 
 export function NaturalLanguageSkillAssistant({
-  context, onAcceptSkill, selectedAs = () => null, isPendingReview = () => false, isSentForReview = () => false,
+  context, onAcceptSkill, onAcceptLocalSkill, selectedAs = () => null, isPendingReview = () => false, isSentForReview = () => false,
 }: Props) {
   const { t } = useTranslation()
   const id = useId()
@@ -103,6 +107,8 @@ export function NaturalLanguageSkillAssistant({
   const localSuggestions = (result?.local_skill_suggestions ?? []).map((item) => ({
     key: `local-${item.id}`,
     name: item.name,
+    label: taxonomyName(t, item),
+    localSkill: item as { id: number; name: string; name_ne?: string } | null,
     phrase: item.input_phrase,
     requirement: item.requirement ?? (context === 'job' ? 'unspecified' : 'claimed') as OccupationalRequirement,
     escoOnly: false,
@@ -110,6 +116,8 @@ export function NaturalLanguageSkillAssistant({
   const escoSuggestions = (result?.esco_skill_suggestions ?? []).filter((item) => item.confirmation_eligible).map((item) => ({
     key: `esco-${item.concept_uri}`,
     name: item.preferred_label,
+    label: item.preferred_label,
+    localSkill: null,
     phrase: item.input_phrase,
     requirement: item.requirement,
     escoOnly: true,
@@ -119,10 +127,10 @@ export function NaturalLanguageSkillAssistant({
   const confirmableIds = new Set((result?.local_skill_suggestions ?? []).map((item) => item.id))
   const reviewOnly = [
     ...(result?.local_skill_review_suggestions ?? []).filter((item) => !confirmableIds.has(item.id)).map((item) => ({
-      key: `local-${item.id}-${item.input_phrase}`, name: item.name, phrase: item.input_phrase, why: t(whyReviewOnly(item)), escoOnly: false,
+      key: `local-${item.id}-${item.input_phrase}`, label: taxonomyName(t, item), phrase: item.input_phrase, why: t(whyReviewOnly(item)), escoOnly: false,
     })),
     ...(result?.esco_skill_suggestions ?? []).filter((item) => !item.confirmation_eligible).map((item) => ({
-      key: `esco-${item.concept_uri}-${item.input_phrase}`, name: item.preferred_label, phrase: item.input_phrase, why: t(whyReviewOnly(item)), escoOnly: true,
+      key: `esco-${item.concept_uri}-${item.input_phrase}`, label: item.preferred_label, phrase: item.input_phrase, why: t(whyReviewOnly(item)), escoOnly: true,
     })),
   ]
 
@@ -191,14 +199,16 @@ export function NaturalLanguageSkillAssistant({
         const isAdded = selected !== null
         const isPending = suggestion.escoOnly && isPendingReview(suggestion.name)
         const isSent = suggestion.escoOnly && !isPending && isSentForReview(suggestion.name)
-        const accept = (requirement: OccupationalRequirement) =>
+        const accept = (requirement: OccupationalRequirement) => {
+          if (suggestion.localSkill) onAcceptLocalSkill?.(suggestion.localSkill)
           onAcceptSkill(suggestion.name, requirement, suggestion.escoOnly)
+        }
         const otherList = selected === 'required' ? 'preferred' : 'required'
         const needsChoice = context === 'job' && !isExplicitJobRequirement(suggestion.requirement)
         return (
           <li key={suggestion.key} className="flex flex-wrap items-center justify-between gap-2 rounded-sm bg-surface-muted p-2 text-sm">
             <div className="min-w-0 break-words">
-              <p className="text-text-primary">{suggestion.name} · {requirementLabel(suggestion.requirement)}</p>
+              <p className="text-text-primary"><StoredText>{suggestion.label}</StoredText> · {requirementLabel(suggestion.requirement)}</p>
               {suggestion.phrase && <p className="text-text-secondary">{t('assistant.youWrote', { text: suggestion.phrase })}</p>}
               {renderDetails(suggestion.phrase)}
               {context === 'job' && isExplicitJobRequirement(selected) && (
@@ -325,7 +335,7 @@ export function NaturalLanguageSkillAssistant({
                 <ul aria-labelledby={`${id}-review`} className="mt-2 flex flex-col gap-2">
                   {reviewOnly.map((item) => (
                     <li key={item.key} className={PLAIN_ITEM}>
-                      {item.name} · {item.why} (“{item.phrase}”)
+                      <StoredText>{item.label}</StoredText> · {item.why} (“{item.phrase}”)
                       {item.escoOnly && ` · ${t('assistant.reviewOnly.fromEsco')}`}
                       {renderDetails(item.phrase)}
                     </li>

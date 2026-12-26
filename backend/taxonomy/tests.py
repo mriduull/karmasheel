@@ -502,7 +502,7 @@ class TaxonomyPublicAPITests(APITestCase):
     def test_category_fields_are_minimal(self):
         response = self.client.get(reverse("taxonomy:categories"))
 
-        self.assertEqual(set(response.data[0].keys()), {"id", "name"})
+        self.assertEqual(set(response.data[0].keys()), {"id", "name", "name_ne"})
 
     # --- subcategories/ ---
 
@@ -1337,26 +1337,28 @@ class SeedTaxonomyV1CommandTests(TestCase):
 
         categories_response = client.get(reverse("taxonomy:categories"))
         self.assertEqual(categories_response.status_code, status.HTTP_200_OK)
-        self.assertEqual(set(categories_response.data[0].keys()), {"id", "name"})
+        self.assertEqual(set(categories_response.data[0].keys()), {"id", "name", "name_ne"})
 
         subcategories_response = client.get(reverse("taxonomy:subcategories"))
         self.assertEqual(subcategories_response.status_code, status.HTTP_200_OK)
         self.assertEqual(
-            set(subcategories_response.data[0].keys()), {"id", "name", "category"}
+            set(subcategories_response.data[0].keys()), {"id", "name", "name_ne", "category"}
         )
 
         skills_response = client.get(reverse("taxonomy:skills"))
         self.assertEqual(skills_response.status_code, status.HTTP_200_OK)
-        self.assertEqual(set(skills_response.data[0].keys()), {"id", "name", "subcategory"})
+        self.assertEqual(
+            set(skills_response.data[0].keys()), {"id", "name", "name_ne", "subcategory"}
+        )
 
         tree_response = client.get(reverse("taxonomy:tree"))
         self.assertEqual(tree_response.status_code, status.HTTP_200_OK)
         first_category = tree_response.data[0]
-        self.assertEqual(set(first_category.keys()), {"id", "name", "subcategories"})
+        self.assertEqual(set(first_category.keys()), {"id", "name", "name_ne", "subcategories"})
         first_subcategory = first_category["subcategories"][0]
-        self.assertEqual(set(first_subcategory.keys()), {"id", "name", "skills"})
+        self.assertEqual(set(first_subcategory.keys()), {"id", "name", "name_ne", "skills"})
         if first_subcategory["skills"]:
-            self.assertEqual(set(first_subcategory["skills"][0].keys()), {"id", "name"})
+            self.assertEqual(set(first_subcategory["skills"][0].keys()), {"id", "name", "name_ne"})
 
 
 class SeedTaxonomyPreservesExistingRelationshipsTests(TestCase):

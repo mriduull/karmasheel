@@ -6,6 +6,7 @@ import { Button } from '@/components/primitives/Button'
 import { ManualSkillPicker } from './ManualSkillPicker'
 import { StoredText } from '@/components/primitives/StoredText'
 import { textLanguage } from '@/i18n/language'
+import { taxonomyName } from '@/i18n/taxonomy'
 
 interface SkillMatchReviewProps {
   match: WorkerSkillMatch
@@ -47,8 +48,8 @@ export function SkillMatchReview({
                 ? 'skills.review.matchedPercent'
                 : 'skills.review.matched'
             }
-            values={{ term: match.input_term, skill: matchedSkill.name, percent: confidence }}
-            components={{ skill: <strong lang={textLanguage(matchedSkill.name)} /> }}
+            values={{ term: match.input_term, skill: taxonomyName(t, matchedSkill), percent: confidence }}
+            components={{ skill: <strong lang={textLanguage(taxonomyName(t, matchedSkill))} /> }}
           />
         </p>
       </div>
@@ -64,7 +65,7 @@ export function SkillMatchReview({
                 variant="secondary"
                 onClick={() => onChoose(skill)}
               >
-                <StoredText>{`${skill.name} (${Math.round(skill.confidence)}%)`}</StoredText>
+                <StoredText>{`${taxonomyName(t, skill)} (${Math.round(skill.confidence)}%)`}</StoredText>
               </Button>
             ))}
           </div>

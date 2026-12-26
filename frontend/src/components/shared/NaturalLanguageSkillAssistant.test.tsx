@@ -5,7 +5,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { server } from '@/test/msw/server'
 import { API_ROOT } from '@/test/msw/handlers'
-import { renderWithProviders } from '@/test/utils'
+import { lineWithText, renderWithProviders } from '@/test/utils'
 import type { OccupationalRequirement } from '@/types/taxonomy'
 import { NaturalLanguageSkillAssistant } from './NaturalLanguageSkillAssistant'
 
@@ -39,7 +39,7 @@ describe('NaturalLanguageSkillAssistant', () => {
     await user.type(screen.getByLabelText('Describe the work needed'), 'म house wiring गर्छु')
     await user.click(screen.getByRole('checkbox'))
     await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
-    expect(await screen.findByText(/House Wiring · required/)).toBeInTheDocument()
+    expect(await screen.findByText(lineWithText(/House Wiring · required/))).toBeInTheDocument()
     expect(within(screen.getByRole('list', { name: 'Could not be confirmed' })).getByText('“panel work”')).toBeInTheDocument()
     expect(onAccept).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Add' }))
@@ -82,7 +82,7 @@ describe('NaturalLanguageSkillAssistant', () => {
     await user.type(screen.getByLabelText('Describe the work needed'), 'wiring required')
     await user.click(screen.getByRole('checkbox'))
     await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
-    expect(await screen.findByText(/^Electrical wire accessories · related, but not the same skill \(“wiring”\) · from ESCO/)).toBeInTheDocument()
+    expect(await screen.findByText(lineWithText(/^Electrical wire accessories · related, but not the same skill \(“wiring”\) · from ESCO/))).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Add' })).not.toBeInTheDocument()
     expect(onAccept).not.toHaveBeenCalled()
   })
@@ -157,7 +157,7 @@ describe('NaturalLanguageSkillAssistant', () => {
     await user.type(screen.getByLabelText('Describe the work needed'), 'house wiring')
     await user.click(screen.getByRole('checkbox'))
     await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
-    expect(await screen.findByText(/House Wiring · requirement not specified/)).toBeInTheDocument()
+    expect(await screen.findByText(lineWithText(/House Wiring · requirement not specified/))).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Add' })).not.toBeInTheDocument()
     expect(onAccept).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: button }))

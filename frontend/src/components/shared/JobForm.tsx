@@ -19,6 +19,8 @@ import {
 } from '@/validation/job'
 import { fromDatetimeLocalInputValue, toDatetimeLocalInputValue } from '@/lib/formatters'
 import { includesSkill, replaceSkill, withoutSkills } from '@/lib/skillNames'
+import { useSkillLabels } from '@/hooks/useSkillLabels'
+import { subcategoryName, taxonomyName } from '@/i18n/taxonomy'
 import type { EmployerJobPost, WageType, WorkType } from '@/types/job'
 import type { LocationValue } from '@/types/location'
 import type { JobTaxonomyInferenceRequest, JobTaxonomyMatchedTerm, OccupationalRequirement } from '@/types/taxonomy'
@@ -100,6 +102,12 @@ export function JobForm({ mode, job }: JobFormProps) {
   )
   // Confirmed ESCO labels without a local skill: saved for review, never matched automatically.
   const [escoLabels, setEscoLabels] = useState<string[]>([])
+  const { rememberSkills, skillLabel } = useSkillLabels([
+    ...(job?.required_skills ?? []),
+    ...(job?.preferred_skills ?? []),
+  ])
+  // An ESCO label keeps its official English text, even if a local skill has the same name.
+  const chipLabel = (name: string) => (includesSkill(escoLabels, name) ? name : skillLabel(name))
   const [submittedReviewTerms, setSubmittedReviewTerms] = useState<string[]>([])
   const [savedJob, setSavedJob] = useState<EmployerJobPost | null>(null)
   const [inferenceInput, setInferenceInput] = useState<JobTaxonomyInferenceRequest | null>(null)
@@ -184,7 +192,9 @@ export function JobForm({ mode, job }: JobFormProps) {
   })
 
   const inference = inferenceQuery.data
-  const inferredSubcategory = inference?.subcategory_name ?? ''
+  const inferredSubcategory = inference?.subcategory_name
+    ? subcategoryName(t, { ...inference, subcategory_name: inference.subcategory_name })
+    : ''
 
   useEffect(() => {
     if (!inference?.category || !inference.subcategory) return
@@ -207,8 +217,8 @@ export function JobForm({ mode, job }: JobFormProps) {
   const inferredSkillNames =
     inference?.matched_terms
       .filter((term) => term.subcategory === inference.subcategory)
-      .map((term) => term.skill_name)
-      .filter((name, index, names) => names.indexOf(name) === index) ?? []
+      .filter((term, index, terms) => terms.findIndex((other) => other.skill_name === term.skill_name) === index)
+      .map((term) => taxonomyName(t, { name: term.skill_name, name_ne: term.skill_name_ne })) ?? []
   const requiredSkillMatches =
     [...(inference?.matched_terms ?? []), ...(inference?.suggested_terms ?? [])]
       .filter((term) => term.source === 'required_skill')
@@ -238,8 +248,14 @@ export function JobForm({ mode, job }: JobFormProps) {
     if (escoOnly && !isMove) setEscoLabels((labels) => [...withoutSkills(labels, [name]), name])
   }
 
-  const selectMappedSkill = (match: JobTaxonomyMatchedTerm, skillName: string, kind: 'required' | 'preferred') =>
-    changeSkills(kind, replaceSkill(kind === 'required' ? requiredSkills : preferredSkills, match.term, skillName))
+  const selectMappedSkill = (
+    match: JobTaxonomyMatchedTerm,
+    skill: Parameters<typeof rememberSkills>[0][number],
+    kind: 'required' | 'preferred',
+  ) => {
+    rememberSkills([skill])
+    changeSkills(kind, replaceSkill(kind === 'required' ? requiredSkills : preferredSkills, match.term, skill.name))
+  }
 
   const duplicatePreviousJob = () => {
     const previousJob = previousJobsQuery.data?.find(
@@ -260,6 +276,7 @@ export function JobForm({ mode, job }: JobFormProps) {
     setIsLocationMissing(false)
     requiredSkillsRef.current?.clearDraft()
     preferredSkillsRef.current?.clearDraft()
+    rememberSkills([...previousJob.required_skills, ...previousJob.preferred_skills])
     setRequiredSkills(nextRequiredSkills)
     setPreferredSkills(nextPreferredSkills)
     setEscoLabels([])
@@ -493,6 +510,7 @@ export function JobForm({ mode, job }: JobFormProps) {
           <NaturalLanguageSkillAssistant
             context="job"
             onAcceptSkill={acceptSuggestion}
+            onAcceptLocalSkill={(skill) => rememberSkills([skill])}
             isPendingReview={(name) =>
               includesSkill([...requiredSkills, ...preferredSkills], name) && includesSkill(escoLabels, name)
             }
@@ -500,17 +518,19 @@ export function JobForm({ mode, job }: JobFormProps) {
               includesSkill(requiredSkills, name) ? 'required' : includesSkill(preferredSkills, name) ? 'preferred' : null
             }
           />
-          <SkillChipInput ref={requiredSkillsRef} label={t('jobForm.basics.requiredSkills')} value={requiredSkills} onChange={(next) => changeSkills('required', next)} reviewOnly={escoLabels} />
+          <SkillChipInput ref={requiredSkillsRef} label={t('jobForm.basics.requiredSkills')} value={requiredSkills} onChange={(next) => changeSkills('required', next)} reviewOnly={escoLabels} valueLabel={chipLabel} />
           <JobSkillInferenceResults
             matches={requiredSkillMatches}
             selectedSubcategoryId={subcategoryValue ? Number(subcategoryValue) : null}
-            onSelectSkill={(match, skillName) => selectMappedSkill(match, skillName, 'required')}
+            onSelectSkill={(match, skill) => selectMappedSkill(match, skill, 'required')}
+            termLabel={chipLabel}
           />
-          <SkillChipInput ref={preferredSkillsRef} label={t('jobForm.basics.preferredSkills')} value={preferredSkills} onChange={(next) => changeSkills('preferred', next)} reviewOnly={escoLabels} />
+          <SkillChipInput ref={preferredSkillsRef} label={t('jobForm.basics.preferredSkills')} value={preferredSkills} onChange={(next) => changeSkills('preferred', next)} reviewOnly={escoLabels} valueLabel={chipLabel} />
           <JobSkillInferenceResults
             matches={preferredSkillMatches}
             selectedSubcategoryId={subcategoryValue ? Number(subcategoryValue) : null}
-            onSelectSkill={(match, skillName) => selectMappedSkill(match, skillName, 'preferred')}
+            onSelectSkill={(match, skill) => selectMappedSkill(match, skill, 'preferred')}
+            termLabel={chipLabel}
           />
         </div>
         <CategorySelect

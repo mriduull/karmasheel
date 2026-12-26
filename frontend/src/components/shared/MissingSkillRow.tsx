@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import type { MissingSkillAdvisory } from '@/types/recommendation'
 import { StoredText } from '@/components/primitives/StoredText'
 import { textLanguage } from '@/i18n/language'
+import { taxonomyName } from '@/i18n/taxonomy'
 
 interface MissingSkillRowProps {
   advisory: MissingSkillAdvisory
@@ -20,15 +21,16 @@ interface MissingSkillRowProps {
  * unlock. */
 export function MissingSkillRow({ advisory, jobTitleById }: MissingSkillRowProps) {
   const { t } = useTranslation()
+  const skill = taxonomyName(t, advisory.skill)
   return (
     <div className="rounded-md border border-text-secondary/10 bg-surface p-4 shadow-card">
       <p className="text-base text-text-primary">
         <Trans
           i18nKey="recommendations.opportunities.neededFor"
           count={advisory.missing_frequency}
-          values={{ skill: advisory.skill.name }}
+          values={{ skill }}
           components={{
-            skill: <span className="font-semibold" lang={textLanguage(advisory.skill.name)} />,
+            skill: <span className="font-semibold" lang={textLanguage(skill)} />,
           }}
         />
       </p>

@@ -321,8 +321,11 @@ class WorkerProfileAPITests(APITestCase):
             {
                 "id": self.skill.id,
                 "name": "House Wiring",
+                "name_ne": "",
                 "category": "Construction & Repair",
+                "category_ne": "",
                 "subcategory": "Electrical",
+                "subcategory_ne": "",
             },
         )
         self.assertFalse(match["matched_skill_was_selected"])

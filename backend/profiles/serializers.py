@@ -59,10 +59,12 @@ class SkillTagSummarySerializer(serializers.ModelSerializer):
 
     subcategory = serializers.CharField(source="subcategory.name", read_only=True)
     category = serializers.CharField(source="subcategory.category.name", read_only=True)
+    subcategory_ne = serializers.CharField(source="subcategory.name_ne", read_only=True)
+    category_ne = serializers.CharField(source="subcategory.category.name_ne", read_only=True)
 
     class Meta:
         model = SkillTag
-        fields = ("id", "name", "category", "subcategory")
+        fields = ("id", "name", "name_ne", "category", "category_ne", "subcategory", "subcategory_ne")
         read_only_fields = fields
 
 

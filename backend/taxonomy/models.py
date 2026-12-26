@@ -11,10 +11,24 @@ class TaxonomyLabelField(models.CharField):
         return " ".join(value.split()) if value is not None else None
 
 
+def nepali_name_field():
+    """A display name only: never matched, searched or embedded."""
+    return TaxonomyLabelField(
+        "Nepali name",
+        max_length=150,
+        blank=True,
+        default="",
+        help_text="Shown in the Nepali interface. If empty, the English name is shown. "
+        "It does not affect skill matching.",
+    )
+
+
 class Category(models.Model):
     """Broad work category, such as Construction and Repair."""
 
     name = TaxonomyLabelField(max_length=100)
+
+    name_ne = nepali_name_field()
 
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -41,6 +55,8 @@ class Subcategory(models.Model):
 
     name = TaxonomyLabelField(max_length=100)
 
+    name_ne = nepali_name_field()
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -66,6 +82,8 @@ class SkillTag(models.Model):
     )
 
     name = TaxonomyLabelField(max_length=100)
+
+    name_ne = nepali_name_field()
 
     is_active = models.BooleanField(default=True)
 

@@ -6,6 +6,7 @@ import { ApiError, toBannerMessage } from '@/api/errors'
 import { Button } from '@/components/primitives/Button'
 import type { SkillMatchSuggestion, SkillTagSummary } from '@/types/skill'
 import { textLanguage } from '@/i18n/language'
+import { skillPath, taxonomyName } from '@/i18n/taxonomy'
 
 export const MAX_SKILL_PHRASES = 20
 
@@ -13,9 +14,11 @@ interface Props {
   terms: string[]
   onSelect: (term: string, skill: SkillTagSummary) => void
   onReject: (term: string) => void
+  /** How the form shows a term, which can be a skill's English name. */
+  termLabel?: (term: string) => string
 }
 
-export function WorkerSkillSuggestions({ terms, onSelect, onReject }: Props) {
+export function WorkerSkillSuggestions({ terms, onSelect, onReject, termLabel = (term) => term }: Props) {
   const { t } = useTranslation()
   const [debouncedTerms, setDebouncedTerms] = useState<string[]>([])
   useEffect(() => {
@@ -71,8 +74,11 @@ export function WorkerSkillSuggestions({ terms, onSelect, onReject }: Props) {
           {
             id: match.skill_id,
             name: match.skill_name,
+            name_ne: match.skill_name_ne,
             category: match.category_name,
+            category_ne: match.category_name_ne,
             subcategory: match.subcategory_name,
+            subcategory_ne: match.subcategory_name_ne,
             confidence: match.confidence,
           },
           ...match.suggestions.filter((skill) => skill.id !== match.skill_id),
@@ -80,7 +86,7 @@ export function WorkerSkillSuggestions({ terms, onSelect, onReject }: Props) {
         return (
           <SkillChoices
             key={term}
-            term={term}
+            term={termLabel(term)}
             choices={choices}
             confident={match?.is_confident_match}
             onSelect={(skill) => onSelect(term, skill)}
@@ -128,9 +134,9 @@ export function SkillChoices({ term, choices, confident, onSelect, onReject }: C
                 onClick={() => onSelect(skill)}
               >
                 <span className="min-w-0 break-words">
-                  {t('skills.use', { skill: skill.name })}
-                  <span className="block text-sm font-normal" lang={textLanguage(skill.subcategory)}>
-                    {skill.category && `${skill.category} → `}{skill.subcategory}
+                  {t('skills.use', { skill: taxonomyName(t, skill) })}
+                  <span className="block text-sm font-normal" lang={textLanguage(skillPath(t, skill))}>
+                    {skillPath(t, skill)}
                   </span>
                 </span>
                 <span className="shrink-0 text-sm">

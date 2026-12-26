@@ -5,6 +5,7 @@ import { fetchTaxonomyTree } from '@/api/endpoints/taxonomy'
 import type { SkillTagSummary } from '@/types/skill'
 import { Button } from '@/components/primitives/Button'
 import { textLanguage } from '@/i18n/language'
+import { taxonomyName } from '@/i18n/taxonomy'
 
 interface ManualSkillPickerProps {
   id: string
@@ -73,8 +74,8 @@ export function ManualSkillPicker({ id, onSelect, onCancel }: ManualSkillPickerP
           >
             <option value="">{t('skills.picker.selectCategory')}</option>
             {taxonomyQuery.data?.map((category) => (
-              <option key={category.id} value={category.id} lang={textLanguage(category.name)}>
-                {category.name}
+              <option key={category.id} value={category.id} lang={textLanguage(taxonomyName(t, category))}>
+                {taxonomyName(t, category)}
               </option>
             ))}
           </select>
@@ -96,8 +97,8 @@ export function ManualSkillPicker({ id, onSelect, onCancel }: ManualSkillPickerP
           >
             <option value="">{t('skills.picker.selectSubcategory')}</option>
             {selectedCategory?.subcategories.map((subcategory) => (
-              <option key={subcategory.id} value={subcategory.id} lang={textLanguage(subcategory.name)}>
-                {subcategory.name}
+              <option key={subcategory.id} value={subcategory.id} lang={textLanguage(taxonomyName(t, subcategory))}>
+                {taxonomyName(t, subcategory)}
               </option>
             ))}
           </select>
@@ -118,8 +119,8 @@ export function ManualSkillPicker({ id, onSelect, onCancel }: ManualSkillPickerP
           >
             <option value="">{t('skills.picker.selectSkill')}</option>
             {selectedSubcategory?.skills.map((skill) => (
-              <option key={skill.id} value={skill.id} lang={textLanguage(skill.name)}>
-                {skill.name}
+              <option key={skill.id} value={skill.id} lang={textLanguage(taxonomyName(t, skill))}>
+                {taxonomyName(t, skill)}
               </option>
             ))}
           </select>
@@ -134,7 +135,11 @@ export function ManualSkillPicker({ id, onSelect, onCancel }: ManualSkillPickerP
           onClick={() =>
             selectedSkill &&
             selectedSubcategory &&
-            onSelect({ ...selectedSkill, subcategory: selectedSubcategory.name })
+            onSelect({
+              ...selectedSkill,
+              subcategory: selectedSubcategory.name,
+              subcategory_ne: selectedSubcategory.name_ne,
+            })
           }
         >
           {t('skills.picker.select')}

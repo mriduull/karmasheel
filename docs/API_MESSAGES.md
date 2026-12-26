@@ -37,12 +37,14 @@ The key is left out when nothing in the body has one.
 ## Values
 
 - A skill is `{"id": 12, "name": "House Wiring"}`; `skills` is a list of them.
-  Use the ID to look up a display name. The name is the stored English one.
+  `name` is the stored English name. `name_ne` is added when the skill has a
+  Nepali display name; it is for showing only.
   `id` is left out when the name stands for several skills that share it.
 - Numbers that must be shown exactly, such as distances, are strings (`"2.0"`).
 - `count` chooses between the `one` and `other` sentence.
 - `from_status` and `to_status` are the stored status codes.
-- Values contain only what the English sentence already says, plus skill IDs.
+- Values contain only what the English sentence already says, plus skill IDs
+  and Nepali skill names.
   Never add a location, contact detail or exception text.
 
 ## In a client

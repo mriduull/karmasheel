@@ -5,6 +5,7 @@ import type { EmployerJobPost } from '@/types/job'
 import { StoredText } from '@/components/primitives/StoredText'
 import { useFormatters } from '@/lib/useFormatters'
 import { textLanguage } from '@/i18n/language'
+import { categoryName, subcategoryName } from '@/i18n/taxonomy'
 import { addressText } from '@/lib/address'
 import { JobStatusBadge } from '@/components/shared/JobStatusBadge'
 
@@ -29,8 +30,8 @@ export function EmployerJobCard({ job }: EmployerJobCardProps) {
         <JobStatusBadge status={job.status} />
       </div>
 
-      <p className="text-sm text-text-secondary" lang={textLanguage(job.category_name)}>
-        {job.category_name} · {job.subcategory_name}
+      <p className="text-sm text-text-secondary" lang={textLanguage(categoryName(t, job))}>
+        {categoryName(t, job)} · {subcategoryName(t, job)}
       </p>
 
       <p className="flex items-center gap-1 text-sm text-text-secondary">

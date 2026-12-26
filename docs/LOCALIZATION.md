@@ -15,7 +15,8 @@ Still English in the Nepali interface:
 | Text | Why |
 |---|---|
 | A few API messages about malformed requests, which the app does not send | No message code: see [API_MESSAGES.md](API_MESSAGES.md#messages-without-a-code) |
-| Category, subcategory and skill names | Stored in English; need Nepali names in the taxonomy |
+| Categories and skills without a Nepali name, such as newly added ones | Nothing is translated automatically: see [Category and skill names](#category-and-skill-names) |
+| Official ESCO skill names | Published text, not part of the local skill list |
 | CV preview and PDF, Django admin | Not translated yet |
 | File chooser, date and time pickers | Drawn by the browser, in the browser's language |
 | Map credits | Required attribution |
@@ -55,6 +56,7 @@ comprehension, not linguistic purity.**
 | Saved choice, `textLanguage()` | `i18n/language.ts` |
 | Form and server messages | `i18n/messages.ts`, `api/errors.ts` |
 | Text of the API's message codes | `server.ts` in both `locales/` folders |
+| Category and skill names | `i18n/taxonomy.ts`, `hooks/useSkillLabels.ts` |
 | Dates, numbers, wages | `lib/formatters.ts`, `lib/useFormatters.ts` |
 | Fonts and their licences | `assets/fonts/`, `index.css` |
 
@@ -69,13 +71,46 @@ comprehension, not linguistic purity.**
   ([API_MESSAGES.md](API_MESSAGES.md)). `serverText()` words the code in the
   reader's language. A message whose code is missing, unknown or incomplete is
   shown as the server sent it.
-- **Data stays as stored:** taxonomy names, job posts and addresses. Show them
+- **Data stays as stored:** job posts, addresses and typed skills. Show them
   with `<StoredText>`, or `lang={textLanguage(text)}` on the element, so screen
   readers pronounce them correctly.
 - **Addresses:** a map point without an address is saved as "Selected map
   location", as before. `addressText()` shows that in the reader's language.
 - **Formats:** 0-9 digits and Gregorian dates in both languages. Nepali groups
   large numbers as 12,34,567.
+
+## Category and skill names
+
+Categories, subcategories and skills have an optional Nepali name, `name_ne`,
+**for display only**. Skill matching, search, the AI services and the embedding
+indexes use only the English names and aliases, so changing a Nepali name needs
+no index rebuild. Nepali names are not search aliases: typing one does not find
+the skill.
+
+The drafts are in `backend/taxonomy/data/taxonomy_ne.json`, nested by category
+and subcategory because a skill name alone need not be unique. Load them from
+`backend/` after `migrate` and `seed_taxonomy`:
+
+```bash
+python manage.py load_taxonomy_translations --dry-run   # report only
+python manage.py load_taxonomy_translations
+```
+
+It fills empty names and keeps names edited in the admin. `--replace` overwrites
+those too. It reports coverage, entries without a Nepali name and entries that
+exist only in the file, and stops without saving anything if the file is invalid
+or an entry is ambiguous. `--file` reads another file.
+
+- **A new entry:** add its English name to `taxonomy_v1.json` and its Nepali name
+  to `taxonomy_ne.json`; a test compares the two. In the admin, fill in *Nepali
+  name*; the filter *By Nepali name: Empty* lists what is missing.
+- **API:** each name has a field with `_ne` beside it (`name_ne`,
+  `category_name_ne`, ...). It is empty when there is no Nepali name.
+- **Frontend:** show names with the helpers in `i18n/taxonomy.ts`, which fall back
+  to English. State and requests keep IDs and English names. Forms that hold
+  skills as English names get their labels from `useSkillLabels()`; a name shared
+  by two known skills stays in English there.
+- Lists keep the API's order, which is alphabetical in English.
 
 ## Devanagari web fonts
 
@@ -108,7 +143,8 @@ done
 3. For a sentence written by the backend, add a message code
    ([API_MESSAGES.md](API_MESSAGES.md#adding-a-message)). Do not recognise
    backend sentences by their English text.
-4. Add new recurring terms to the terminology review.
+4. Show category and skill names with the helpers in `i18n/taxonomy.ts`.
+5. Add new recurring terms to the terminology review.
 
 Tests in `frontend/src/i18n`:
 
@@ -120,3 +156,4 @@ Tests in `frontend/src/i18n`:
 - `translatedScreens.test.tsx`: opens every screen in Nepali and fails on
   English text that is not marked as stored data. Add new screens to its list.
   It also changes language in the middle of tasks.
+- `taxonomy.test.tsx`: names of categories and skills, and their English fallback.
