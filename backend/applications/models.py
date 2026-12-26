@@ -120,4 +120,7 @@ class Rating(models.Model):
         indexes = [models.Index(fields=["reviewed_user"])]
 
     def __str__(self) -> str:
-        return f"{self.get_direction_display()}: {self.score}/5 (application #{self.application_id})"
+        # Not get_direction_display(): deleting a rating in the administration stores
+        # this text in the history, which must not depend on the language chosen there.
+        direction = dict(self.Direction.choices).get(self.direction, self.direction)
+        return f"{direction}: {self.score}/5 (application #{self.application_id})"

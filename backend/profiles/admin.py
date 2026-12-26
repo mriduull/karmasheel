@@ -1,6 +1,9 @@
 from django import forms
 from django.contrib import admin
 from django.core.files.uploadedfile import UploadedFile
+from django.utils.translation import gettext as _, gettext_lazy
+
+from config.admin_language import translate_message
 
 from .models import EmployerProfile, WorkerProfile
 from .photo_storage import discard_rolled_back_photos
@@ -21,10 +24,10 @@ class WorkerProfileAdminForm(forms.ModelForm):
             try:
                 return normalize_photo_upload(photo)
             except InvalidPhoto as exc:
-                raise forms.ValidationError(str(exc)) from exc
+                raise forms.ValidationError(translate_message(exc.args[0])) from exc
             except PhotoProcessingBusy as exc:
                 raise forms.ValidationError(
-                    "Photos are busy right now. Try again in a few seconds."
+                    _("Photos are busy right now. Try again in a few seconds.")
                 ) from exc
         return photo
 
@@ -71,11 +74,11 @@ class WorkerProfileAdmin(admin.ModelAdmin):
             return super().changeform_view(request, *args, **kwargs)
 
     fieldsets = (
-        ("Account", {"fields": ("user",)}),
-        ("Profile", {"fields": ("profile_photo",)}),
-        ("Location", {"fields": ("address", "latitude", "longitude")}),
+        (gettext_lazy("Account"), {"fields": ("user",)}),
+        (gettext_lazy("Profile"), {"fields": ("profile_photo",)}),
+        (gettext_lazy("Location"), {"fields": ("address", "latitude", "longitude")}),
         (
-            "Work profile",
+            gettext_lazy("Work profile"),
             {
                 "fields": (
                     "skills",
@@ -86,26 +89,32 @@ class WorkerProfileAdmin(admin.ModelAdmin):
                 )
             },
         ),
-        ("Timestamps", {"fields": ("created_at", "updated_at")}),
+        (gettext_lazy("Timestamps"), {"fields": ("created_at", "updated_at")}),
     )
 
 
-@admin.action(description="Mark selected employers as verified")
+@admin.action(description=gettext_lazy("Mark selected employers as verified"))
 def mark_verified(modeladmin, request, queryset):
     updated = queryset.update(verification_status=EmployerProfile.VerificationStatus.VERIFIED)
-    modeladmin.message_user(request, f"Marked {updated} employer(s) as verified.")
+    modeladmin.message_user(
+        request, _("Marked %(count)d employer(s) as verified.") % {"count": updated}
+    )
 
 
-@admin.action(description="Mark selected employers as pending review")
+@admin.action(description=gettext_lazy("Mark selected employers as pending review"))
 def mark_pending(modeladmin, request, queryset):
     updated = queryset.update(verification_status=EmployerProfile.VerificationStatus.PENDING)
-    modeladmin.message_user(request, f"Marked {updated} employer(s) as pending review.")
+    modeladmin.message_user(
+        request, _("Marked %(count)d employer(s) as pending review.") % {"count": updated}
+    )
 
 
-@admin.action(description="Mark selected employers as rejected")
+@admin.action(description=gettext_lazy("Mark selected employers as rejected"))
 def mark_rejected(modeladmin, request, queryset):
     updated = queryset.update(verification_status=EmployerProfile.VerificationStatus.REJECTED)
-    modeladmin.message_user(request, f"Marked {updated} employer(s) as rejected.")
+    modeladmin.message_user(
+        request, _("Marked %(count)d employer(s) as rejected.") % {"count": updated}
+    )
 
 
 @admin.register(EmployerProfile)
@@ -120,6 +129,13 @@ class EmployerProfileAdmin(admin.ModelAdmin):
     )
 
     list_filter = ("verification_status",)
+
+    def get_changelist_formset(self, request, **kwargs):
+        """Name the boxes in the list, which only have a column heading above them."""
+        formset = super().get_changelist_formset(request, **kwargs)
+        for field in formset.form.base_fields.values():
+            field.widget.attrs["aria-label"] = field.label
+        return formset
 
     list_editable = (
         "organization_name",
@@ -147,10 +163,10 @@ class EmployerProfileAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at", "updated_at")
 
     fieldsets = (
-        ("Account", {"fields": ("user", "organization_name")}),
-        ("Location", {"fields": ("address", "latitude", "longitude")}),
-        ("Verification", {"fields": ("pan_vat_number", "verification_status")}),
-        ("Timestamps", {"fields": ("created_at", "updated_at")}),
+        (gettext_lazy("Account"), {"fields": ("user", "organization_name")}),
+        (gettext_lazy("Location"), {"fields": ("address", "latitude", "longitude")}),
+        (gettext_lazy("Verification"), {"fields": ("pan_vat_number", "verification_status")}),
+        (gettext_lazy("Timestamps"), {"fields": ("created_at", "updated_at")}),
     )
 
     actions = [mark_verified, mark_pending, mark_rejected]

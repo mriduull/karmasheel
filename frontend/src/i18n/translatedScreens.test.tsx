@@ -365,6 +365,7 @@ describe('changing language in the middle of a task', () => {
     expect(screen.getByLabelText('ठाउँ, चोक वा ठेगाना खोज्नुहोस्')).toHaveValue('Patan')
     expect(screen.getByText('Lalitpur')).toBeInTheDocument()
     expect(screen.getByTestId('zoom-control')).toHaveAttribute('title', 'नक्सा ठूलो पार्नुहोस् / नक्सा सानो पार्नुहोस्')
+    expect(screen.getByTestId('location-marker')).toHaveAttribute('title', 'नक्सामा छानेको ठाउँ')
   })
 
   it('keeps an open dialog and its server error', async () => {

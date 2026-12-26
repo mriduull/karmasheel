@@ -42,18 +42,21 @@ repository, in `backend/profiles/fonts/`.
 
 If the provider cannot install those libraries, `CV_PDF_ENGINE=basic` selects
 the portable ReportLab renderer. It cannot show Nepali: the download of a CV
-that contains any returns 503 with an explanation, never a PDF with black boxes.
+in Nepali, or of an English CV that contains any Nepali, returns 503 with an
+explanation, never a PDF with black boxes.
 `CV_PDF_ENGINE=browser` is for development and is refused when `DEBUG` is off.
 
 ### Which PDF engine shows Nepali
 
-| Engine | Used for | A CV that contains Nepali |
+| Engine | Used for | A CV in Nepali, or one that contains Nepali |
 |---|---|---|
 | ReportLab (`basic`) | The Render deployment: `render.yaml` sets it | **No PDF: the download returns 503** |
 | WeasyPrint (`weasyprint`) | Self-managed hosting, as in the example settings below | Shown with the bundled font |
 | Chrome or Edge (`browser`) | Development only; refused when `DEBUG` is off | Shown with the bundled font |
 
-So Nepali CVs cannot be downloaded on Render today. English CVs can. Changing that needs WeasyPrint's
+So a CV in Nepali can never be downloaded on Render today, even if everything
+the worker wrote is in Latin letters. The preview works, and the message offers the
+English CV if that one can be made. Changing that needs WeasyPrint's
 native libraries there, which is untested; see "WeasyPrint on Render" below.
 
 ### Nepali font in browser-made PDFs
@@ -334,8 +337,10 @@ Before promoting to production, verify all of these on the deployed URLs:
 - application status transitions reject illegal transitions;
 - both rating directions work only after completion;
 - profile-photo upload survives a service restart;
-- CV preview and PDF download work and use the response filename;
-- Django admin CSS loads and admin actions work;
+- CV preview and PDF download work and use the response filename; with the `basic`
+  engine, a Nepali CV is refused with an explanation and its preview works;
+- Django admin CSS loads and admin actions work, in English and after choosing
+  नेपाली in its header; the API still answers in English afterwards;
 - desktop and mobile layouts have no console errors.
 
 ## 7. Operations before real users

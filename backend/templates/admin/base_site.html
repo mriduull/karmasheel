@@ -1,0 +1,11 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static %}
+
+{% block extrastyle %}{{ block.super }}
+<link rel="stylesheet" href="{% static "accounts/admin_language.css" %}">
+{% endblock %}
+
+{% block usertools %}
+{% include "admin/language_form.html" %}
+{{ block.super }}
+{% endblock %}

@@ -1,3 +1,4 @@
+import type { Language } from '@/i18n/language'
 import { apiFetch, apiFetchRaw } from '@/api/client'
 import type { WorkerProfile, WorkerProfileUpdatePayload } from '@/types/profile'
 import type { EmployerProfile, EmployerProfileUpdatePayload } from '@/types/employer'
@@ -33,8 +34,8 @@ export function updateWorkerProfilePhoto(file: File): Promise<WorkerProfile> {
  * this returns the raw HTML string, meant to be rendered in a sandboxed
  * iframe (`src/components/shared/CVPreviewFrame.tsx`), never via
  * `dangerouslySetInnerHTML`. */
-export function fetchWorkerCvPreviewHtml(): Promise<string> {
-  return apiFetch<string>('/profiles/worker/me/cv/preview/')
+export function fetchWorkerCvPreviewHtml(language: Language): Promise<string> {
+  return apiFetch<string>(`/profiles/worker/me/cv/preview/?language=${language}`)
 }
 
 export interface WorkerCvPdfResult {
@@ -49,8 +50,8 @@ export interface WorkerCvPdfResult {
  * still the same authenticated client, with the same one-refresh-and-retry
  * behavior on a 401, not a separate fetch path. Callers own creating and
  * revoking the object URL for the returned blob (see WorkerCV.tsx). */
-export async function fetchWorkerCvPdf(): Promise<WorkerCvPdfResult> {
-  const response = await apiFetchRaw('/profiles/worker/me/cv/pdf/')
+export async function fetchWorkerCvPdf(language: Language): Promise<WorkerCvPdfResult> {
+  const response = await apiFetchRaw(`/profiles/worker/me/cv/pdf/?language=${language}`)
   const blob = await response.blob()
 
   const disposition = response.headers.get('content-disposition') ?? ''

@@ -101,14 +101,15 @@ export function ZoomControl({ zoomInTitle, zoomOutTitle }: { zoomInTitle?: strin
 }
 
 interface MarkerProps {
+  title?: string
   position?: [number, number]
   draggable?: boolean
   eventHandlers?: { dragend?: (event: { target: { getLatLng: () => { lat: number; lng: number } } }) => void }
 }
 
-export function Marker({ position, draggable, eventHandlers }: MarkerProps) {
+export function Marker({ title, position, draggable, eventHandlers }: MarkerProps) {
   return (
-    <div data-testid="location-marker" data-lat={position?.[0]} data-lng={position?.[1]}>
+    <div data-testid="location-marker" title={title} data-lat={position?.[0]} data-lng={position?.[1]}>
       {draggable && (
         <button
           type="button"

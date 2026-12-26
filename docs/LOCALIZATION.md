@@ -17,7 +17,7 @@ Still English in the Nepali interface:
 | A few API messages about malformed requests, which the app does not send | No message code: see [API_MESSAGES.md](API_MESSAGES.md#messages-without-a-code) |
 | Categories and skills without a Nepali name, such as newly added ones | Nothing is translated automatically: see [Category and skill names](#category-and-skill-names) |
 | Official ESCO skill names | Published text, not part of the local skill list |
-| CV preview and PDF, Django admin | Not translated yet |
+| Record names and permission names in the administration, and internal codes in them | Stored in English: see [The administration](#the-administration) |
 | File chooser, date and time pickers | Drawn by the browser, in the browser's language |
 | Map credits | Required attribution |
 | Job posts, names, notes, reviews, addresses | Users' own words, never translated |
@@ -112,6 +112,64 @@ or an entry is ambiguous. `--file` reads another file.
   skills as English names get their labels from `useSkillLabels()`; a name shared
   by two known skills stays in English there.
 - Lists keep the API's order, which is alphabetical in English.
+
+## The CV
+
+The CV has its own language. The CV page starts with the language of the
+interface; the worker can choose the other one there, which changes only the CV.
+
+- **API:** `GET /api/profiles/worker/me/cv/preview/` and `.../cv/pdf/` take
+  `?language=en` or `?language=ne`. Without it, the CV is in English, as before.
+  The browser's language is not used. Any other value is refused with 400
+  (`cv_language_unsupported`).
+- **Translated:** headings, labels and the generated summary
+  (`backend/profiles/cv_text.py`), and the names of skills and their subcategory
+  if they have a Nepali name. Both summaries state the same facts.
+- **Never translated:** names, addresses and anything else a person wrote.
+- **Numbers:** digits are 0-9 in both. Digits a worker typed in Devanagari stay.
+  The font draws ५, ८ and झ in their Nepali forms in a Nepali CV.
+- **File name:** a Nepali CV ends in `-ne.pdf`, so that both can be kept.
+- **PDF:** a Nepali CV needs WeasyPrint, or Chrome in development. The ReportLab
+  renderer, which Render uses, refuses it with 503: see
+  [DEPLOYMENT.md](DEPLOYMENT.md#which-pdf-engine-shows-nepali). The preview works
+  everywhere.
+
+Skills are joined with commas in Nepali, without a final "र" (and), because many
+Nepali skill names contain that word.
+
+## The administration
+
+`/admin/` is in English until somebody chooses **नेपाली** in its header or on its
+login page. The choice is kept in a cookie of that browser (`admin_language`, only
+sent to `/admin/`), separate from the website's. The browser's language is not
+used. Changing the language reloads the page, so save a form first.
+
+- **Only `/admin/` is translated by Django** (`config/admin_language.py`). The API
+  always answers in English with codes, whatever cookie or header it gets.
+- **Text:** `backend/locale/ne/LC_MESSAGES/django.po`, and `djangojs.po` for
+  scripts. They hold this project's names and messages, and replace what Django's
+  own Nepali leaves in English, misspells or words misleadingly. All of it is a
+  draft.
+- **After changing a `.po` file**, compile and commit both files. The server does
+  not need gettext, and a test fails if they differ:
+
+  ```bash
+  cd backend/locale/ne/LC_MESSAGES
+  msgfmt --check-format -o django.mo django.po
+  msgfmt --check-format -o djangojs.mo djangojs.po
+  ```
+
+- **A new model, field or choice** needs only an entry in `django.po`, with the
+  English name in lower case as Django makes it (`expected wage`). Names are made
+  translatable at startup, so this needs no migration. A test lists what is
+  missing and looks for English text on every page.
+- **The language never changes what is stored:** permissions, statuses,
+  rejections, who decided and when, and the origin of an alias are the same.
+  History is stored in English and shown in the chosen language.
+- **Still English:** the names of records (`Worker profile: ...`), because the
+  history keeps them; permission names (`Can add job post`), which Django stores in
+  the database; and codes such as a mapping's `match method`. Lists show the stored
+  English category and skill names; *Nepali name* has its own column.
 
 ## Devanagari web fonts
 

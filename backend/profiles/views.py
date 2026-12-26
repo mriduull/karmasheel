@@ -17,6 +17,7 @@ from .serializers import (
     PhotoServiceBusy,
     WorkerProfileSerializer,
 )
+from .cv_text import CV_LANGUAGES, ENGLISH, NEPALI
 from .services import (
     CVRenderingUnavailable,
     render_worker_cv_html,
@@ -110,16 +111,27 @@ class WorkerProfileView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+def _cv_language(request):
+    """The requested CV language, English if none, or ``None`` if there is no such CV."""
+    language = request.query_params.get("language", ENGLISH)
+    return language if language in CV_LANGUAGES else None
+
+
 class WorkerCVPreviewView(APIView):
     """HTML preview of the authenticated worker's own auto-generated CV.
 
     Scoped entirely to `request.user`, exactly like `WorkerProfileView` -
     there is no way to preview another worker's CV through this endpoint.
+    `?language=ne` words it in Nepali; the default is English.
     """
 
     permission_classes = [IsAuthenticated, IsWorker]
 
     def get(self, request):
+        language = _cv_language(request)
+        if language is None:
+            return coded_error("cv_language_unsupported", status.HTTP_400_BAD_REQUEST)
+
         profile = (
             WorkerProfile.objects.filter(user=request.user)
             .select_related("user")
@@ -130,18 +142,25 @@ class WorkerCVPreviewView(APIView):
         if profile is None:
             return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
 
-        html = render_worker_cv_html(profile)
+        html = render_worker_cv_html(profile, language)
         response = HttpResponse(html, content_type="text/html")
         response["Cache-Control"] = "private, no-store"
         return response
 
 
 class WorkerCVPdfView(APIView):
-    """PDF download of the authenticated worker's own auto-generated CV."""
+    """PDF download of the authenticated worker's own auto-generated CV.
+
+    `?language=ne` words it in Nepali; the default is English.
+    """
 
     permission_classes = [IsAuthenticated, IsWorker]
 
     def get(self, request):
+        language = _cv_language(request)
+        if language is None:
+            return coded_error("cv_language_unsupported", status.HTTP_400_BAD_REQUEST)
+
         profile = (
             WorkerProfile.objects.filter(user=request.user)
             .select_related("user")
@@ -153,12 +172,19 @@ class WorkerCVPdfView(APIView):
             return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
 
         try:
-            pdf_bytes = render_worker_cv_pdf(profile)
-        except CVRenderingUnavailable:
-            return coded_error("cv_pdf_unavailable", status.HTTP_503_SERVICE_UNAVAILABLE)
+            pdf_bytes = render_worker_cv_pdf(profile, language)
+        except CVRenderingUnavailable as exc:
+            code = (
+                "cv_pdf_nepali_unavailable"
+                if language == NEPALI and exc.english_works
+                else "cv_pdf_unavailable"
+            )
+            return coded_error(code, status.HTTP_503_SERVICE_UNAVAILABLE)
         except PhotoProcessingBusy as exc:
             raise PhotoServiceBusy from exc
-        filename = f"cv-{slugify(profile.user.get_display_name()) or profile.user.id}.pdf"
+        # Letters outside ASCII are left out. A worker may keep both languages.
+        name = slugify(profile.user.get_display_name()) or profile.user.id
+        filename = f"cv-{name}{'' if language == ENGLISH else f'-{language}'}.pdf"
 
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="{filename}"'

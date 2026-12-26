@@ -1,0 +1,11 @@
+{% load i18n %}
+{% get_current_language as current_language %}
+<form id="language-form" method="post" action="{% url "admin_language" %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    {# Each name is in its own language, as on the website. #}
+    <div role="group" aria-label="{% translate "Language" %}">
+        <button type="submit" name="language" value="ne" lang="ne" aria-pressed="{% if current_language == "ne" %}true{% else %}false{% endif %}">नेपाली</button>
+        <button type="submit" name="language" value="en" lang="en" aria-pressed="{% if current_language == "ne" %}false{% else %}true{% endif %}">English</button>
+    </div>
+</form>

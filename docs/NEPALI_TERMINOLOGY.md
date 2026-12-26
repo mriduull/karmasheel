@@ -61,7 +61,31 @@ change every use of it there. How the files work: [LOCALIZATION.md](LOCALIZATION
 | Contact verified | सम्पर्क प्रमाणित | Clear that only the contact was checked, not the skills? | |
 | Matches 1 of 2 required skills | चाहिने 2 वटा सीपमध्ये 1 वटा मिल्छ | | |
 | Could strengthen your match | अझ राम्ररी मिल्न सक्छ | Does it sound like a promise of work? | |
+| CV: Professional Summary | छोटो परिचय | | |
+| CV: Contact verification | सम्पर्कको जाँच | | |
+| CV: Work Details | कामको विवरण | Could it be read as a list of past jobs? | |
+| CV: Average rating | औसत रेटिङ | Is औसत understood? | |
+| CV: Expected wage | चाहेको ज्याला | Polite enough on a document for employers? | |
+| CV: Preferred travel radius | काममा जान सक्ने दूरी | | |
+| CV summary: Worker with 4 years of experience in electrical work, skilled in ... | 4 वर्षको अनुभव भएको कामदार। कामको क्षेत्र: ...। जानेका काम: ...। | Natural enough as a list of short sentences? | |
+| CV summary: currently available / not available for new work | अहिले काम गर्न सक्ने। / अहिले नयाँ काम गर्न नसक्ने। | | |
 | Session expired | लग इनको समय सकियो | | |
+
+In the administration (all texts: `backend/locale/ne/LC_MESSAGES/django.po`, about
+480, and `djangojs.po`, about 75; **all are drafts**):
+
+| English | Draft Nepali | Question for the reviewer | Reviewed |
+|---|---|---|---|
+| Administration | व्यवस्थापन | Or प्रशासन? | |
+| Taxonomy | काम र सीपको सूची | | |
+| Unmatched skill term | नमिलेको सीपको शब्द | Clear that no skill was found for it? | |
+| Skill alias | सीपको अर्को नाम | | |
+| Dataset alias | फाइलबाट आएको अर्को नाम | | |
+| Resolved / Rejected | सीप छानिएको / अस्वीकार गरिएको | Rejected is used for terms, mappings and employers. Fits all three? | |
+| Pending | जाँच्न बाँकी | | |
+| Mark selected employers as rejected | छानिएका रोजगारदातालाई अस्वीकार गर्नुहोस् | Clear that this decides about verification only? | |
+| ESCO mapping | ESCO को जोडी | Is जोडी understood as a link between two lists? | |
+| Staff status / superuser status | कर्मचारी / सबै अधिकार भएको | | |
 
 Decisions that need the team, not only a language reviewer:
 

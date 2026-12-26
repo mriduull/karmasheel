@@ -45,6 +45,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from . import cv_text
 from .pdf_browser import print_to_pdf
 from .photos import InvalidPhoto, is_normalized_photo, normalize_photo
 
@@ -58,7 +59,14 @@ _browser_executable = _NOT_CHECKED
 
 
 class CVRenderingUnavailable(Exception):
-    """No available PDF renderer can show this CV correctly."""
+    """No available PDF renderer can show this CV correctly.
+
+    ``english_works`` tells whether the English CV could still be made.
+    """
+
+    def __init__(self, english_works=False):
+        super().__init__()
+        self.english_works = english_works
 
 
 def _profile_photo_data_uri(worker_profile):
@@ -78,23 +86,8 @@ def _profile_photo_data_uri(worker_profile):
     return f"data:{content_type};base64,{encoded}"
 
 
-def _join_with_and(items):
-    if not items:
-        return ""
-
-    if len(items) == 1:
-        return items[0]
-
-    if len(items) == 2:
-        return f"{items[0]} and {items[1]}"
-
-    return f"{', '.join(items[:-1])} and {items[-1]}"
-
-
-def _dominant_subcategory_phrase(skills):
-    """The most common skill subcategory name among `skills`, lowercased
-    for use in a sentence (e.g. "Electrical" -> "electrical"). `None` if
-    the worker has no recorded skills."""
+def _dominant_subcategory(skills):
+    """The most common subcategory among `skills`, or `None` without skills."""
 
     if not skills:
         return None
@@ -103,56 +96,47 @@ def _dominant_subcategory_phrase(skills):
     order = []
 
     for skill in skills:
-        name = skill.subcategory.name
-        if name not in counts:
-            order.append(name)
-        counts[name] = counts.get(name, 0) + 1
+        subcategory = skill.subcategory
+        if subcategory not in counts:
+            order.append(subcategory)
+        counts[subcategory] = counts.get(subcategory, 0) + 1
 
-    top_name = max(order, key=lambda name: counts[name])
-    return top_name.lower()
+    return max(order, key=lambda subcategory: counts[subcategory])
 
 
-def generate_worker_summary(worker_profile):
-    """Rule-based, deterministic one-sentence professional summary, e.g.:
+def generate_worker_summary(worker_profile, language=cv_text.ENGLISH):
+    """Rule-based, deterministic professional summary, e.g.:
 
     "Worker with 4 years of experience in electrical work, skilled in
     House Wiring, Fan Installation and Fault Diagnosis, currently
     available for work."
 
     Handles incomplete profiles (no experience, no skills) gracefully by
-    omitting the clauses that have nothing to report.
+    omitting the clauses that have nothing to report. Both languages state
+    the same facts.
     """
 
     skills = list(worker_profile.skills.all())
-    experience_years = worker_profile.experience_years
-
-    sentence = "Worker"
-
-    if experience_years > 0:
-        year_word = "year" if experience_years == 1 else "years"
-        subcategory_phrase = _dominant_subcategory_phrase(skills)
-
-        if subcategory_phrase:
-            sentence += f" with {experience_years} {year_word} of experience in {subcategory_phrase} work"
-        else:
-            sentence += f" with {experience_years} {year_word} of experience"
-
-    if skills:
-        skill_names = [skill.name for skill in skills[:MAX_SUMMARY_SKILLS]]
-        sentence += f", skilled in {_join_with_and(skill_names)}"
-
-    if worker_profile.is_available:
-        sentence += ", currently available for work."
-    else:
-        sentence += ", currently not available for new work."
-
-    return sentence
+    subcategory = _dominant_subcategory(skills)
+    return cv_text.summary(
+        experience_years=worker_profile.experience_years,
+        field=subcategory and cv_text.taxonomy_name(subcategory, language),
+        skill_names=[
+            cv_text.taxonomy_name(skill, language)
+            for skill in skills[:MAX_SUMMARY_SKILLS]
+        ],
+        is_available=worker_profile.is_available,
+        language=language,
+    )
 
 
-def build_worker_cv_context(worker_profile):
+def build_worker_cv_context(worker_profile, language=cv_text.ENGLISH):
     """Template context for the worker CV - only information already
     stored on the worker profile and its own user account. Never
-    includes PAN/VAT or any other employer-only data."""
+    includes PAN/VAT or any other employer-only data.
+
+    `language` changes the words around that information, and the names of
+    skills. What the worker wrote stays as it is."""
 
     # Local import avoids a profiles -> applications -> jobs -> profiles
     # import cycle during Django startup.
@@ -162,13 +146,36 @@ def build_worker_cv_context(worker_profile):
     skills = list(worker_profile.skills.order_by("name"))
     average_rating, rating_count = get_rating_summary(user)
 
+    full_name = user.get_display_name()
+
     return {
-        "full_name": user.get_display_name(),
+        "language": language,
+        "labels": cv_text.LABELS[language],
+        "full_name_language": cv_text.text_language(full_name),
+        "address_language": cv_text.text_language(worker_profile.address),
+        "skill_items": [
+            {"name": name, "language": cv_text.text_language(name)}
+            for name in (cv_text.taxonomy_name(skill, language) for skill in skills)
+        ],
+        "experience_text": cv_text.years(worker_profile.experience_years, language),
+        "rating_text": cv_text.rating(average_rating, rating_count, language),
+        "wage_text": (
+            None
+            if worker_profile.expected_wage is None
+            else cv_text.wage(worker_profile.expected_wage, language)
+        ),
+        "radius_text": (
+            None
+            if worker_profile.preferred_travel_radius_km is None
+            else cv_text.distance(worker_profile.preferred_travel_radius_km, language)
+        ),
+        "full_name": full_name,
         "phone_number": user.phone_number,
         "is_contact_verified": user.is_contact_verified,
         "address": worker_profile.address,
         "profile_photo_data_uri": _profile_photo_data_uri(worker_profile),
-        "professional_summary": generate_worker_summary(worker_profile),
+        "english_summary": generate_worker_summary(worker_profile),
+        "professional_summary": generate_worker_summary(worker_profile, language),
         "skills": skills,
         "experience_years": worker_profile.experience_years,
         "is_available": worker_profile.is_available,
@@ -179,8 +186,8 @@ def build_worker_cv_context(worker_profile):
     }
 
 
-def render_worker_cv_html(worker_profile):
-    context = build_worker_cv_context(worker_profile)
+def render_worker_cv_html(worker_profile, language=cv_text.ENGLISH):
+    context = build_worker_cv_context(worker_profile, language)
     return render_to_string("profiles/worker_cv.html", context)
 
 
@@ -421,13 +428,14 @@ def _portable_renderer_supports(context):
     """Whether ReportLab's built-in fonts have every character of the CV.
 
     They cover Western European text only and print a black box for the rest.
+    Checks the English CV, also when the CV was asked for in another language.
     """
 
     text = [
         context["full_name"],
         context["address"],
         context["phone_number"],
-        context["professional_summary"],
+        context["english_summary"],
         *(skill.name for skill in context["skills"]),
     ]
     try:
@@ -489,8 +497,12 @@ def _reportlab_profile_photo(data_uri):
 
 
 def _build_reportlab_pdf(context):
-    """Build a styled, portable PDF matching the canonical HTML CV preview."""
+    """Build a styled, portable PDF matching the canonical HTML CV preview.
 
+    English only: its fonts have no Devanagari, and ReportLab does not join letters.
+    """
+
+    labels = context["labels"]
     output = BytesIO()
     document = SimpleDocTemplate(
         output,
@@ -500,7 +512,7 @@ def _build_reportlab_pdf(context):
         topMargin=2 * cm,
         bottomMargin=2 * cm,
         pageCompression=0,
-        title=f"{context['full_name']} - CV",
+        title=f"{context['full_name']} - {labels['title']}",
         author="Workforce Matching",
     )
 
@@ -577,7 +589,7 @@ def _build_reportlab_pdf(context):
     story = []
     identity = [
         paragraph(context["full_name"], name_style),
-        paragraph(context["address"] or "Location not provided", subtitle_style),
+        paragraph(context["address"] or labels["no_address"], subtitle_style),
     ]
     photo = _reportlab_profile_photo(context["profile_photo_data_uri"])
     if photo is not None:
@@ -601,11 +613,13 @@ def _build_reportlab_pdf(context):
     )
     story.append(header)
 
-    story.extend(section_heading("Professional Summary"))
+    story.extend(section_heading(labels["summary"]))
     story.append(paragraph(context["professional_summary"]))
 
-    story.extend(section_heading("Contact"))
-    verification_text = "Verified" if context["is_contact_verified"] else "Unverified"
+    story.extend(section_heading(labels["contact"]))
+    verification_text = labels[
+        "verified" if context["is_contact_verified"] else "unverified"
+    ]
     verification_style = (
         verified_badge_style if context["is_contact_verified"] else unverified_badge_style
     )
@@ -630,8 +644,8 @@ def _build_reportlab_pdf(context):
     )
     contact_table = Table(
         [
-            [paragraph("Phone", label_style), paragraph(context["phone_number"])],
-            [paragraph("Contact verification", label_style), verification_badge],
+            [paragraph(labels["phone"], label_style), paragraph(context["phone_number"])],
+            [paragraph(labels["verification"], label_style), verification_badge],
         ],
         colWidths=[document.width * 0.35, document.width * 0.65],
         hAlign="LEFT",
@@ -649,43 +663,25 @@ def _build_reportlab_pdf(context):
     )
     story.append(contact_table)
 
-    story.extend(section_heading("Skills"))
+    story.extend(section_heading(labels["skills"]))
     if context["skills"]:
-        story.append(_SkillChipsFlowable([skill.name for skill in context["skills"]]))
+        story.append(_SkillChipsFlowable([item["name"] for item in context["skill_items"]]))
     else:
-        story.append(paragraph("No standardized skills recorded yet."))
+        story.append(paragraph(labels["no_skills"]))
 
-    story.extend(section_heading("Work Details"))
-    experience_years = context["experience_years"]
-    year_word = "year" if experience_years == 1 else "years"
-    if context["average_rating"] is None:
-        rating_text = "Not rated yet"
-    else:
-        rating_count = context["rating_count"]
-        rating_word = "rating" if rating_count == 1 else "ratings"
-        rating_text = (
-            f"{context['average_rating']}/5 from {rating_count} {rating_word}"
-        )
-
+    story.extend(section_heading(labels["work"]))
     work_details = [
-        ("Experience", f"{experience_years} {year_word}"),
-        ("Average rating", rating_text),
+        (labels["experience"], context["experience_text"]),
+        (labels["rating"], context["rating_text"]),
         (
-            "Availability",
-            "Available for work"
-            if context["is_available"]
-            else "Not currently available",
+            labels["availability"],
+            labels["available" if context["is_available"] else "unavailable"],
         ),
     ]
-    if context["expected_wage"] is not None:
-        work_details.append(("Expected wage", f"NPR {context['expected_wage']}"))
-    if context["preferred_travel_radius_km"] is not None:
-        work_details.append(
-            (
-                "Preferred travel radius",
-                f"{context['preferred_travel_radius_km']} km",
-            )
-        )
+    if context["wage_text"] is not None:
+        work_details.append((labels["wage"], context["wage_text"]))
+    if context["radius_text"] is not None:
+        work_details.append((labels["radius"], context["radius_text"]))
 
     work_table = Table(
         [
@@ -808,18 +804,19 @@ def _render_pdf_with_browser(html_string):
 
 
 def _render_portable_pdf(context):
-    if not _portable_renderer_supports(context):
+    english_works = _portable_renderer_supports(context)
+    if context["language"] != cv_text.ENGLISH or not english_works:
         # An unreadable CV is worse than none: the worker might send it.
         logger.error(
             "A CV needs characters that only the WeasyPrint renderer can show, "
             "and it is not available"
         )
-        raise CVRenderingUnavailable
+        raise CVRenderingUnavailable(english_works)
     return _build_reportlab_pdf(context)
 
 
-def render_worker_cv_pdf(worker_profile):
-    context = build_worker_cv_context(worker_profile)
+def render_worker_cv_pdf(worker_profile, language=cv_text.ENGLISH):
+    context = build_worker_cv_context(worker_profile, language)
     context["profile_photo_data_uri"] = _pdf_photo_data_uri(
         context["profile_photo_data_uri"]
     )

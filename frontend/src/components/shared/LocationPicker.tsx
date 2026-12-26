@@ -434,6 +434,9 @@ export function LocationPicker({
           />
           {markerPosition && (
             <Marker
+              // Leaflet sets the title once. It is the only name of the marker.
+              key={`marker-${i18n.language}`}
+              title={t('location.mapPoint')}
               position={markerPosition}
               icon={MARKER_ICON}
               draggable={!disabled}

@@ -32,7 +32,8 @@ follow [`docs/DEFENSE_SCREENSHOTS.md`](docs/DEFENSE_SCREENSHOTS.md).
   roles, manual contact verification via the Django admin.
 - **Profiles** - worker and employer profile CRUD; PAN/VAT format validation;
   validated Worker profile-photo upload; auto-generated Worker CV (HTML
-  preview and PDF download) built entirely from stored profile fields.
+  preview and PDF download, in English or Nepali) built entirely from stored
+  profile fields.
 - **Skill discovery** lets workers compare ranked English and Romanized
   Nepali matches before saving. Both `wiring ghar` and `wiring at house`
   find **House Wiring**. Choose a result by ID or select **Not the job I

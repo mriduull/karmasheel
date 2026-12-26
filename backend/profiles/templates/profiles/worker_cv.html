@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'">
-<title>{{ full_name }} - CV</title>
+<title>{{ full_name }} - {{ labels.title }}</title>
 <style>
     {% if pdf_fonts %}
     /* This font must come first in the body's font list: as a later choice,
@@ -128,13 +128,28 @@
         color: #8a5a1c;
     }
 
+    {% if language == "ne" %}
+    /* Spacing between letters breaks the line that joins Devanagari letters. */
+    .section h2 {
+        text-transform: none;
+        letter-spacing: normal;
+        break-after: avoid;
+    }
+
+    /* Without a space to break at, long text would leave the page. Only for these
+       two: on the whole page it makes WeasyPrint take twice as long. */
+    h1,
+    .subtitle {
+        overflow-wrap: anywhere;
+    }
+    {% endif %}
 </style>
 </head>
 <body>
     <div class="header">
         <div class="identity">
-            <h1>{{ full_name }}</h1>
-            <div class="subtitle">{{ address|default:"Location not provided" }}</div>
+            <h1{% if language != "en" and full_name_language != language %} lang="{{ full_name_language }}"{% endif %}>{{ full_name }}</h1>
+            <div class="subtitle"{% if address and language != "en" and address_language != language %} lang="{{ address_language }}"{% endif %}>{{ address|default:labels.no_address }}</div>
         </div>
         {% if profile_photo_data_uri %}
         <img class="profile-photo" src="{{ profile_photo_data_uri }}" alt="">
@@ -142,24 +157,24 @@
     </div>
 
     <div class="section">
-        <h2>Professional Summary</h2>
+        <h2>{{ labels.summary }}</h2>
         <p>{{ professional_summary }}</p>
     </div>
 
     <div class="section">
-        <h2>Contact</h2>
+        <h2>{{ labels.contact }}</h2>
         <table class="fact-table">
             <tr>
-                <td class="fact-label">Phone</td>
+                <td class="fact-label">{{ labels.phone }}</td>
                 <td>{{ phone_number }}</td>
             </tr>
             <tr>
-                <td class="fact-label">Contact verification</td>
+                <td class="fact-label">{{ labels.verification }}</td>
                 <td>
                     {% if is_contact_verified %}
-                        <span class="badge badge-verified">Verified</span>
+                        <span class="badge badge-verified">{{ labels.verified }}</span>
                     {% else %}
-                        <span class="badge badge-unverified">Unverified</span>
+                        <span class="badge badge-unverified">{{ labels.unverified }}</span>
                     {% endif %}
                 </td>
             </tr>
@@ -167,50 +182,43 @@
     </div>
 
     <div class="section">
-        <h2>Skills</h2>
-        {% if skills %}
+        <h2>{{ labels.skills }}</h2>
+        {% if skill_items %}
         <ul class="skills-list">
-            {% for skill in skills %}
-            <li>{{ skill.name }}</li>
+            {% for skill in skill_items %}
+            <li{% if language != "en" and skill.language != language %} lang="{{ skill.language }}"{% endif %}>{{ skill.name }}</li>
             {% endfor %}
         </ul>
         {% else %}
-        <p>No standardized skills recorded yet.</p>
+        <p>{{ labels.no_skills }}</p>
         {% endif %}
     </div>
 
     <div class="section">
-        <h2>Work Details</h2>
+        <h2>{{ labels.work }}</h2>
         <table class="fact-table">
             <tr>
-                <td class="fact-label">Experience</td>
-                <td>{{ experience_years }} year{{ experience_years|pluralize }}</td>
+                <td class="fact-label">{{ labels.experience }}</td>
+                <td>{{ experience_text }}</td>
             </tr>
             <tr>
-                <td class="fact-label">Average rating</td>
-                <td>
-                    {% if average_rating is not None %}
-                        {{ average_rating }}/5 from {{ rating_count }}
-                        rating{{ rating_count|pluralize }}
-                    {% else %}
-                        Not rated yet
-                    {% endif %}
-                </td>
+                <td class="fact-label">{{ labels.rating }}</td>
+                <td>{{ rating_text }}</td>
             </tr>
             <tr>
-                <td class="fact-label">Availability</td>
-                <td>{% if is_available %}Available for work{% else %}Not currently available{% endif %}</td>
+                <td class="fact-label">{{ labels.availability }}</td>
+                <td>{% if is_available %}{{ labels.available }}{% else %}{{ labels.unavailable }}{% endif %}</td>
             </tr>
-            {% if expected_wage is not None %}
+            {% if wage_text is not None %}
             <tr>
-                <td class="fact-label">Expected wage</td>
-                <td>NPR {{ expected_wage }}</td>
+                <td class="fact-label">{{ labels.wage }}</td>
+                <td>{{ wage_text }}</td>
             </tr>
             {% endif %}
-            {% if preferred_travel_radius_km is not None %}
+            {% if radius_text is not None %}
             <tr>
-                <td class="fact-label">Preferred travel radius</td>
-                <td>{{ preferred_travel_radius_km }} km</td>
+                <td class="fact-label">{{ labels.radius }}</td>
+                <td>{{ radius_text }}</td>
             </tr>
             {% endif %}
         </table>

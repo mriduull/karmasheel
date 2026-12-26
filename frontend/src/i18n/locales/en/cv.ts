@@ -3,6 +3,9 @@ export const cv = {
   title: 'Your CV',
   intro:
     "Generated automatically from your profile. <page>Edit your profile</page> to change what appears here — there's no separate CV editor.",
+  language: 'CV language',
+  languageHint:
+    'Only the CV changes, not this website. What you wrote yourself is not translated.',
   download: 'Download PDF',
   preview: 'CV preview',
   noProfileTitle: 'Complete your profile first',

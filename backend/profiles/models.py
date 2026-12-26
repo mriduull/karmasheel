@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.core.validators import FileExtensionValidator, MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import connections, models, router, transaction
+from django.utils.translation import gettext_lazy as _
 
 from .photo_storage import (
     delete_photo_after_commit,
@@ -13,7 +14,7 @@ from .photo_storage import (
 
 pan_vat_number_validator = RegexValidator(
     regex=r"^\d{9}$",
-    message="PAN/VAT number must be exactly 9 digits.",
+    message=_("PAN/VAT number must be exactly 9 digits."),
 )
 
 

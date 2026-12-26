@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.utils.translation import gettext_lazy
 
 from .models import JobPost
 
@@ -44,12 +45,12 @@ class JobPostAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at", "updated_at")
 
     fieldsets = (
-        ("Ownership", {"fields": ("employer", "title", "status")}),
-        ("Category", {"fields": ("category", "subcategory", "required_skills", "preferred_skills")}),
-        ("Description", {"fields": ("description",)}),
-        ("Location", {"fields": ("address", "latitude", "longitude")}),
+        (gettext_lazy("Ownership"), {"fields": ("employer", "title", "status")}),
+        (gettext_lazy("Category"), {"fields": ("category", "subcategory", "required_skills", "preferred_skills")}),
+        (gettext_lazy("Description"), {"fields": ("description",)}),
+        (gettext_lazy("Location"), {"fields": ("address", "latitude", "longitude")}),
         (
-            "Terms",
+            gettext_lazy("Terms"),
             {
                 "fields": (
                     "required_experience_years",
@@ -63,5 +64,5 @@ class JobPostAdmin(admin.ModelAdmin):
                 )
             },
         ),
-        ("Timestamps", {"fields": ("created_at", "updated_at")}),
+        (gettext_lazy("Timestamps"), {"fields": ("created_at", "updated_at")}),
     )

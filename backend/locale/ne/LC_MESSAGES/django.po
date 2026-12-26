@@ -1,0 +1,1572 @@
+# Nepali text of the Django administration.
+#
+# Every translation here is a draft that no Nepali speaker has reviewed yet.
+# It covers the names of this project and what Django's own Nepali leaves in
+# English or words misleadingly. See docs/LOCALIZATION.md.
+msgid ""
+msgstr ""
+"Project-Id-Version: Workforce Matching\n"
+"Language: ne\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+# Models and applications
+msgid "Workforce Matching Administration"
+msgstr "Workforce Matching व्यवस्थापन"
+
+msgid "Accounts"
+msgstr "खाताहरू"
+
+msgid "Profiles"
+msgstr "प्रोफाइलहरू"
+
+msgid "Taxonomy"
+msgstr "काम र सीपको सूची"
+
+msgid "Jobs"
+msgstr "कामहरू"
+
+msgid "Applications"
+msgstr "आवेदन र रेटिङ"
+
+msgid "Token Blacklist"
+msgstr "लग इन टोकन"
+
+msgid "Outstanding Token"
+msgstr "जारी भएको टोकन"
+
+msgid "Outstanding Tokens"
+msgstr "जारी भएका टोकन"
+
+msgid "Blacklisted Token"
+msgstr "रद्द भएको टोकन"
+
+msgid "Blacklisted Tokens"
+msgstr "रद्द भएका टोकन"
+
+msgid "user"
+msgstr "प्रयोगकर्ता"
+
+msgid "users"
+msgstr "प्रयोगकर्ताहरू"
+
+msgid "group"
+msgstr "समूह"
+
+msgid "groups"
+msgstr "समूहहरू"
+
+msgid "worker profile"
+msgstr "कामदारको प्रोफाइल"
+
+msgid "worker profiles"
+msgstr "कामदारका प्रोफाइल"
+
+msgid "employer profile"
+msgstr "रोजगारदाताको प्रोफाइल"
+
+msgid "employer profiles"
+msgstr "रोजगारदाताका प्रोफाइल"
+
+msgid "category"
+msgstr "कामको क्षेत्र"
+
+msgid "categories"
+msgstr "कामका क्षेत्र"
+
+msgid "subcategory"
+msgstr "क्षेत्रभित्रको काम"
+
+msgid "subcategorys"
+msgstr "क्षेत्रभित्रका काम"
+
+msgid "skill tag"
+msgstr "सीप"
+
+msgid "skill tags"
+msgstr "सीपहरू"
+
+msgid "skill alias"
+msgstr "सीपको अर्को नाम"
+
+msgid "skill aliases"
+msgstr "सीपका अरू नाम"
+
+msgid "unmatched skill term"
+msgstr "नमिलेको सीपको शब्द"
+
+msgid "unmatched skill terms"
+msgstr "नमिलेका सीपका शब्द"
+
+msgid "dataset alias"
+msgstr "फाइलबाट आएको अर्को नाम"
+
+msgid "dataset aliases"
+msgstr "फाइलबाट आएका अरू नाम"
+
+msgid "esco dataset release"
+msgstr "ESCO संस्करण"
+
+msgid "esco dataset releases"
+msgstr "ESCO संस्करणहरू"
+
+msgid "esco isco group"
+msgstr "ISCO समूह"
+
+msgid "esco isco groups"
+msgstr "ISCO समूहहरू"
+
+msgid "esco occupation"
+msgstr "ESCO पेशा"
+
+msgid "esco occupations"
+msgstr "ESCO पेशाहरू"
+
+msgid "esco skill"
+msgstr "ESCO सीप"
+
+msgid "esco skills"
+msgstr "ESCO सीपहरू"
+
+msgid "esco occupation skill relation"
+msgstr "ESCO पेशा र सीपको सम्बन्ध"
+
+msgid "esco occupation skill relations"
+msgstr "ESCO पेशा र सीपका सम्बन्ध"
+
+msgid "local skill esco mapping"
+msgstr "हाम्रो सीप र ESCO को जोडी"
+
+msgid "local skill esco mappings"
+msgstr "हाम्रा सीप र ESCO का जोडी"
+
+msgid "local occupation esco mapping"
+msgstr "हाम्रो काम र ESCO को जोडी"
+
+msgid "local occupation esco mappings"
+msgstr "हाम्रा काम र ESCO का जोडी"
+
+msgid "job post"
+msgstr "कामको विज्ञापन"
+
+msgid "job posts"
+msgstr "कामका विज्ञापन"
+
+msgid "application"
+msgstr "आवेदन"
+
+msgid "applications"
+msgstr "आवेदनहरू"
+
+msgid "rating"
+msgstr "रेटिङ"
+
+msgid "ratings"
+msgstr "रेटिङहरू"
+
+
+# Fields and their hints
+msgid "ID"
+msgstr "ID"
+
+msgid "id"
+msgstr "ID"
+
+msgid "jti"
+msgstr "टोकन ID (jti)"
+
+msgid "token"
+msgstr "टोकन"
+
+msgid "created at"
+msgstr "बनेको मिति"
+
+msgid "updated at"
+msgstr "बदलिएको मिति"
+
+msgid "expires at"
+msgstr "सकिने मिति"
+
+msgid "blacklisted at"
+msgstr "रद्द भएको मिति"
+
+msgid "phone number"
+msgstr "फोन नम्बर"
+
+msgid "role"
+msgstr "भूमिका"
+
+msgid "is contact verified"
+msgstr "सम्पर्क प्रमाणित"
+
+msgid "address"
+msgstr "ठेगाना"
+
+msgid "profile photo"
+msgstr "प्रोफाइल फोटो"
+
+msgid "latitude"
+msgstr "अक्षांश (Latitude)"
+
+msgid "longitude"
+msgstr "देशान्तर (Longitude)"
+
+msgid "experience years"
+msgstr "अनुभव (वर्ष)"
+
+msgid "is available"
+msgstr "काम गर्न सक्ने"
+
+msgid "expected wage"
+msgstr "चाहेको ज्याला"
+
+msgid "preferred travel radius km"
+msgstr "काममा जान सक्ने दूरी (किमि)"
+
+msgid "skills"
+msgstr "सीपहरू"
+
+msgid "organization name"
+msgstr "संस्थाको नाम"
+
+msgid "pan vat number"
+msgstr "PAN/VAT नम्बर"
+
+msgid "verification status"
+msgstr "प्रमाणीकरणको अवस्था"
+
+msgid "Nepali name"
+msgstr "नेपाली नाम"
+
+msgid "Shown in the Nepali interface. If empty, the English name is shown. It does not affect skill matching."
+msgstr "नेपाली भाषामा देखिने नाम। खाली छोडे अङ्ग्रेजी नाम देखिन्छ। यसले सीप मिलाउने काममा असर गर्दैन।"
+
+msgid "is active"
+msgstr "चालु"
+
+msgid "skill"
+msgstr "सीप"
+
+msgid "phrase"
+msgstr "शब्द"
+
+msgid "language"
+msgstr "भाषा"
+
+msgid "raw term"
+msgstr "लेखिएको शब्द"
+
+msgid "normalized term"
+msgstr "मिलाइएको शब्द"
+
+msgid "occurrence count"
+msgstr "कति पटक आयो"
+
+msgid "best candidate"
+msgstr "सबैभन्दा मिल्ने सीप"
+
+msgid "best candidate score"
+msgstr "कति मिल्छ"
+
+msgid "submitted by"
+msgstr "पठाउने"
+
+msgid "status"
+msgstr "अवस्था"
+
+msgid "resolved skill"
+msgstr "छानिएको सीप"
+
+msgid "resolved by"
+msgstr "निर्णय गर्ने"
+
+msgid "rejected at"
+msgstr "अस्वीकार गरिएको मिति"
+
+msgid "dataset"
+msgstr "डाटाको फाइल"
+
+msgid "entry id"
+msgstr "फाइलभित्रको ID"
+
+msgid "reason"
+msgstr "कारण"
+
+msgid "load id"
+msgstr "लोड ID"
+
+msgid "alias"
+msgstr "अर्को नाम"
+
+msgid "name"
+msgstr "नाम"
+
+msgid "source name"
+msgstr "स्रोतको नाम"
+
+msgid "source url"
+msgstr "स्रोतको लिङ्क"
+
+msgid "license name"
+msgstr "लाइसेन्सको नाम"
+
+msgid "license url"
+msgstr "लाइसेन्सको लिङ्क"
+
+msgid "manifest"
+msgstr "फाइलको विवरण (manifest)"
+
+msgid "version"
+msgstr "संस्करण"
+
+msgid "imported at"
+msgstr "ल्याइएको मिति"
+
+msgid "release"
+msgstr "संस्करण"
+
+msgid "concept uri"
+msgstr "ESCO लिङ्क (URI)"
+
+msgid "code"
+msgstr "कोड"
+
+msgid "preferred label"
+msgstr "मुख्य नाम"
+
+msgid "description"
+msgstr "विवरण"
+
+msgid "isco group"
+msgstr "ISCO समूह"
+
+msgid "modified at"
+msgstr "स्रोतमा बदलिएको मिति"
+
+msgid "definition"
+msgstr "परिभाषा"
+
+msgid "scope note"
+msgstr "थप टिप्पणी"
+
+msgid "skill type"
+msgstr "सीपको प्रकार"
+
+msgid "reuse level"
+msgstr "कति काममा लाग्छ"
+
+msgid "occupation"
+msgstr "पेशा"
+
+msgid "relation type"
+msgstr "सम्बन्धको प्रकार"
+
+msgid "local skill"
+msgstr "हाम्रो सीप"
+
+msgid "mapping type"
+msgstr "जोडीको प्रकार"
+
+msgid "suggestion source"
+msgstr "सुझाव कहाँबाट"
+
+msgid "match method"
+msgstr "मिलाउने तरिका"
+
+msgid "evidence"
+msgstr "आधार"
+
+msgid "reviewed by"
+msgstr "जाँच्ने"
+
+msgid "reviewed at"
+msgstr "जाँचिएको मिति"
+
+msgid "local subcategory"
+msgstr "हाम्रो काम"
+
+msgid "employer"
+msgstr "रोजगारदाता"
+
+msgid "title"
+msgstr "शीर्षक"
+
+msgid "required experience years"
+msgstr "चाहिने अनुभव (वर्ष)"
+
+msgid "wage type"
+msgstr "ज्याला कसरी"
+
+msgid "wage amount"
+msgstr "ज्याला"
+
+msgid "work type"
+msgstr "कामको प्रकार"
+
+msgid "scheduled datetime"
+msgstr "काम सुरु हुने समय"
+
+msgid "Date/time the work is required to start, if applicable."
+msgstr "काम कहिले सुरु गर्नुपर्छ। थाहा नभए खाली छोड्नुहोस्।"
+
+msgid "duration days"
+msgstr "कति दिनको काम"
+
+msgid "Expected duration of the work in days, if applicable."
+msgstr "काम करिब कति दिन चल्छ। थाहा नभए खाली छोड्नुहोस्।"
+
+msgid "number of workers required"
+msgstr "कति जना कामदार चाहिन्छ"
+
+msgid "application deadline"
+msgstr "आवेदन दिने अन्तिम मिति"
+
+msgid "required skills"
+msgstr "चाहिने सीप"
+
+msgid "preferred skills"
+msgstr "भए राम्रो सीप"
+
+msgid "worker"
+msgstr "कामदार"
+
+msgid "job"
+msgstr "काम"
+
+msgid "worker note"
+msgstr "कामदारको टिप्पणी"
+
+msgid "employer note"
+msgstr "रोजगारदाताको टिप्पणी"
+
+msgid "reviewer"
+msgstr "रेटिङ दिने"
+
+msgid "reviewed user"
+msgstr "रेटिङ पाउने"
+
+msgid "direction"
+msgstr "कसले कसलाई"
+
+msgid "score"
+msgstr "तारा"
+
+msgid "review text"
+msgstr "लेखिएको प्रतिक्रिया"
+
+msgid "username"
+msgstr "प्रयोगकर्ता नाम"
+
+msgid "password"
+msgstr "पासवर्ड"
+
+msgid "first name"
+msgstr "नाम"
+
+msgid "last name"
+msgstr "थर"
+
+msgid "email address"
+msgstr "इमेल"
+
+msgid "last login"
+msgstr "पछिल्लो लग इन"
+
+msgid "date joined"
+msgstr "खाता खोलेको मिति"
+
+msgid "staff status"
+msgstr "कर्मचारी"
+
+msgid "superuser status"
+msgstr "सबै अधिकार भएको"
+
+msgid "active"
+msgstr "चालु"
+
+msgid "user permissions"
+msgstr "प्रयोगकर्ताका अनुमति"
+
+msgid "permissions"
+msgstr "अनुमतिहरू"
+
+
+# Values with a fixed list
+msgid "Worker"
+msgstr "कामदार"
+
+msgid "Employer"
+msgstr "रोजगारदाता"
+
+msgid "Unverified"
+msgstr "अझै प्रमाणित छैन"
+
+msgid "Pending"
+msgstr "जाँच्न बाँकी"
+
+msgid "Verified"
+msgstr "प्रमाणित"
+
+msgid "Rejected"
+msgstr "अस्वीकार गरिएको"
+
+msgid "Unspecified"
+msgstr "भाषा तोकिएको छैन"
+
+msgid "Romanized Nepali"
+msgstr "अङ्ग्रेजी अक्षरमा नेपाली"
+
+msgid "Nepali (Devanagari)"
+msgstr "नेपाली (देवनागरी)"
+
+msgid "Resolved"
+msgstr "सीप छानिएको"
+
+msgid "Alias created by the loader"
+msgstr "यही फाइलबाट बनेको नाम"
+
+msgid "An equal alias already existed"
+msgstr "यस्तै नाम पहिल्यै थियो"
+
+msgid "Not loaded: administrator decision"
+msgstr "राखिएन: व्यवस्थापकको निर्णय"
+
+msgid "Alias removed by a rollback"
+msgstr "फिर्ता लिँदा हटाइएको नाम"
+
+msgid "Knowledge"
+msgstr "ज्ञान"
+
+msgid "Skill/competence"
+msgstr "सीप/क्षमता"
+
+msgid "Essential"
+msgstr "अनिवार्य"
+
+msgid "Optional"
+msgstr "ऐच्छिक"
+
+msgid "Suggested"
+msgstr "सुझाव मात्र"
+
+msgid "Approved"
+msgstr "स्वीकार गरिएको"
+
+msgid "Ambiguous"
+msgstr "स्पष्ट छैन"
+
+msgid "Equivalent"
+msgstr "उस्तै अर्थ"
+
+msgid "ESCO is broader"
+msgstr "ESCO को अर्थ फराकिलो"
+
+msgid "ESCO is narrower"
+msgstr "ESCO को अर्थ साँघुरो"
+
+msgid "Related"
+msgstr "सम्बन्धित"
+
+msgid "Deterministic"
+msgstr "नियमबाट"
+
+msgid "Gemini"
+msgstr "Gemini"
+
+msgid "Hourly"
+msgstr "घण्टाको"
+
+msgid "Daily"
+msgstr "दिनको"
+
+msgid "Monthly"
+msgstr "महिनाको"
+
+msgid "Fixed"
+msgstr "एकमुष्ट"
+
+msgid "Full-time"
+msgstr "फुल टाइम"
+
+msgid "Part-time"
+msgstr "पार्ट टाइम"
+
+msgid "Contract"
+msgstr "करार"
+
+msgid "One-time"
+msgstr "एक पटकको काम"
+
+msgid "Active"
+msgstr "खुला"
+
+msgid "Closed"
+msgstr "बन्द"
+
+msgid "Applied"
+msgstr "आवेदन दिइएको"
+
+msgid "Shortlisted"
+msgstr "पहिलो छनोटमा परेको"
+
+msgid "Contacted"
+msgstr "सम्पर्क गरिएको"
+
+msgid "Hired"
+msgstr "काममा लगाइएको"
+
+msgid "Withdrawn"
+msgstr "फिर्ता लिएको"
+
+msgid "Completed"
+msgstr "काम सकिएको"
+
+msgid "Cancelled"
+msgstr "रद्द गरेको"
+
+msgid "Worker rates employer"
+msgstr "कामदारले रोजगारदातालाई"
+
+msgid "Employer rates worker"
+msgstr "रोजगारदाताले कामदारलाई"
+
+
+# Headings, actions and messages of this project
+msgid "Workforce Matching fields"
+msgstr "यो वेबसाइटका विवरण"
+
+msgid "Account"
+msgstr "खाता"
+
+msgid "Profile"
+msgstr "प्रोफाइल"
+
+msgid "Location"
+msgstr "ठाउँ"
+
+msgid "Work profile"
+msgstr "कामको विवरण"
+
+msgid "Timestamps"
+msgstr "मितिहरू"
+
+msgid "Verification"
+msgstr "प्रमाणीकरण"
+
+msgid "Ownership"
+msgstr "कसको काम"
+
+msgid "Category"
+msgstr "कामको क्षेत्र"
+
+msgid "Description"
+msgstr "विवरण"
+
+msgid "Terms"
+msgstr "कामका सर्त"
+
+msgid "Language"
+msgstr "भाषा"
+
+msgid "Mark selected users as contact verified"
+msgstr "छानिएका प्रयोगकर्ताको सम्पर्क प्रमाणित गर्नुहोस्"
+
+msgid "Mark selected users as contact unverified"
+msgstr "छानिएका प्रयोगकर्ताको सम्पर्क प्रमाणित छैन भन्नुहोस्"
+
+#, python-format
+msgid "Marked %(count)d user(s) as contact verified."
+msgstr "%(count)d जना प्रयोगकर्ताको सम्पर्क प्रमाणित भयो।"
+
+#, python-format
+msgid "Marked %(count)d user(s) as contact unverified."
+msgstr "%(count)d जना प्रयोगकर्ताको सम्पर्क अब प्रमाणित छैन।"
+
+msgid "Mark selected employers as verified"
+msgstr "छानिएका रोजगारदातालाई प्रमाणित गर्नुहोस्"
+
+msgid "Mark selected employers as pending review"
+msgstr "छानिएका रोजगारदातालाई जाँच्न बाँकीमा राख्नुहोस्"
+
+msgid "Mark selected employers as rejected"
+msgstr "छानिएका रोजगारदातालाई अस्वीकार गर्नुहोस्"
+
+#, python-format
+msgid "Marked %(count)d employer(s) as verified."
+msgstr "%(count)d रोजगारदाता प्रमाणित भए।"
+
+#, python-format
+msgid "Marked %(count)d employer(s) as pending review."
+msgstr "%(count)d रोजगारदाता जाँच्न बाँकीमा राखिए।"
+
+#, python-format
+msgid "Marked %(count)d employer(s) as rejected."
+msgstr "%(count)d रोजगारदाता अस्वीकार गरिए।"
+
+msgid "Resolve using best candidate and create alias"
+msgstr "सबैभन्दा मिल्ने सीप छानेर यो शब्दलाई त्यसको अर्को नाम बनाउनुहोस्"
+
+#, python-format
+msgid "Resolved %(count)d term(s)."
+msgstr "%(count)d वटा शब्दको सीप छानियो।"
+
+#, python-format
+msgid "Skipped %(count)d alias conflict(s); those terms remain pending for review."
+msgstr "%(count)d वटा शब्द अर्कै सीपको नाम भएकाले छोडियो; ती जाँच्न बाँकी नै छन्।"
+
+msgid "Reject selected unmatched terms"
+msgstr "छानिएका नमिलेका शब्द अस्वीकार गर्नुहोस्"
+
+#, python-format
+msgid "Rejected %(count)d term(s)."
+msgstr "%(count)d वटा शब्द अस्वीकार गरियो।"
+
+msgid "Approve selected ESCO mappings"
+msgstr "छानिएका ESCO जोडी स्वीकार गर्नुहोस्"
+
+#, python-format
+msgid "Approved %(count)d mapping(s)."
+msgstr "%(count)d वटा जोडी स्वीकार गरियो।"
+
+msgid "Reject selected ESCO mappings"
+msgstr "छानिएका ESCO जोडी अस्वीकार गर्नुहोस्"
+
+#, python-format
+msgid "Rejected %(count)d mapping(s)."
+msgstr "%(count)d वटा जोडी अस्वीकार गरियो।"
+
+msgid "PAN/VAT number must be exactly 9 digits."
+msgstr "PAN/VAT नम्बर ठ्याक्कै 9 अङ्कको हुनुपर्छ।"
+
+msgid "Photos are busy right now. Try again in a few seconds."
+msgstr "अहिले धेरै फोटो आइरहेका छन्। केही सेकेन्डपछि फेरि प्रयास गर्नुहोस्।"
+
+
+# Photos: same wording as frontend/src/i18n/locales/ne/server.ts
+msgid "The uploaded file is not a valid image."
+msgstr "यो फाइल फोटो होइन वा बिग्रिएको छ। अर्को फोटो छान्नुहोस्।"
+
+msgid "Upload a JPG, PNG, or WebP image."
+msgstr "JPG, PNG वा WebP फोटो राख्नुहोस्।"
+
+msgid "The image contents do not match the declared file type."
+msgstr "यो फाइल भनिएको किसिमको फोटो होइन। अर्को फोटो छान्नुहोस्।"
+
+msgid "The image contents do not match the filename extension."
+msgstr "फाइलको नामको अन्तिम भाग (जस्तै .jpg) र भित्रको फोटो मिलेन। अर्को फोटो छान्नुहोस्।"
+
+msgid "Profile photo must be 2 MB or smaller."
+msgstr "प्रोफाइल फोटो 2 MB वा त्योभन्दा सानो हुनुपर्छ।"
+
+msgid "Profile photo dimensions must not exceed 4096 px or 16 megapixels."
+msgstr "फोटो धेरै ठूलो छ। लम्बाइ वा चौडाइ 4096 px र जम्मा 16 मेगापिक्सेलभन्दा बढी हुनु हुँदैन।"
+
+msgid "Progressive JPG photos of this type must not exceed {megapixels} megapixels. Upload a smaller photo, or save it as a standard JPG."
+msgstr "यस्तो (progressive) JPG फोटो {megapixels} मेगापिक्सेलभन्दा ठूलो हुनु हुँदैन। सानो फोटो राख्नुहोस्, वा साधारण JPG बनाएर राख्नुहोस्।"
+
+msgid "WebP photos must not exceed {megapixels} megapixels. Upload a smaller photo, or a JPG."
+msgstr "WebP फोटो {megapixels} मेगापिक्सेलभन्दा ठूलो हुनु हुँदैन। सानो फोटो वा JPG राख्नुहोस्।"
+
+msgid "Animated images are not supported. Upload a still photo."
+msgstr "चल्ने फोटो राख्न मिल्दैन। साधारण फोटो राख्नुहोस्।"
+
+
+# Django itself
+msgid "Save"
+msgstr "सेभ गर्नुहोस्"
+
+msgid "Save and add another"
+msgstr "सेभ गरेर अर्को थप्नुहोस्"
+
+msgid "Save and continue editing"
+msgstr "सेभ गरेर यहीँ बस्नुहोस्"
+
+msgid "Save as new"
+msgstr "नयाँको रूपमा सेभ गर्नुहोस्"
+
+msgid "Save and view"
+msgstr "सेभ गरेर हेर्नुहोस्"
+
+msgid "Close"
+msgstr "बन्द गर्नुहोस्"
+
+msgid "Delete"
+msgstr "मेटाउनुहोस्"
+
+msgid "Delete?"
+msgstr "मेटाउने?"
+
+msgid "Add"
+msgstr "थप्नुहोस्"
+
+msgid "Change"
+msgstr "बदल्नुहोस्"
+
+msgid "View"
+msgstr "हेर्नुहोस्"
+
+msgid "Search"
+msgstr "खोज्नुहोस्"
+
+msgid "Filter"
+msgstr "छान्ने तरिका"
+
+msgid "Run"
+msgstr "चलाउनुहोस्"
+
+msgid "Home"
+msgstr "होम"
+
+msgid "Log in"
+msgstr "लग इन"
+
+msgid "Log out"
+msgstr "लग आउट"
+
+msgid "Logged out"
+msgstr "लग आउट भयो"
+
+msgid "Log in again"
+msgstr "फेरि लग इन गर्नुहोस्"
+
+msgid "View site"
+msgstr "वेबसाइट हेर्नुहोस्"
+
+msgid "Change password"
+msgstr "पासवर्ड बदल्नुहोस्"
+
+msgid "Password change"
+msgstr "पासवर्ड बदल्ने"
+
+msgid "Reset password"
+msgstr "पासवर्ड फेरि बनाउनुहोस्"
+
+msgid "Set password"
+msgstr "पासवर्ड राख्नुहोस्"
+
+msgid "My actions"
+msgstr "मैले गरेका काम"
+
+msgid "Recent actions"
+msgstr "भर्खरका काम"
+
+msgid "Action"
+msgstr "गर्ने काम"
+
+msgid "Action:"
+msgstr "गर्ने काम:"
+
+msgid "Site administration"
+msgstr "वेबसाइट व्यवस्थापन"
+
+#, python-format
+msgid "%(app)s administration"
+msgstr "%(app)s व्यवस्थापन"
+
+#, python-format
+msgid "Add %s"
+msgstr "%s थप्नुहोस्"
+
+#, python-format
+msgid "Change %s"
+msgstr "%s बदल्नुहोस्"
+
+#, python-format
+msgid "View %s"
+msgstr "%s हेर्नुहोस्"
+
+#, python-format
+msgid "Select %s"
+msgstr "%s छान्नुहोस्"
+
+#, python-format
+msgid "Select %s to change"
+msgstr "बदल्नुपर्ने %s छान्नुहोस्"
+
+#, python-format
+msgid "Select %s to view"
+msgstr "हेर्नुपर्ने %s छान्नुहोस्"
+
+#, python-format
+msgid "Delete selected %(verbose_name_plural)s"
+msgstr "छानिएका %(verbose_name_plural)s मेटाउनुहोस्"
+
+msgid "Model name"
+msgstr "नाम"
+
+msgid "Add link"
+msgstr "थप्ने लिङ्क"
+
+msgid "Change or view list link"
+msgstr "सूची बदल्ने वा हेर्ने लिङ्क"
+
+msgid "Breadcrumbs"
+msgstr "तपाईं कहाँ हुनुहुन्छ"
+
+msgid "Skip to main content"
+msgstr "मुख्य भागमा जानुहोस्"
+
+msgid "Toggle navigation"
+msgstr "मेनु खोल्ने वा बन्द गर्ने"
+
+msgid "Sidebar"
+msgstr "छेउको मेनु"
+
+msgid "Start typing to filter…"
+msgstr "खोज्न लेख्नुहोस्…"
+
+msgid "Filter navigation items"
+msgstr "मेनुमा खोज्नुहोस्"
+
+msgid "Toggle theme (current theme: auto)"
+msgstr "रङ बदल्नुहोस् (अहिले: आफैं)"
+
+msgid "Toggle theme (current theme: light)"
+msgstr "रङ बदल्नुहोस् (अहिले: उज्यालो)"
+
+msgid "Toggle theme (current theme: dark)"
+msgstr "रङ बदल्नुहोस् (अहिले: अँध्यारो)"
+
+#, python-format
+msgid "Change history: %s"
+msgstr "गरिएका कामको इतिहास: %s"
+
+msgid "Hide counts"
+msgstr "सङ्ख्या लुकाउनुहोस्"
+
+msgid "Show counts"
+msgstr "सङ्ख्या देखाउनुहोस्"
+
+msgid "Clear all filters"
+msgstr "सबै छनोट हटाउनुहोस्"
+
+msgid "Clear selection"
+msgstr "छानिएका हटाउनुहोस्"
+
+msgid "Remove from sorting"
+msgstr "यसरी मिलाउन छोड्नुहोस्"
+
+#, python-format
+msgid "Sorting priority: %(priority_number)s"
+msgstr "मिलाउने क्रम: %(priority_number)s"
+
+msgid "Toggle sorting"
+msgstr "क्रम उल्टाउनुहोस्"
+
+#, python-format
+msgid "Search %(name)s"
+msgstr "%(name)s खोज्नुहोस्"
+
+#, python-format
+msgid "Pagination %(name)s"
+msgstr "%(name)s का पेज"
+
+#, python-format
+msgid "Pagination %(name)s entries"
+msgstr "%(name)s का विवरणका पेज"
+
+msgid "Select all objects on this page for an action"
+msgstr "यो पेजका सबै छान्नुहोस्"
+
+msgid "Select this object for an action - {}"
+msgstr "यो छान्नुहोस् - {}"
+
+#, python-format
+msgid "0 of %(cnt)s selected"
+msgstr "%(cnt)s मध्ये 0 छानिएको"
+
+#, python-format
+msgid "%(total_count)s selected"
+msgstr "%(total_count)s वटा छानिए"
+
+msgid "Items must be selected in order to perform actions on them. No items have been changed."
+msgstr "पहिले सूचीबाट छान्नुहोस्। केही पनि बदलिएको छैन।"
+
+msgid "No action selected."
+msgstr "गर्ने काम छानिएको छैन।"
+
+msgid "Please correct the error below."
+msgstr "तलको गल्ती सच्याउनुहोस्।"
+
+msgid "Error:"
+msgstr "गल्ती:"
+
+msgid "This field is required."
+msgstr "यो भर्नैपर्छ।"
+
+msgid "Enter a whole number."
+msgstr "पूरा अङ्क लेख्नुहोस्।"
+
+msgid "Enter a number."
+msgstr "अङ्क लेख्नुहोस्।"
+
+msgid "Enter a valid email address."
+msgstr "ठीक इमेल लेख्नुहोस्।"
+
+#, python-format
+msgid "Ensure this value is greater than or equal to %(limit_value)s."
+msgstr "यो %(limit_value)s वा त्योभन्दा धेरै हुनुपर्छ।"
+
+#, python-format
+msgid "Ensure this value is less than or equal to %(limit_value)s."
+msgstr "यो %(limit_value)s वा त्योभन्दा कम हुनुपर्छ।"
+
+#, python-format
+msgid "Constraint “%(name)s” is violated."
+msgstr "यो विवरण राख्न मिल्दैन (नियम: “%(name)s”)।"
+
+#, python-format
+msgid "%(model_name)s with this %(field_labels)s already exists."
+msgstr "यही %(field_labels)s भएको %(model_name)s पहिल्यै छ।"
+
+#, python-format
+msgid "File extension “%(extension)s” is not allowed. Allowed extensions are: %(allowed_extensions)s."
+msgstr "“%(extension)s” फाइल मिल्दैन। मिल्ने फाइल: %(allowed_extensions)s।"
+
+msgid "Value must be valid JSON."
+msgstr "यो ठीक JSON हुनुपर्छ।"
+
+msgid "Enter a valid JSON."
+msgstr "ठीक JSON लेख्नुहोस्।"
+
+#, python-format
+msgid "“%(pk)s” is not a valid value."
+msgstr "“%(pk)s” मिल्ने मान होइन।"
+
+#, python-format
+msgid "%(model)s instance with %(field)s %(value)r is not a valid choice."
+msgstr "%(field)s %(value)r भएको %(model)s छान्न मिल्दैन।"
+
+msgid "The inline value did not match the parent instance."
+msgstr "यो विवरण माथिको विवरणसँग मिलेन।"
+
+#, python-format
+msgid "ManagementForm data is missing or has been tampered with. Missing fields: %(field_names)s. You may need to file a bug report if the issue persists."
+msgstr "फारमको केही भाग आएन: %(field_names)s। पेज फेरि खोल्नुहोस्। फेरि यस्तै भए प्राविधिक टोलीलाई भन्नुहोस्।"
+
+#, python-format
+msgid "Please enter the correct %(username)s and password for a staff account. Note that both fields may be case-sensitive."
+msgstr "कर्मचारी खाताको %(username)s र पासवर्ड मिलेन। अङ्ग्रेजीका ठूला र साना अक्षर फरक मानिन्छन्।"
+
+#, python-format
+msgid "You are authenticated as %(username)s, but are not authorized to access this page. Would you like to login to a different account?"
+msgstr "तपाईं %(username)s को खाताबाट लग इन हुनुहुन्छ, तर यो पेज हेर्ने अनुमति छैन। अर्को खाताबाट लग इन गर्ने?"
+
+msgid "Forgotten your login credentials?"
+msgstr "लग इनको विवरण बिर्सनुभयो?"
+
+msgid "Yes, I’m sure"
+msgstr "हो, पक्का हो"
+
+msgid "No, take me back"
+msgstr "होइन, फर्कनुहोस्"
+
+msgid "Delete multiple objects"
+msgstr "धेरै विवरण मेटाउने"
+
+msgid "Objects"
+msgstr "विवरणहरू"
+
+msgid "Summary"
+msgstr "जम्मा"
+
+#, python-format
+msgid "Cannot delete %(name)s"
+msgstr "%(name)s मेटाउन मिल्दैन"
+
+#, python-format
+msgid "Are you sure you want to delete the %(object_name)s “%(escaped_object)s”? All of the following related items will be deleted:"
+msgstr "%(object_name)s “%(escaped_object)s” मेटाउने पक्का हो? योसँग जोडिएका यी सबै पनि मेटिन्छन्:"
+
+#, python-format
+msgid "Are you sure you want to delete the selected %(objects_name)s? All of the following objects and their related items will be deleted:"
+msgstr "छानिएका %(objects_name)s मेटाउने पक्का हो? यी सबै र यीसँग जोडिएका विवरण मेटिन्छन्:"
+
+#, python-format
+msgid "Deleting the %(object_name)s “%(escaped_object)s” would require deleting the following protected related objects:"
+msgstr "%(object_name)s “%(escaped_object)s” मेटाउन मिल्दैन, किनभने यी विवरण योसँग जोडिएका छन्:"
+
+#, python-format
+msgid "Deleting the selected %(objects_name)s would require deleting the following protected related objects:"
+msgstr "छानिएका %(objects_name)s मेटाउन मिल्दैन, किनभने यी विवरण तीसँग जोडिएका छन्:"
+
+#, python-format
+msgid "Deleting the %(object_name)s “%(escaped_object)s” would result in deleting related objects, but your account doesn't have permission to delete the following types of objects:"
+msgstr "%(object_name)s “%(escaped_object)s” मेटाउँदा जोडिएका विवरण पनि मेटिन्छन्, तर तपाईंलाई यी मेटाउने अनुमति छैन:"
+
+#, python-format
+msgid "Deleting the selected %(objects_name)s would result in deleting related objects, but your account doesn't have permission to delete the following types of objects:"
+msgstr "छानिएका %(objects_name)s मेटाउँदा जोडिएका विवरण पनि मेटिन्छन्, तर तपाईंलाई यी मेटाउने अनुमति छैन:"
+
+#, python-format
+msgid "Deleting %(class_name)s %(instance)s would require deleting the following protected related objects: %(related_objects)s"
+msgstr "%(class_name)s %(instance)s मेटाउन मिल्दैन, किनभने यी जोडिएका छन्: %(related_objects)s"
+
+#, python-format
+msgid "Successfully deleted %(count)d %(items)s."
+msgstr "%(count)d %(items)s मेटाइयो।"
+
+msgid "The {name} “{obj}” was added successfully."
+msgstr "{name} “{obj}” थपियो।"
+
+msgid "The {name} “{obj}” was added successfully. You may add another {name} below."
+msgstr "{name} “{obj}” थपियो। तल अर्को {name} थप्न सक्नुहुन्छ।"
+
+msgid "The {name} “{obj}” was changed successfully."
+msgstr "{name} “{obj}” बदलियो।"
+
+msgid "The {name} “{obj}” was changed successfully. You may edit it again below."
+msgstr "{name} “{obj}” बदलियो। तल फेरि बदल्न सक्नुहुन्छ।"
+
+msgid "The {name} “{obj}” was changed successfully. You may add another {name} below."
+msgstr "{name} “{obj}” बदलियो। तल अर्को {name} थप्न सक्नुहुन्छ।"
+
+#, python-format
+msgid "The %(name)s “%(obj)s” was deleted successfully."
+msgstr "%(name)s “%(obj)s” मेटाइयो।"
+
+#, python-format
+msgid "%(name)s with ID “%(key)s” doesn’t exist. Perhaps it was deleted?"
+msgstr "ID “%(key)s” भएको %(name)s छैन। मेटाइएको हुन सक्छ।"
+
+msgid "You may edit it again below."
+msgstr "तल फेरि बदल्न सक्नुहुन्छ।"
+
+msgid "Added."
+msgstr "थपियो।"
+
+msgid "Added:"
+msgstr "थपिएको:"
+
+msgid "Changed:"
+msgstr "बदलिएको:"
+
+msgid "Deleted:"
+msgstr "मेटाइएको:"
+
+msgid "Added {name} “{object}”."
+msgstr "{name} “{object}” थपियो।"
+
+msgid "Changed {fields} for {name} “{object}”."
+msgstr "{name} “{object}” को {fields} बदलियो।"
+
+msgid "Changed {fields}."
+msgstr "{fields} बदलियो।"
+
+msgid "Deleted {name} “{object}”."
+msgstr "{name} “{object}” मेटाइयो।"
+
+msgid "content type"
+msgstr "विवरणको प्रकार"
+
+msgid "object repr"
+msgstr "विवरणको नाम"
+
+msgid "This object doesn’t have a change history. It probably wasn’t added via this admin site."
+msgstr "यसमा गरिएको कुनै काम यहाँ लेखिएको छैन। यो सायद यहाँबाट थपिएको होइन।"
+
+msgid "Popup closing…"
+msgstr "बन्द हुँदै छ…"
+
+#, python-format
+msgid "Change selected %(model)s"
+msgstr "छानिएको %(model)s बदल्नुहोस्"
+
+#, python-format
+msgid "Add another %(model)s"
+msgstr "अर्को %(model)s थप्नुहोस्"
+
+#, python-format
+msgid "Delete selected %(model)s"
+msgstr "छानिएको %(model)s मेटाउनुहोस्"
+
+#, python-format
+msgid "View selected %(model)s"
+msgstr "छानिएको %(model)s हेर्नुहोस्"
+
+msgid "Hold down “Control”, or “Command” on a Mac, to select more than one."
+msgstr "एकभन्दा बढी छान्न “Control” (Mac मा “Command”) थिचिराख्नुहोस्।"
+
+msgid "After you’ve created a user, you’ll be able to edit more user options."
+msgstr "प्रयोगकर्ता बनाएपछि थप विवरण राख्न मिल्छ।"
+
+msgid "This action will <strong>enable</strong> password-based authentication for this user."
+msgstr "यसपछि यो प्रयोगकर्ता पासवर्डले लग इन गर्न <strong>सक्छन्</strong>।"
+
+msgid "Disable password-based authentication"
+msgstr "पासवर्डबाट लग इन बन्द गर्नुहोस्"
+
+msgid "Enable password-based authentication"
+msgstr "पासवर्डबाट लग इन खोल्नुहोस्"
+
+msgid "Password-based authentication"
+msgstr "पासवर्डबाट लग इन"
+
+msgid "Enabled"
+msgstr "खुला"
+
+msgid "Disabled"
+msgstr "बन्द"
+
+msgid "Whether the user will be able to authenticate using a password or not. If disabled, they may still be able to authenticate using other backends, such as Single Sign-On or LDAP."
+msgstr "प्रयोगकर्ताले पासवर्डले लग इन गर्न पाउने कि नपाउने।"
+
+msgid "Raw passwords are not stored, so there is no way to see the user’s password."
+msgstr "पासवर्ड जस्ताको तस्तै राखिँदैन, त्यसैले कसैले हेर्न सक्दैन।"
+
+msgid "Enable password-based authentication for this user by setting a password."
+msgstr "पासवर्ड राखेर यो प्रयोगकर्तालाई पासवर्डबाट लग इन गर्न दिनुहोस्।"
+
+msgid "Password-based authentication was disabled."
+msgstr "पासवर्डबाट लग इन बन्द भयो।"
+
+#, python-format
+msgid "Set password: %s"
+msgstr "पासवर्ड राख्ने: %s"
+
+msgid "Conflicting form data submitted. Please try again."
+msgstr "फारमको विवरण आपसमा मिलेन। फेरि प्रयास गर्नुहोस्।"
+
+#, python-format
+msgid "%(name)s object with primary key %(key)r does not exist."
+msgstr "ID %(key)r भएको %(name)s छैन।"
+
+msgid "memory cost"
+msgstr "मेमोरी खर्च"
+
+msgid "parallelism"
+msgstr "समानान्तर सङ्ख्या"
+
+msgid "block size"
+msgstr "ब्लक साइज"
+
+msgid "Designates that this user has all permissions without explicitly assigning them."
+msgstr "यो प्रयोगकर्तालाई सबै अनुमति हुन्छ, छुट्टाछुट्टै दिनु पर्दैन।"
+
+msgid "Designates whether the user can log into this admin site."
+msgstr "यो प्रयोगकर्ता यो व्यवस्थापन पेजमा लग इन गर्न पाउने कि नपाउने।"
+
+msgid "Designates whether this user should be treated as active. Unselect this instead of deleting accounts."
+msgstr "खाता चालु छ कि छैन। खाता मेटाउनुको सट्टा यहाँबाट बन्द गर्नुहोस्।"
+
+msgid "The groups this user belongs to. A user will get all permissions granted to each of their groups."
+msgstr "यो प्रयोगकर्ता भएका समूह। समूहलाई दिइएका सबै अनुमति प्रयोगकर्ताले पाउँछन्।"
+
+msgid "The two password fields didn’t match."
+msgstr "दुई ठाउँमा लेखेको पासवर्ड मिलेन।"
+
+msgid "Your password can’t be too similar to your other personal information."
+msgstr "पासवर्ड आफ्नो नाम वा अरू विवरणसँग धेरै मिल्नु हुँदैन।"
+
+msgid "Your password can’t be a commonly used password."
+msgstr "धेरैले राख्ने सजिलो पासवर्ड नराख्नुहोस्।"
+
+msgid "Your password can’t be entirely numeric."
+msgstr "पासवर्ड अङ्क मात्रको हुनु हुँदैन।"
+
+msgid "Please enter your old password, for security’s sake, and then enter your new password twice so we can verify you typed it in correctly."
+msgstr "सुरक्षाका लागि पहिले पुरानो पासवर्ड लेख्नुहोस्, अनि नयाँ पासवर्ड दुई पटक लेख्नुहोस्।"
+
+msgid "Thanks for spending some quality time with the web site today."
+msgstr "आज काम गर्नुभएकोमा धन्यवाद।"
+
+msgid "None"
+msgstr "छैन"
+
+msgid "Yes"
+msgstr "हो"
+
+msgid "No"
+msgstr "होइन"
+
+msgid "All"
+msgstr "सबै"
+
+#, python-format
+msgid "Add %(name)s"
+msgstr "%(name)s थप्नुहोस्"
+
+#, python-format
+msgid "Add another %(verbose_name)s"
+msgstr "अर्को %(verbose_name)s थप्नुहोस्"
+
+msgid "Remove"
+msgstr "हटाउनुहोस्"
+
+msgid "Unknown"
+msgstr "थाहा छैन"
+
+msgid "Unknown content"
+msgstr "थाहा नभएको विवरण"
+
+msgid "None available"
+msgstr "केही छैन"
+
+msgid "Currently"
+msgstr "अहिले"
+
+msgid "Clear"
+msgstr "हटाउनुहोस्"
+
+msgid "Any date"
+msgstr "जुनसुकै मिति"
+
+msgid "Past 7 days"
+msgstr "पछिल्ला 7 दिन"
+
+msgid "This year"
+msgstr "यो वर्ष"
+
+msgid "Page not found"
+msgstr "पेज भेटिएन"
+
+msgid "We’re sorry, but the requested page could not be found."
+msgstr "माफ गर्नुहोस्, यो पेज भेटिएन।"
+
+msgid "December"
+msgstr "डिसेम्बर"
+
+msgid "change message"
+msgstr "सन्देश परिवर्तन गर्नुहोस्"
+
+msgid "Run the selected action"
+msgstr "छानिएको कार्य गर्नुहोस्।"
+
+msgid "Go"
+msgstr "बढ्नुहोस्"
+
+msgid "Click here to select the objects across all pages"
+msgstr "सबै पृष्ठभरमा वस्तु छान्न यहाँ थिच्नुहोस्।"
+
+#, python-format
+msgid "Select all %(total_count)s %(module_name)s"
+msgstr "%(total_count)s %(module_name)s सबै छान्नुहोस्"
+
+msgid "Please correct the errors below."
+msgstr "कृपया तलका त्रुटी सुधार्नुहोस्।"
+
+#, python-format
+msgid "Enter a new password for the user <strong>%(username)s</strong>."
+msgstr "प्रयोगकर्ता <strong>%(username)s</strong> को लागि नयाँ पासवर्ड राख्नुहोस्।"
+
+msgid "View on site"
+msgstr "साइटमा हेर्नुहोस्"
+
+msgid "Show all"
+msgstr "सबै देखाउनुहोस्"
+
+msgid "Change my password"
+msgstr "मेरो पासवर्ड फेर्नुहोस्"
+
+msgid "Password reset"
+msgstr "पासवर्डपून: राख्नुहोस्।"
+
+msgid "Your password has been set.  You may go ahead and log in now."
+msgstr "तपाइको पासवर्ड राखियो। कृपया लगिन गर्नुहोस्।"
+
+msgid "Please enter your new password twice so we can verify you typed it in correctly."
+msgstr "ठीक तरिकाले राखिएको पुष्टि गर्न कृपया नयाँ पासवर्ड दोहोर्याएर राख्नुहोस्।"
+
+msgid "The password reset link was invalid, possibly because it has already been used.  Please request a new password reset."
+msgstr "पासवर्ड पुनर्स्थापना प्रयोग भइसकेको छ। कृपया नयाँ पासवर्ड रिसेट माग्नुहोस्।"
+
+msgid "Please go to the following page and choose a new password:"
+msgstr "कृपया उक्त पृष्ठमा  जानुहोस् र नयाँ पासवर्ड राख्नुहोस् :"
+
+msgid "Reset my password"
+msgstr "मेरो पासवर्ड पुन: राख्नुहोस्।"
+
+msgid "Change:"
+msgstr "फेर्नुहोस् :"
+
+#, python-format
+msgid "Change password: %s"
+msgstr "पासवर्ड फेर्नुहोस् : %s"
+
+msgid "Enter the same password as before, for verification."
+msgstr "प्रमाणित गर्न पुन: उही पासवर्ड राख्नुहोस्।"
+
+msgid "Raw passwords are not stored, so there is no way to see this user’s password, but you can change the password using <a href=\"{}\">this form</a>."
+msgstr "पासवर्ड जस्ताको त्यस्तै राखेको हुँदैन, त्यसैले हेर्न मिल्दैन। पासवर्ड परिवर्तन गर्न <a href=\"{}\">यो फारम</a> भर्नुहोस्।"
+
+#, python-format
+msgid "Please enter a correct %(username)s and password. Note that both fields may be case-sensitive."
+msgstr "कृपया सही %(username)s र पासवर्ड राख्नुहोस्।"
+
+msgid "Your old password was entered incorrectly. Please enter it again."
+msgstr "तपाईको पुरानो पासवर्ड गलत भयो। कृपया पुन: हाल्नुहोस्।"
+
+msgid "Enter a valid username. This value may contain only English letters, numbers, and @/./+/-/_ characters."
+msgstr "उपयुक्त प्रयोगकर्ता नाम राख्नुहोस्। अङ्ग्रेजी अक्षर, अङ्क र @/./+/-/_ मात्र मान्य छन्।"
+
+msgid "Enter a valid username. This value may contain only letters, numbers, and @/./+/-/_ characters."
+msgstr "उपयुक्त प्रयोगकर्ता नाम राख्नुहोस्। अक्षर, अङ्क र @/./+/-/_ मात्र मान्य छन्।"
+
+msgid "Enter new password"
+msgstr "नयाँ पासवर्ड राख्नुहोस्।"
+
+msgid "Enter a valid value."
+msgstr "उपयुक्त मान राख्नुहोस्।"
+
+msgid "Enter a valid URL."
+msgstr "उपयुक्त URL राख्नुहोस्।"
+
+msgid "Enter a valid integer."
+msgstr "उपयुक्त अंक राख्नुहोस्।"
+
+msgid "Enter a valid IPv4 address."
+msgstr "उपयुक्त IPv4 ठेगाना राख्नुहोस्"
+
+msgid "Enter a valid IPv6 address."
+msgstr "उपयुक्त IPv6 ठेगाना राख्नुहोस्।"
+
+msgid "Enter a valid IPv4 or IPv6 address."
+msgstr "उपयुक्त IPv4 वा IPv6 ठेगाना राख्नुहोस्।"
+
+msgid "Enter only digits separated by commas."
+msgstr "कम्मा सहितका वर्ण मात्र राख्नुहोस्।"
+
+#, python-format
+msgid "Ensure this value is %(limit_value)s (it is %(show_value)s)."
+msgstr "यो मान %(limit_value)s छ भन्ने निश्चित गर्नुहोस्। (यो %(show_value)s हो।)"
+
+#, python-format
+msgid "Ensure this value has at least %(limit_value)d character (it has %(show_value)d)."
+msgid_plural "Ensure this value has at least %(limit_value)d characters (it has %(show_value)d)."
+msgstr[0] "यो मान कम्तिमा पनि %(limit_value)d अक्षरहरु छ भन्ने निश्चित गर्नुहोस्। (यसमा %(show_value)d छ।)"
+msgstr[1] "यो मान कम्तिमा पनि %(limit_value)d अक्षरहरु छ भन्ने निश्चित गर्नुहोस्। (यसमा %(show_value)d छ।)"
+
+#, python-format
+msgid "Ensure this value has at most %(limit_value)d character (it has %(show_value)d)."
+msgid_plural "Ensure this value has at most %(limit_value)d characters (it has %(show_value)d)."
+msgstr[0] "यो मान बढिमा पनि %(limit_value)d अक्षरहरु छ भन्ने निश्चित गर्नुहोस्। (यसमा %(show_value)d छ।)"
+msgstr[1] "यो मान बढिमा पनि %(limit_value)d अक्षरहरु छ भन्ने निश्चित गर्नुहोस्। (यसमा %(show_value)d छ।)"
+
+#, python-format
+msgid "Ensure that there are no more than %(max)s digit in total."
+msgid_plural "Ensure that there are no more than %(max)s digits in total."
+msgstr[0] "जम्मा %(max)s भन्दा बढी अक्षरहरु नभएको निश्चित पार्नुहोस्।"
+msgstr[1] "जम्मा %(max)s भन्दा बढी अक्षरहरु नभएको निश्चित पार्नुहोस्।"
+
+#, python-format
+msgid "Ensure that there are no more than %(max)s decimal place."
+msgid_plural "Ensure that there are no more than %(max)s decimal places."
+msgstr[0] "दशमलव पछि %(max)s भन्दा बढी अक्षरहरु नभएको निश्चित पार्नुहोस्।"
+msgstr[1] "दशमलव पछि %(max)s भन्दा बढी अक्षरहरु नभएको निश्चित पार्नुहोस्।"
+
+#, python-format
+msgid "Ensure that there are no more than %(max)s digit before the decimal point."
+msgid_plural "Ensure that there are no more than %(max)s digits before the decimal point."
+msgstr[0] "दशमलव अघि %(max)s भन्दा बढी अक्षरहरु नभएको निश्चित पार्नुहोस्।"
+msgstr[1] "दशमलव अघि %(max)s भन्दा बढी अक्षरहरु नभएको निश्चित पार्नुहोस्।"
+
+msgid "Enter a valid date."
+msgstr "उपयुक्त मिति राख्नुहोस्।"
+
+msgid "Enter a valid time."
+msgstr "उपयुक्त समय राख्नुहोस्।"
+
+msgid "Enter a valid date/time."
+msgstr "उपयुक्त मिति/समय राख्नुहोस्।"
+
+msgid "Enter a valid duration."
+msgstr "उपयुक्त अवधि राख्नुहोस्।"
+
+msgid "No file was submitted. Check the encoding type on the form."
+msgstr "कुनै फाईल पेश गरिएको छैन। फारममा ईनकोडिङको प्रकार जाँच गर्नुहोस्।"
+
+#, python-format
+msgid "Ensure this filename has at most %(max)d character (it has %(length)d)."
+msgid_plural "Ensure this filename has at most %(max)d characters (it has %(length)d)."
+msgstr[0] "यो फाइलको नाममा बढी मा %(max)d अङ्कहरू भएको निश्चित गर्नुहोस्। (यसमा %(length)d छ।)"
+msgstr[1] "यो फाइलको नाममा बढी मा %(max)d अङ्कहरू भएको निश्चित गर्नुहोस्। (यसमा %(length)d छ।)"
+
+msgid "Please either submit a file or check the clear checkbox, not both."
+msgstr "दुवै नछान्नुहोस्, कि त फाइल पेश गर्नुहोस् वा चेक बाकस मा छान्नुहोस्।"
+
+msgid "Upload a valid image. The file you uploaded was either not an image or a corrupted image."
+msgstr "उपयुक्त चित्र अपलोड गर्नुहोस्। तपाइले अपलोड गर्नु भएको फाइल चित्र होइन वा बिग्रेको चित्र हो।"
+
+#, python-format
+msgid "Select a valid choice. %(value)s is not one of the available choices."
+msgstr "उपयुक्त विकल्प छान्नुहोस्।  %(value)s प्रस्तावित विकल्प होइन।"
+
+msgid "Enter a list of values."
+msgstr "मानहरु राख्नुहोस्"
+
+msgid "Enter a complete value."
+msgstr "पुरा मान राख्नुहोस्।"
+
+msgid "Enter a valid UUID."
+msgstr "उपयुक्त UUID राख्नुहोस्।"
+
+#, python-format
+msgid "Please submit %d or fewer forms."
+msgid_plural "Please submit %d or fewer forms."
+msgstr[0] "कृपया %d अथवा सो भन्दा थोरै फारमहरु बुझाउनुहोस्।"
+msgstr[1] "कृपया %d अथवा सो भन्दा थोरै फारमहरु बुझाउनुहोस्।"
+
+#, python-format
+msgid "Please submit %d or more forms."
+msgid_plural "Please submit %d or more forms."
+msgstr[0] "कृपया %d अथवा सो भन्दा धेरै फारमहरु बुझाउनुहोस्।"
+msgstr[1] "कृपया %d अथवा सो भन्दा धेरै फारमहरु बुझाउनुहोस्।"
+
+#, python-format
+msgid "Please correct the duplicate data for %(field)s."
+msgstr "कृपया %(field)s का लागि दोहोरिइका तथ्याङ्कहरु सच्याउनुहोस्।"
+
+#, python-format
+msgid "Please correct the duplicate data for %(field)s, which must be unique."
+msgstr "कृपया %(field)s का लागि दोहोरिइका तथ्याङ्कहरु नौलो तथ्याङ्क सहित सच्याउनुहोस्।"
+
+#, python-format
+msgid "Please correct the duplicate data for %(field_name)s which must be unique for the %(lookup)s in %(date_field)s."
+msgstr "कृपया %(field_name)s का लागि दोहोरिइका तथ्याङ्कहरु सच्याउनुहोस् जसमा %(date_field)sको %(lookup)s नौलो हुनुपर्दछ।"
+
+msgid "Please correct the duplicate values below."
+msgstr "कृपया तलका दोहोरिइका मानहरु सच्याउनुहोस्।"
+
+msgid "Select a valid choice. That choice is not one of the available choices."
+msgstr "उपयुक्त विकल्प छान्नुहोस्।  छानिएको विकल्प प्रस्तावित विकल्प होइन।"
+
+#, python-format
+msgid "View <a href=\"https://docs.djangoproject.com/en/%(version)s/releases/\" target=\"_blank\" rel=\"noopener\">release notes</a> for Django %(version)s"
+msgstr "ज्याङ्गो %(version)s को परिवर्तन तथा विशेषता <a href=\"https://docs.djangoproject.com/en/%(version)s/releases/\" target=\"_blank\" rel=\"noopener\">यहाँ हेर्नुहोस्</a>"
+
+msgid "Get started with Django"
+msgstr "ज्याङ्गो सुरु गर्नुहोस्।"
+
+msgid "Connect, get help, or contribute"
+msgstr "सहयोग अथवा योगदान गरी जोडिनुहोस्"
+
+msgid "entry"
+msgid_plural "entries"
+msgstr[0] "विवरण"
+msgstr[1] "विवरण"
+
+#, python-format
+msgid "This password is too short. It must contain at least %d character."
+msgid_plural "This password is too short. It must contain at least %d characters."
+msgstr[0] "पासवर्ड धेरै छोटो भयो। कम्तीमा %d अक्षर चाहिन्छ।"
+msgstr[1] "पासवर्ड धेरै छोटो भयो। कम्तीमा %d अक्षर चाहिन्छ।"
+
+#, python-format
+msgid "Please submit at most %(num)d form."
+msgid_plural "Please submit at most %(num)d forms."
+msgstr[0] "बढीमा %(num)d वटा मात्र राख्न मिल्छ।"
+msgstr[1] "बढीमा %(num)d वटा मात्र राख्न मिल्छ।"
+
+#, python-format
+msgid "Please submit at least %(num)d form."
+msgid_plural "Please submit at least %(num)d forms."
+msgstr[0] "कम्तीमा %(num)d वटा राख्नुहोस्।"
+msgstr[1] "कम्तीमा %(num)d वटा राख्नुहोस्।"
+
+#, python-format
+msgid "%(count)s %(name)s was changed successfully."
+msgid_plural "%(count)s %(name)s were changed successfully."
+msgstr[0] "%(count)s %(name)s बदलियो।"
+msgstr[1] "%(count)s %(name)s बदलियो।"
