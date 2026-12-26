@@ -94,7 +94,13 @@ logging.getLogger("httpx").addFilter(_HideRoutingRequests())
 def find_route(origin, destination, mode, *, transport=None):
     """Look up one route. ``transport`` replaces the network in tests.
 
-    Blocks until the answer or the deadline, so async code must call it in a thread.
+    The synchronous function applies a network deadline covering connection
+    establishment, response headers and body consumption. Client initialization and
+    TLS certificate loading occur before this deadline. An in-progress system DNS
+    lookup may delay function return beyond the configured deadline. The timeout is
+    therefore not an unconditional wall-clock bound.
+
+    It blocks, so async code must call it in a thread.
     """
 
     config = settings.GEOAPIFY_ROUTING
