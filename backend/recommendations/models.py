@@ -118,6 +118,9 @@ class CommuteUse(models.Model):
     job_revision = models.PositiveBigIntegerField()
     mode = models.CharField(max_length=16)
     key = models.CharField(max_length=64, db_index=True)  # of the CachedRoute
+    # A keyed fingerprint of everything above and of both exact places. Two workers at
+    # the same place have different ones.
+    basis = models.CharField(max_length=64)
     created_at = models.DateTimeField(db_index=True)
 
     class Meta:

@@ -58,7 +58,11 @@ class CommuteStatus(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class _Basis:
-    """Everything that a commute depends on. Equal only if nothing has changed."""
+    """Everything that a commute depends on. Equal only if nothing has changed.
+
+    ``home`` and ``workplace`` are rounded, so they do not show every change. ``places``
+    does: a keyed fingerprint of both exact places, only for this worker and job.
+    """
 
     context: Context
     user_id: int
@@ -70,6 +74,14 @@ class _Basis:
     mode: TravelMode
     home: Coordinates
     workplace: Coordinates
+    places: str
+
+    @property
+    def fingerprint(self):
+        return route_service._fingerprint("basis", self.places, *map(str, (
+            self.context.value, self.user_id, self.consent_id, self.worker_revision, self.job_revision,
+            self.mode.value, self.key,
+        )))
 
     @property
     def key(self):
@@ -193,7 +205,7 @@ def _look_up(context, user_id, mode, bases, transport):
     places = list(dict.fromkeys(basis.workplace for basis in bases.values()))
     result = route_service.guarded_matrix(
         homes, places, mode, transport=transport, scope=context.value,
-        check=lambda: _bases(context, user_id, pairs) == bases,
+        check=lambda: _locked_bases(context, user_id, pairs) == bases,
     )
     row_of = {home: row for row, home in enumerate(homes)}
     column_of = {place: column for column, place in enumerate(places)}
@@ -216,17 +228,17 @@ def _accept(context, user_id, bases, found):
             if connection.vendor == "postgresql":
                 with connection.cursor() as cursor:
                     cursor.execute(f"SET LOCAL lock_timeout = {route_service.LOCK_TIMEOUT_MILLISECONDS}")
-            # A change that is being made is waited for, and a later one waits and then
-            # finds the row stored here. Always workers first, in one order.
-            for model, ids in ((WorkerProfile, {pair[0] for pair in pairs}), (JobPost, {pair[1] for pair in pairs})):
-                list(model.objects.select_for_update().filter(pk__in=ids).order_by("pk").values_list("pk"))
-            current = _bases(context, user_id, pairs)
+            # A later change waits, and then finds the link stored here.
+            current = _locked_bases(context, user_id, pairs)
             now = route_service._now()
             for pair, commute in found.items():
                 if current[pair] != bases[pair]:
                     changed = isinstance(current[pair], _Basis)
                     accepted[pair] = Commute(*pair, CommuteStatus.CHANGED if changed else current[pair])
-                    CommuteUse.objects.filter(worker_id=pair[0], job_id=pair[1], context=context).delete()
+                    # Only a link of this very basis. A newer lookup may have stored its own.
+                    CommuteUse.objects.filter(
+                        worker_id=pair[0], job_id=pair[1], context=context, basis=bases[pair].fingerprint,
+                    ).delete()
                     continue
                 answered = commute.status in (RouteStatus.OK, RouteStatus.NO_ROUTE)
                 accepted[pair] = commute if answered else replace(commute, basis=None)
@@ -234,7 +246,7 @@ def _accept(context, user_id, bases, found):
                     uses.append(_use(bases[pair], now))
             CommuteUse.objects.bulk_create(
                 uses, update_conflicts=True, unique_fields=["worker", "job", "context"],
-                update_fields=["consent", "worker_revision", "job_revision", "mode", "key", "created_at"],
+                update_fields=["consent", "worker_revision", "job_revision", "mode", "key", "basis", "created_at"],
             )
     except Error as error:
         logger.warning("Commutes could not be accepted: %s", type(error).__name__)
@@ -252,7 +264,7 @@ def _use(basis, now):
     return CommuteUse(
         worker_id=basis.worker_id, job_id=basis.job_id, context=basis.context, consent_id=basis.consent_id,
         worker_revision=basis.worker_revision, job_revision=basis.job_revision, mode=basis.mode.value,
-        key=basis.key, created_at=now,
+        key=basis.key, basis=basis.fingerprint, created_at=now,
     )
 
 
@@ -261,6 +273,26 @@ def _drop_unused(keys):
         route_service.drop_unused(keys)
     except Error as error:
         logger.warning("Unused routes were not deleted: %s", type(error).__name__)
+
+
+def _locked_bases(context, user_id, pairs):
+    """The current bases. Workers, permissions and jobs stay as they are until the end.
+
+    Waits for a change that is being made. Everybody locks in this order: workers,
+    their permissions, jobs, and only then the gate of route_service.py. A withdrawal
+    and every save lock the worker or job first as well. Accounts and the
+    verification of the employer are read here too, but not locked.
+    """
+
+    workers, jobs = {pair[0] for pair in pairs}, {pair[1] for pair in pairs}
+    for rows in (
+        WorkerProfile.objects.filter(pk__in=workers),
+        CommuteConsent.objects.filter(worker_id__in=workers, withdrawn_at=None),
+        JobPost.objects.filter(pk__in=jobs),
+    ):
+        # no_key: applications to these jobs, for example, need not wait.
+        list(rows.select_for_update(no_key=True).order_by("pk").values_list("pk"))
+    return _bases(context, user_id, pairs)
 
 
 def _bases(context, user_id, pairs):
@@ -317,7 +349,15 @@ def _basis(context, user_id, worker, job, consent_id):
         context, user_id, worker["pk"], job["pk"], consent_id,
         worker["routingrevision__revision"] or 0, job["routingrevision__revision"] or 0,
         TravelMode(preference), home, workplace,
+        route_service._fingerprint(
+            "places", context.value, str(worker["pk"]), *_exact(worker), str(job["pk"]), *_exact(job)),
     )
+
+
+def _exact(row):
+    """A place as it is stored, always written in the same way."""
+
+    return [f"{row[name] + 0:.6f}" for name in ("latitude", "longitude")]
 
 
 def _on_grid(row, grid):

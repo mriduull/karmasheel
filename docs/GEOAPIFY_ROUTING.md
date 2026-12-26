@@ -199,7 +199,8 @@ Without permission there is no commute and no number. That must never lower a sc
 A measurement (`CachedRoute`) belongs to nobody, and workers with the same rounded
 home share it. `CommuteUse` links one worker, one job and one side to it, with the
 agreement, the way of travelling and the revisions it was based on. It has no
-coordinates. Neither is a permission: every lookup checks the current state, also
+coordinates, only a fingerprint of the whole basis with both exact places, made with
+`ROUTE_CACHE_HMAC_KEY` and different for each worker, job and side. Neither is a permission: every lookup checks the current state, also
 when the answer is in the cache.
 
 `RoutingRevision` counts changes of the location or way of travelling of a worker, of
@@ -207,16 +208,24 @@ their permission, and of the location or status of a job. Each such change delet
 links of this worker or job in the same transaction, and afterwards the measurements
 that nobody else uses. This covers the API, the admin, commands and deletions.
 `QuerySet.update()` skips the count, but location, way, status and permission are also
-compared directly, so an old result is still refused. Only a change there and back
-again by such updates is not noticed; the result is then right again.
+compared directly, so an old result is still refused. Places are compared exactly, not
+as rounded for routing, so a move of less than the grid counts too. Only a change there
+and back again by such updates is not noticed; the result is then right again.
 
 The permission, the owner, the state and the revisions are checked:
 
 1. before the lookup;
-2. in the transaction that allows the request. If anything changed, nothing is sent.
-   Other workers of the same matrix then get `reservation_lost`;
-3. in the transaction that accepts the answer, with the profiles and jobs locked. If
-   something changed, the answer is dropped (`changed`, or the new reason).
+2. in the transaction that allows the request, with the rows locked. If anything
+   changed, nothing is sent. Other workers of the same matrix then get
+   `reservation_lost`;
+3. in the transaction that accepts the answer, with the rows locked again. If something
+   changed, the answer is dropped (`changed`, or the new reason), together with the
+   link of exactly this basis. The link of a newer lookup stays.
+
+Rows are locked in one order: workers, permissions, jobs, then the gate of the ledger. A
+withdrawal therefore either ends before the permission to send, and nothing is sent, or
+waits until it has been given. Nothing is locked while the request is running. The
+account of the employer and its verification are checked with the rest but not locked.
 
 `is_current(commute)` checks a result that was kept, just before it is used.
 

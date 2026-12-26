@@ -276,16 +276,23 @@ def _authorize(plan, check=None):
     Refused if the reservation is gone, too old, used or finished, or if its claims
     are not exactly those of the plan, or if ``check`` says no. The permit is needed to
     finish the request.
+
+    ``check`` may lock rows, which are always locked before the gate, so that nobody
+    waits at the gate for them. Nothing may lock such rows while it holds the gate.
     """
 
-    with _gate():
+    allowed = True
+
+    def before():
+        nonlocal allowed
+        allowed = check is None or check()
+
+    with _gate(before):
         now = _now()
         unused = RouteRequest.objects.filter(pk=plan.request_id, authorized_at=None, finished_at=None)
         owned = RouteClaim.objects.filter(request_id=plan.request_id)
         permit = uuid.uuid4()
-        if set(owned.values_list("key", "origin_key", "destination_key")) == plan.claims and (
-            check is None or check()
-        ) and (
+        if set(owned.values_list("key", "origin_key", "destination_key")) == plan.claims and allowed and (
             unused.filter(lease_expires_at__gt=now).update(
                 authorized_at=now, permit=permit, lease_expires_at=now + timedelta(seconds=_lease_seconds()))
         ):
@@ -377,7 +384,13 @@ def _surcharge_allowance(pair):
 
 
 class _gate:
-    """A short transaction that only one process at a time can be in."""
+    """A short transaction that only one process at a time can be in.
+
+    ``before`` is called in the transaction, but before waiting for the others.
+    """
+
+    def __init__(self, before=None):
+        self.before = before
 
     def __enter__(self):
         # durable: refuses to be part of another transaction.
@@ -387,6 +400,8 @@ class _gate:
             if connection.vendor == "postgresql":
                 with connection.cursor() as cursor:
                     cursor.execute(f"SET LOCAL lock_timeout = {LOCK_TIMEOUT_MILLISECONDS}")
+            if self.before:
+                self.before()
             gate = RouteGate.objects.filter(pk=1)
             if not gate.update(uses=F("uses") + 1):
                 RouteGate.objects.get_or_create(pk=1)
