@@ -10,6 +10,7 @@ export interface NavItem {
   to: string
   label: string
   icon: LucideIcon
+  reloadDocument?: boolean
 }
 
 interface NavShellProps {
@@ -276,6 +277,7 @@ function NavLinkItem({
   return (
     <NavLink
       to={item.to}
+      reloadDocument={item.reloadDocument}
       onClick={onClick}
       className={({ isActive }) =>
         `inline-flex min-h-touch items-center whitespace-nowrap font-semibold ${
@@ -297,6 +299,7 @@ function BottomTabItem({ item }: { item: NavItem }) {
   return (
     <NavLink
       to={item.to}
+      reloadDocument={item.reloadDocument}
       className={({ isActive }) =>
         `flex min-h-touch flex-1 flex-col items-center justify-center gap-0.5 py-2 text-xs font-semibold ${
           isActive ? 'text-brand-primary' : 'text-text-secondary'

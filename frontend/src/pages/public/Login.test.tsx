@@ -11,6 +11,7 @@ import { API_ROOT } from '@/test/msw/handlers'
 import { createTestQueryClient, resetAuthStore } from '@/test/utils'
 import { useAuthStore } from '@/state/authStore'
 import { tokenStorage } from '@/api/tokenStorage'
+import { PublicLayout } from '@/components/layout/PublicLayout'
 import { Login } from './Login'
 
 function Probe({ label }: { label: string }) {
@@ -47,6 +48,50 @@ describe('Login', () => {
     const usernameInput = screen.getByLabelText('Phone number')
     expect(usernameInput).toHaveAttribute('autocomplete', 'tel-national')
     expect(usernameInput.closest('form')).toHaveAttribute('autocomplete', 'off')
+  })
+
+  it('shows and hides the typed password without submitting', async () => {
+    const user = userEvent.setup()
+    renderLogin()
+    const password = screen.getByLabelText('Password')
+    await user.type(password, '12345')
+    expect(password).toHaveAttribute('type', 'password')
+
+    await user.click(screen.getByRole('button', { name: 'Show password' }))
+    expect(password).toHaveAttribute('type', 'text')
+    expect(password).toHaveValue('12345')
+
+    await user.keyboard('{Enter}')
+    expect(password).toHaveAttribute('type', 'password')
+    expect(password).toHaveValue('12345')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('leaves Browse Jobs to the browser when abandoning a filled login form', async () => {
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <Routes>
+          <Route element={<PublicLayout />}>
+            <Route path="/login" element={<Login />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    )
+    await user.type(screen.getByLabelText('Phone number'), 'Riwaj')
+    await user.type(screen.getByLabelText('Password'), '12345')
+
+    for (const link of screen.getAllByRole('link', { name: 'Browse Jobs' })) {
+      expect(link).toHaveAttribute('href', '/jobs')
+      // Observe the click after React Router, then stop jsdom from navigating.
+      let intercepted: boolean | undefined
+      window.addEventListener('click', (event) => {
+        intercepted = event.defaultPrevented
+        event.preventDefault()
+      }, { once: true })
+      await user.click(link)
+      expect(intercepted).toBe(false)
+    }
   })
 
   it('logs in and redirects a Worker to /worker, storing tokens via the F0 auth system', async () => {

@@ -1,4 +1,5 @@
-import { forwardRef, type InputHTMLAttributes } from 'react'
+import { forwardRef, useState, type InputHTMLAttributes } from 'react'
+import { Eye, EyeOff } from 'lucide-react'
 import { TextField } from './TextField'
 
 interface PasswordFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
@@ -8,7 +9,29 @@ interface PasswordFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
 }
 
 export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(
-  function PasswordField(props, ref) {
-    return <TextField ref={ref} type="password" autoComplete="current-password" {...props} />
+  function PasswordField({ className = '', ...props }, ref) {
+    const [visible, setVisible] = useState(false)
+    const Icon = visible ? EyeOff : Eye
+
+    return (
+      <TextField
+        ref={ref}
+        autoComplete="current-password"
+        {...props}
+        type={visible ? 'text' : 'password'}
+        className={`w-full pr-12 ${className}`}
+        inputAction={
+          <button
+            type="button"
+            aria-label={visible ? 'Hide password' : 'Show password'}
+            disabled={props.disabled}
+            onClick={() => setVisible((shown) => !shown)}
+            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-sm text-text-secondary hover:text-brand-primary"
+          >
+            <Icon size={20} aria-hidden="true" />
+          </button>
+        }
+      />
+    )
   },
 )

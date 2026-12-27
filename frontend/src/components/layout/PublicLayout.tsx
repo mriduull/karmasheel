@@ -48,8 +48,15 @@ export function PublicLayout() {
       { to: '/employer', label: t('nav.dashboard'), icon: Home },
     ]
   } else {
+    // A client-side route change removes the filled login form, which some
+    // password managers interpret as a successful sign-in.
     items = [
-      { to: '/jobs', label: t('nav.browseJobs'), icon: Briefcase },
+      {
+        to: '/jobs',
+        label: t('nav.browseJobs'),
+        icon: Briefcase,
+        reloadDocument: location.pathname === '/login',
+      },
       { to: '/login', label: t('nav.login'), icon: LogIn },
       { to: '/register', label: t('nav.register'), icon: UserPlus },
     ]
