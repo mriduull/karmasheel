@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { axe } from 'jest-axe'
 import { server } from '@/test/msw/server'
 import { API_ROOT } from '@/test/msw/handlers'
-import { renderWithProviders, resetAuthStore, setAuthenticatedUser } from '@/test/utils'
+import { lineWithText, renderWithProviders, resetAuthStore, setAuthenticatedUser } from '@/test/utils'
 import { buildWorkerProfileFixture, CATEGORY_TREE_FIXTURES } from '@/test/fixtures'
 import { WorkerProfile } from './Profile'
 
@@ -21,6 +21,9 @@ vi.mock('@/lib/geoapify', async (importOriginal) => {
   }
 })
 
+// Allow for the real 350 ms debounce and an asynchronous MSW round trip.
+const PREVIEW_WAIT = { timeout: 5000 }
+
 const WORKER_USER = {
   id: 1,
   username: 'demo_worker_electrician',
@@ -34,6 +37,10 @@ describe('WorkerProfile', () => {
   beforeEach(() => {
     resetAuthStore()
     setAuthenticatedUser(WORKER_USER)
+    // A draft may outlive the debounce even when a test only checks Save.
+    server.use(http.post(`${API_ROOT}/taxonomy/infer-job-category/`, () =>
+      HttpResponse.json({ matched_terms: [], suggested_terms: [] }),
+    ))
     URL.createObjectURL = vi.fn(() => 'blob:profile-photo') as unknown as typeof URL.createObjectURL
     URL.revokeObjectURL = vi.fn() as unknown as typeof URL.revokeObjectURL
   })
@@ -265,7 +272,7 @@ describe('WorkerProfile', () => {
     const review = await screen.findByRole('list', { name: 'Similar skills, for review only' })
     expect(within(review).queryByRole('button')).not.toBeInTheDocument()
     expect(capturedBody).toBeNull()
-    const suggestion = screen.getByText(/Pipe Fitting · claimed/).closest('li') as HTMLElement
+    const suggestion = screen.getByText(lineWithText(/Pipe Fitting · from your description/)).closest('li') as HTMLElement
     await user.click(within(suggestion).getByRole('button', { name: 'Add' }))
 
     const form = screen.getByLabelText('Your skills').closest('form') as HTMLFormElement
@@ -274,7 +281,109 @@ describe('WorkerProfile', () => {
     expect(JSON.stringify(capturedBody)).not.toContain('General Repair')
   })
 
-  it('explains that added skill chips are waiting to be matched on save', async () => {
+  it('keeps confirmed skills through repeated analyses, a save and a reload', async () => {
+    const user = userEvent.setup()
+    const wiring = { id: 2, name: 'House Wiring', subcategory: 'Electrical' }
+    const pipes = { id: 5, name: 'Pipe Fitting', subcategory: 'Plumbing' }
+    let stored = buildWorkerProfileFixture({ skills: [wiring] })
+    const bodies: Array<Record<string, unknown>> = []
+    const previewed: string[][] = []
+    const local = (skill: typeof wiring) => ({ ...skill, category: 'Work', input_phrase: skill.name, requirement: 'claimed', evidence: 'explicit' })
+    server.use(
+      http.get(`${API_ROOT}/profiles/worker/me/`, () => HttpResponse.json(stored)),
+      http.patch(`${API_ROOT}/profiles/worker/me/`, async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>)
+        stored = buildWorkerProfileFixture({ skills: [wiring, pipes] })
+        return HttpResponse.json(stored)
+      }),
+      http.post(`${API_ROOT}/taxonomy/infer-job-category/`, async ({ request }) => {
+        previewed.push(((await request.json()) as { required_skills: string[] }).required_skills)
+        return HttpResponse.json({ matched_terms: [], suggested_terms: [] })
+      }),
+      http.post(`${API_ROOT}/taxonomy/analyze-occupational-text/`, () => HttpResponse.json({
+        language: 'en', provider_used: true, provider_error: null,
+        local_skill_suggestions: [local(wiring), local(pipes)],
+        esco_skill_suggestions: [{
+          concept_uri: 'esco:1', preferred_label: 'lay pipe installation', input_phrase: 'lay pipes', relation: 'equivalent',
+          requirement: 'claimed', evidence: 'explicit', confirmation_eligible: true, exact_requirement_eligible: false,
+          mapping_status: 'equivalent_pending_confirmation',
+        }],
+        occupation_suggestions: [], unresolved_terms: [], negated_skills: [], requires_confirmation: true,
+      })),
+    )
+    const view = renderWithProviders(<WorkerProfile />)
+    await user.type(await screen.findByLabelText('Describe your work experience'), 'I do wiring and pipes')
+    await user.click(screen.getByRole('checkbox', { name: /I removed names/ }))
+    const row = (text: RegExp) => within(screen.getByText(lineWithText(text)).closest('li') as HTMLElement)
+    const analyze = async () => {
+      await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
+      await screen.findByText(lineWithText(/Pipe Fitting · from your description/))
+    }
+
+    await analyze()
+    // Already on the profile, so there is nothing to add.
+    expect(row(/House Wiring · from your description/).getByRole('button')).toBeDisabled()
+    await user.click(row(/Pipe Fitting · from your description/).getByRole('button', { name: 'Add' }))
+    await analyze()
+    expect(row(/Pipe Fitting · from your description/).getByRole('button', { name: 'Added' })).toBeDisabled()
+
+    // A removed skill can be added again.
+    await user.click(screen.getByRole('button', { name: 'Remove Pipe Fitting' }))
+    await user.click(row(/Pipe Fitting · from your description/).getByRole('button', { name: 'Add' }))
+    await user.click(row(/lay pipe installation · from your description/).getByRole('button', { name: 'Add' }))
+
+    expect(screen.getByText(/our team will be asked to review “lay pipe installation”/)).toBeInTheDocument()
+    expect(screen.getByText(/^1 skill is ready to save/)).toBeInTheDocument()
+    expect(screen.queryByText('Review request recorded')).not.toBeInTheDocument()
+
+    // An ESCO label waits for review, so it is never matched to a local skill.
+    await screen.findByRole('region', { name: 'Skill matches for Pipe Fitting' }, PREVIEW_WAIT)
+    expect(previewed.at(-1)).toEqual(['Pipe Fitting'])
+    expect(screen.queryByRole('region', { name: /lay pipe installation/ })).not.toBeInTheDocument()
+
+    const form = screen.getByLabelText('Your skills').closest('form') as HTMLFormElement
+    await user.click(within(form).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).toEqual({
+      skill_input: ['Pipe Fitting'], skill_ids: [2], skill_review_input: ['lay pipe installation'],
+    })
+    // Only a successful save turns "not submitted yet" into "sent".
+    expect(await screen.findByText('Review request recorded')).toBeInTheDocument()
+    expect(row(/lay pipe installation · from your description/).getByText('Sent for review')).toBeInTheDocument()
+    expect(screen.queryByText(/Not submitted yet/)).not.toBeInTheDocument()
+
+    view.unmount()
+    renderWithProviders(<WorkerProfile />)
+    const saved = await screen.findByRole('list', { name: 'Selected standardized skills' })
+    expect(within(saved).getAllByRole('listitem')).toHaveLength(2)
+  })
+
+  it('does not call a saved local skill a pending review when an ESCO suggestion shares its name', async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.get(`${API_ROOT}/profiles/worker/me/`, () =>
+        HttpResponse.json(buildWorkerProfileFixture({ skills: [{ id: 5, name: 'Pipe Fitting', subcategory: 'Plumbing' }] })),
+      ),
+      http.post(`${API_ROOT}/taxonomy/analyze-occupational-text/`, () => HttpResponse.json({
+        language: 'en', provider_used: true, provider_error: null, local_skill_suggestions: [],
+        esco_skill_suggestions: [{
+          concept_uri: 'esco:1', preferred_label: 'pipe fitting', input_phrase: 'pipes', relation: 'equivalent',
+          requirement: 'claimed', evidence: 'explicit', confirmation_eligible: true, exact_requirement_eligible: false,
+          mapping_status: 'equivalent_pending_confirmation',
+        }],
+        occupation_suggestions: [], unresolved_terms: [], negated_skills: [], requires_confirmation: true,
+      })),
+    )
+    renderWithProviders(<WorkerProfile />)
+    await user.type(await screen.findByLabelText('Describe your work experience'), 'pipes')
+    await user.click(screen.getByRole('checkbox', { name: /I removed names/ }))
+    await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
+    const row = within(await screen.findByRole('list', { name: 'Not in our skill list yet' }))
+    expect(row.getByRole('button', { name: 'Added' })).toBeDisabled()
+    expect(row.queryByText(/Not submitted yet/)).not.toBeInTheDocument()
+  })
+
+  it('explains how to compare skill matches before saving', async () => {
     const user = userEvent.setup()
 
     server.use(
@@ -287,7 +396,7 @@ describe('WorkerProfile', () => {
 
     const skillInput = await screen.findByLabelText('Your skills')
     expect(skillInput).toHaveAccessibleDescription(
-      'Add each skill to see how it matches, then click Save to update your profile.',
+      'Press Add or Enter to compare matches. Choose a skill or leave the phrase for automatic matching when you save.',
     )
 
     await user.type(skillInput, 'ghar wiring')
@@ -297,18 +406,23 @@ describe('WorkerProfile', () => {
       .toHaveTextContent('ghar wiring')
     const skillsSection = screen.getByRole('heading', { name: /^Skills$/ }).closest('section') as HTMLElement
     expect(within(skillsSection).getByRole('status')).toHaveTextContent(
-      '1 skill is ready to save. Review the match shown above, then click Save.',
+      'Checking skill matches…',
     )
   })
 
-  it('shows immediate expandable taxonomy matches and lets the worker choose an alternative', async () => {
+  it('shows ranked matches and saves a chosen alternative by ID', async () => {
     const user = userEvent.setup()
     let inferenceBody: unknown = null
+    let savedBody: unknown = null
 
     server.use(
       http.get(`${API_ROOT}/profiles/worker/me/`, () =>
         HttpResponse.json(buildWorkerProfileFixture({ skills: [] })),
       ),
+      http.patch(`${API_ROOT}/profiles/worker/me/`, async ({ request }) => {
+        savedBody = await request.json()
+        return HttpResponse.json(buildWorkerProfileFixture())
+      }),
       http.post(`${API_ROOT}/taxonomy/infer-job-category/`, async ({ request }) => {
         inferenceBody = await request.json()
         return HttpResponse.json({
@@ -364,18 +478,157 @@ describe('WorkerProfile', () => {
         required_skills: ['bathroom fixture installation'],
         preferred_skills: [],
       })
-    })
+    }, PREVIEW_WAIT)
 
-    const matchSummary = await screen.findByText('Bathroom Fitting Installation', {
-      selector: 'summary',
-    })
-    await user.click(matchSummary)
-    expect(screen.getByText('Construction & Repair — Plumbing')).toBeInTheDocument()
-    expect(screen.getByText(/100% confidence using a saved alias/i)).toBeInTheDocument()
+    const choices = await screen.findByRole('region', { name: 'Skill matches for bathroom fixture installation' }, PREVIEW_WAIT)
+    expect(within(choices).getByText(/best match/i)).toBeVisible()
+    expect(within(choices).getByRole('button', { name: /Use Bathroom Fitting Installation.*100% match/ })).toBeVisible()
+    expect(within(choices).getByText('Construction & Repair → Plumbing')).toBeVisible()
+    await user.click(within(choices).getByRole('button', { name: /Use Tile Installation.*70% match/ }))
+    expect(screen.queryByText(/best match/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Selected standardized skills' })).toHaveTextContent('Tile Installation')
+    await user.click(within(skillInput.closest('form')!).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(savedBody).toEqual({ skill_input: [], skill_ids: [21] }))
+  })
 
-    await user.click(screen.getByRole('button', { name: 'Use suggested skill Tile Installation' }))
-    expect(screen.getByRole('list', { name: 'Your skills waiting to be saved' }))
-      .toHaveTextContent('Tile Installation')
+  it.each(['wiring ghar', 'wiring at house'])('lets the worker confirm a reordered phrase %s without duplicating a saved skill', async (term) => {
+    const user = userEvent.setup()
+    const houseWiring = { id: 2, name: 'House Wiring', category: 'Construction', subcategory: 'Electrical' }
+    let body: unknown = null
+    server.use(
+      http.get(`${API_ROOT}/profiles/worker/me/`, () => HttpResponse.json(buildWorkerProfileFixture({ skills: [houseWiring] }))),
+      http.post(`${API_ROOT}/taxonomy/infer-job-category/`, () => HttpResponse.json({
+        matched_terms: [{
+          term, source: 'required_skill', skill_id: 2, skill_name: 'House Wiring',
+          category_name: 'Construction', subcategory_name: 'Electrical',
+          method: 'token_match', confidence: 99, is_confident_match: true,
+          suggestions: [{ ...houseWiring, confidence: 99 }],
+        }],
+        suggested_terms: [],
+      })),
+      http.patch(`${API_ROOT}/profiles/worker/me/`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json(buildWorkerProfileFixture({ skills: [houseWiring] }))
+      }),
+    )
+    renderWithProviders(<WorkerProfile />)
+    const input = await screen.findByLabelText('Your skills')
+    await user.type(input, `${term}{Enter}`)
+    const best = await screen.findByRole('button', { name: /Use House Wiring.*99% match/ }, PREVIEW_WAIT)
+    await user.click(best)
+    expect(screen.queryByRole('list', { name: 'Your skills waiting to be saved' })).not.toBeInTheDocument()
+    await user.click(within(input.closest('form')!).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(body).toEqual({ skill_input: [], skill_ids: [2] }))
+  })
+
+  it('lets the worker decline even an exact match and undo before sending only the original phrase for review', async () => {
+    const user = userEvent.setup()
+    const existing = { id: 8, name: 'Panel Wiring', subcategory: 'Electrical' }
+    let body: unknown = null
+    server.use(
+      http.get(`${API_ROOT}/profiles/worker/me/`, () => HttpResponse.json(buildWorkerProfileFixture({ skills: [existing] }))),
+      http.post(`${API_ROOT}/taxonomy/infer-job-category/`, () => HttpResponse.json({
+        matched_terms: [{
+          term: 'House Wiring', source: 'required_skill', skill_id: 2, skill_name: 'House Wiring',
+          category_name: 'Construction', subcategory_name: 'Electrical', method: 'exact_name',
+          confidence: 100, is_confident_match: true, suggestions: [],
+        }],
+        suggested_terms: [],
+      })),
+      http.patch(`${API_ROOT}/profiles/worker/me/`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json(buildWorkerProfileFixture({ skills: [existing], unmatched_terms: ['House Wiring'] }))
+      }),
+    )
+    renderWithProviders(<WorkerProfile />)
+    const input = await screen.findByLabelText('Your skills')
+    await user.type(input, 'House Wiring{Enter}')
+    const decline = () => screen.findByRole('button', { name: 'Not the job I was looking for' }, PREVIEW_WAIT)
+    await user.click(await decline())
+    expect(screen.queryByRole('button', { name: /Use House Wiring/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Cancel review for House Wiring' }))
+    await user.click(await decline())
+    expect(body).toBeNull()
+    await user.click(within(input.closest('form')!).getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Review request recorded')).toBeVisible()
+    expect(body).toEqual({ skill_input: [], skill_ids: [8], skill_review_input: ['House Wiring'] })
+  })
+
+  it('shows an opt-out for an unknown phrase and clears old results when chips change', async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.get(`${API_ROOT}/profiles/worker/me/`, () => HttpResponse.json(buildWorkerProfileFixture({ skills: [] }))),
+      http.post(`${API_ROOT}/taxonomy/infer-job-category/`, () =>
+        HttpResponse.json({ matched_terms: [], suggested_terms: [] }),
+      ),
+    )
+    renderWithProviders(<WorkerProfile />)
+    const input = await screen.findByLabelText('Your skills')
+    await user.type(input, 'unknown trade{Enter}')
+    const choices = await screen.findByRole('region', { name: 'Skill matches for unknown trade' }, PREVIEW_WAIT)
+    expect(choices).toHaveTextContent('No close match')
+    expect(within(choices).getByRole('button', { name: 'Not the job I was looking for' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Remove unknown trade' }))
+    expect(choices).not.toBeInTheDocument()
+  })
+
+  it('displays the throttle message, keeps the phrase and offers an explicit retry', async () => {
+    const user = userEvent.setup()
+    let calls = 0
+    server.use(
+      http.get(`${API_ROOT}/profiles/worker/me/`, () => HttpResponse.json(buildWorkerProfileFixture({ skills: [] }))),
+      http.post(`${API_ROOT}/taxonomy/infer-job-category/`, () => {
+        calls += 1
+        if (calls === 1) return HttpResponse.json({ detail: 'Try again in 30 seconds.' }, { status: 429 })
+        return HttpResponse.json({ matched_terms: [], suggested_terms: [] })
+      }),
+    )
+    renderWithProviders(<WorkerProfile />)
+    const input = await screen.findByLabelText('Your skills')
+    await user.type(input, 'wiring ghar{Enter}')
+    const alert = await screen.findByRole('alert', {}, PREVIEW_WAIT)
+    expect(alert).toHaveTextContent('Try again in 30 seconds.')
+    expect(screen.getByRole('button', { name: 'Remove wiring ghar' })).toBeVisible()
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText(/No close match/)).toBeVisible()
+    expect(calls).toBe(2)
+  })
+
+  it('rejects punctuation and numbers while preserving a skill written in Nepali', async () => {
+    const user = userEvent.setup()
+    const save = vi.fn()
+    server.use(
+      http.get(`${API_ROOT}/profiles/worker/me/`, () => HttpResponse.json(buildWorkerProfileFixture({ skills: [] }))),
+      http.patch(`${API_ROOT}/profiles/worker/me/`, () => {
+        save()
+        return HttpResponse.json(buildWorkerProfileFixture())
+      }),
+    )
+    renderWithProviders(<WorkerProfile />)
+    const input = await screen.findByLabelText('Your skills')
+    await user.type(input, 'घर वायरिङ{Enter}123 !!!')
+    await user.click(within(input.closest('form')!).getByRole('button', { name: 'Save' }))
+    expect(input).toHaveAccessibleDescription(/Enter a skill containing at least one letter/i)
+    expect(screen.getByRole('list', { name: 'Your skills waiting to be saved' })).toHaveTextContent('घर वायरिङ')
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it.each(['WIRING   GHAR', 'wiring—ghar!'])('does not save a duplicate draft formatted as %s', async (duplicate) => {
+    const user = userEvent.setup()
+    const save = vi.fn()
+    server.use(
+      http.get(`${API_ROOT}/profiles/worker/me/`, () => HttpResponse.json(buildWorkerProfileFixture({ skills: [] }))),
+      http.patch(`${API_ROOT}/profiles/worker/me/`, () => {
+        save()
+        return HttpResponse.json(buildWorkerProfileFixture())
+      }),
+    )
+    renderWithProviders(<WorkerProfile />)
+    const input = await screen.findByLabelText('Your skills')
+    await user.type(input, 'wiring ghar{Enter}' + duplicate)
+    await user.click(within(input.closest('form')!).getByRole('button', { name: 'Save' }))
+    expect(screen.getByText('You already added that skill.')).toBeVisible()
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('expands a matched skill to show taxonomy, score, and alternative matches', async () => {
@@ -594,7 +847,7 @@ describe('WorkerProfile', () => {
     await user.click(within(skillsForm).getByRole('button', { name: 'Save' }))
 
     const reviewButton = await screen.findByRole('button', {
-      name: 'Remove this match and send original for review',
+      name: 'Not the job I was looking for',
     })
     await user.click(reviewButton)
     const queuedReview = screen.getByRole('status', {
@@ -661,7 +914,7 @@ describe('WorkerProfile', () => {
     await user.click(within(skillsForm).getByRole('button', { name: 'Save' }))
     await user.click(
       await screen.findByRole('button', {
-        name: 'Remove this match and send original for review',
+        name: 'Not the job I was looking for',
       }),
     )
     await user.click(within(skillsForm).getByRole('button', { name: 'Save' }))
@@ -721,7 +974,7 @@ describe('WorkerProfile', () => {
 
     await user.click(
       await screen.findByRole('button', {
-        name: 'Remove this match and send original for review',
+        name: 'Not the job I was looking for',
       }),
     )
     const skillsForm = screen.getByLabelText('Your skills').closest('form') as HTMLFormElement
@@ -869,7 +1122,7 @@ describe('WorkerProfile', () => {
 
     await user.click(
       await screen.findByRole('button', {
-        name: 'Remove this match and send original for review',
+        name: 'Not the job I was looking for',
       }),
     )
     const queuedReview = screen.getByRole('status', {

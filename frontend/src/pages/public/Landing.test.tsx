@@ -89,7 +89,7 @@ describe('Landing', () => {
     const exampleGroup = screen.getByRole('group', { name: /illustrative only, not live data/i })
     expect(within(exampleGroup).getByText('Example')).toBeInTheDocument()
     expect(within(exampleGroup).getByText('4/5 required skills')).toBeInTheDocument()
-    expect(within(exampleGroup).getByText('2.4 km away')).toBeInTheDocument()
+    expect(within(exampleGroup).getByText('2.4 km by road')).toBeInTheDocument()
     expect(within(exampleGroup).getByText('Available tomorrow')).toBeInTheDocument()
   })
 
@@ -170,6 +170,9 @@ describe('Landing', () => {
     renderLanding()
 
     expect(screen.getByText('What a match looks like')).toBeInTheDocument()
+    expect(screen.getByText('2.4 km by road · about 8 minutes without traffic')).toBeInTheDocument()
+    expect(screen.getByText(/A road distance is shown only when it is known/)).toBeInTheDocument()
+    expect(screen.queryByText(/km away|straight line/)).not.toBeInTheDocument()
     // "Example" appears twice by design — the hero's illustrative chip
     // group and this section's own label — both genuinely labeled, not a
     // collision to fix.

@@ -17,9 +17,10 @@ realistic data by `python manage.py seed_demo` (see
 - Worker and employer profile CRUD, PAN/VAT format validation.
 - Auto-generated worker CV (deterministic, template-based HTML + PDF).
 - Structured taxonomy (categories, subcategories, standardized skills,
-  English/Romanized-Nepali aliases) and the skill-normalization pipeline
-  (preprocessing -> exact name -> exact alias -> RapidFuzz fuzzy fallback
-  -> unmatched-term storage for admin review).
+  English/Romanized-Nepali aliases), order-independent token matching,
+  ranked manual choices and an admin review queue. The public skills API
+  searches both names and aliases with `?search=` and an optional
+  `subcategory` filter.
 - Job-post CRUD with required/preferred skills stored separately,
   active/closed status, employer-ownership permissions.
 - Worker-to-job and job-to-worker filtering (category, subcategory,
@@ -58,10 +59,6 @@ realistic data by `python manage.py seed_demo` (see
 - **List endpoints have no pagination** (job browsing, worker candidates,
   application lists). Fine at demo scale; would need addressing before a
   large production dataset.
-- **Taxonomy search/browse** covers category/subcategory/skill listing and
-  a nested tree, but there is no free-text search across skill aliases from
-  the API (only from the normalization service internally, and from the
-  Django admin's search fields).
 - **Production throttling** has a safe in-process DRF baseline, but limits
   are per Gunicorn process and reset on restart. A public system still needs
   authoritative login/register limiting at the hosting edge.

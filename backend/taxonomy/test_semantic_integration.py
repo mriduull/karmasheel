@@ -20,7 +20,7 @@ from taxonomy.embeddings.errors import EmbeddingModelUnavailableError
 from taxonomy.embeddings.index import build_index, load_index
 from taxonomy.groq_provider import GroqProvider
 from taxonomy.models import (
-    Category, EscoDatasetRelease, EscoISCOGroup, EscoOccupation, EscoSkill, SkillTag, Subcategory,
+    Category, EscoDatasetRelease, EscoISCOGroup, EscoOccupation, EscoSkill, SkillAlias, SkillTag, Subcategory,
 )
 from taxonomy.nlp_provider import NLPUnavailableError
 from taxonomy.nlp_schemas import (
@@ -87,7 +87,9 @@ class Encoder:
         return np.array([self.vectors.get(NEAREST.get(text), other) for text in texts], dtype=np.float32)
 
 
-class SemanticIntegrationTests(TestCase):
+class SemanticIndexTestCase(TestCase):
+    """Synthetic taxonomy, indexes and encoder."""
+
     @classmethod
     def setUpTestData(cls):
         subcategory = Subcategory.objects.create(category=Category.objects.create(name="Work"), name="General")
@@ -132,6 +134,53 @@ class SemanticIntegrationTests(TestCase):
     def names(self, result, key="local_skill_suggestions"):
         return [item["name"] for item in result[key]]
 
+
+class SharedNameTests(SemanticIndexTestCase):
+    """A name of two skills assigns neither, but denying it still holds both back."""
+
+    def setUp(self):
+        super().setUp()
+        for name, phrase in (("Pipe Fitting", "पुर्\u200dयाउने काम"), ("Leak Repair", "पुर्याउने काम")):
+            SkillAlias.objects.create(skill=self.skills[name], phrase=phrase, language=SkillAlias.Language.NEPALI)
+
+    def test_claimed_and_denied(self):
+        for name in ("Pipe Fitting", "Leak Repair"):
+            with self.subTest(name):
+                claimed = self.analyze("म पुर्याउने काम गर्छु", Provider([skill("पुर्याउने काम")]))
+                self.assertEqual(self.names(claimed), [])
+                self.assertIn("पुर्याउने काम", claimed["unresolved_terms"])
+                # The denied name may mean the skill that the other claim leads to.
+                claim, denial = skill(name.lower()), skill("deliver", "पुर्याउने काम", negated=True)
+                for skills in ([claim, denial], [denial, claim]):
+                    denied = self.analyze(f"I do {name.lower()} but I cannot deliver", Provider(skills))
+                    self.assertEqual(self.names(denied), [], denied)
+
+
+class NepaliPassageTests(SemanticIndexTestCase):
+    """An alias in Devanagari may only answer queries in Devanagari."""
+
+    def test_english_queries_do_not_see_nepali_passages(self):
+        phrase, english = "नेपाली खाना पकाउने", "cook Nepali food"
+        before = semantic_candidates.retrieve_skill_candidates([(english, english)])
+        alias = "अर्को काम"
+        other = next(record for name, record in self.skills.items() if name != "Nepali Cuisine Cooking")
+        SkillAlias.objects.create(skill=other, phrase=alias, language=SkillAlias.Language.NEPALI)
+        # The alias passage is the perfect answer to both queries.
+        wanted = self.encoder.embed_queries([english])[0]
+        documents = build_local_skill_corpus()
+        build_index(
+            corpus_type="local_skill", documents=documents, config=EmbeddingConfig.from_settings(),
+            vectors=np.array([wanted if d.text == alias else self.vectors[d.display_name] for d in documents]),
+            taxonomy_or_esco_release="local",
+        )
+        semantic_candidates.reset_cache()
+        self.assertEqual(semantic_candidates.retrieve_skill_candidates([(english, english)]), before)
+        with patch.object(self.encoder, "embed_queries", side_effect=lambda texts: np.array([wanted] * len(texts))):
+            _, [found] = semantic_candidates.retrieve_skill_candidates([(phrase, english)])
+        self.assertIn(other, found.local)
+
+
+class SemanticIntegrationTests(SemanticIndexTestCase):
     # -- resolution --------------------------------------------------------
 
     def test_nepali_food_cooking_resolves_to_the_local_skill(self):

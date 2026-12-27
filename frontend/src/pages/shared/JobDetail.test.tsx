@@ -9,7 +9,7 @@ import { axe } from 'jest-axe'
 import { server } from '@/test/msw/server'
 import { API_ROOT } from '@/test/msw/handlers'
 import { createTestQueryClient, resetAuthStore, setAuthenticatedUser } from '@/test/utils'
-import { buildApplicationFixture, buildJobFixture } from '@/test/fixtures'
+import { buildApplicationFixture, buildEmployerJobFixture, buildJobFixture } from '@/test/fixtures'
 import { JobDetail } from './JobDetail'
 
 const WORKER_USER = {
@@ -18,6 +18,15 @@ const WORKER_USER = {
   email: 'electrician@example.com',
   phone_number: '9811100011',
   role: 'WORKER' as const,
+  is_contact_verified: true,
+}
+
+const EMPLOYER_USER = {
+  id: 2,
+  username: 'demo_employer_verified',
+  email: 'employer@example.com',
+  phone_number: '9811100022',
+  role: 'EMPLOYER' as const,
   is_contact_verified: true,
 }
 
@@ -205,6 +214,61 @@ describe('JobDetail', () => {
     expect(await screen.findByText('You applied to this job.')).toBeInTheDocument()
     expect(screen.getByText('Shortlisted')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['VERIFIED', 'Verified employer'],
+    ['PENDING', 'Verification pending'],
+    ['UNVERIFIED', 'Not yet verified'],
+    ['REJECTED', 'Verification not approved'],
+  ] as const)('renders for the employer who owns the job, with status %s', async (status, label) => {
+    setAuthenticatedUser(EMPLOYER_USER)
+    server.use(
+      http.get(`${API_ROOT}/jobs/5/`, () =>
+        HttpResponse.json(buildEmployerJobFixture({ id: 5, employer_verification_status: status })),
+      ),
+    )
+
+    renderJobDetail('/jobs/5')
+
+    expect(await screen.findByText('Kathmandu Home Services Pvt. Ltd.')).toBeInTheDocument()
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument()
+  })
+
+  it('renders a closed job for the employer who owns it', async () => {
+    setAuthenticatedUser(EMPLOYER_USER)
+    server.use(
+      http.get(`${API_ROOT}/jobs/5/`, () =>
+        HttpResponse.json(buildEmployerJobFixture({ id: 5, status: 'CLOSED' })),
+      ),
+    )
+
+    renderJobDetail('/jobs/5')
+
+    expect(await screen.findByText('Closed')).toBeInTheDocument()
+    expect(screen.getByText('Verified employer')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['403', () => HttpResponse.json({ detail: 'Not allowed.' }, { status: 403 })],
+    ['500', () => new HttpResponse('<h1>Server Error</h1>', { status: 500 })],
+    ['a network failure', () => HttpResponse.error()],
+  ])('shows an error with a retry, which then loads the job, after %s', async (_name, failure) => {
+    let calls = 0
+    server.use(
+      http.get(`${API_ROOT}/jobs/5/`, () => {
+        calls += 1
+        return calls === 1 ? failure() : HttpResponse.json(buildJobFixture({ id: 5 }))
+      }),
+    )
+
+    const user = userEvent.setup()
+    renderJobDetail('/jobs/5')
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /retry|try again/i }))
+    expect(await screen.findByText('Verified employer')).toBeInTheDocument()
   })
 
   it('has no automatically-detectable accessibility violations', async () => {

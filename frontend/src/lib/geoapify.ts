@@ -1,3 +1,5 @@
+import type { TFunction } from 'i18next'
+import { UNNAMED_PLACE } from './address'
 import type { LocationSearchResult } from '@/types/location'
 
 /**
@@ -36,6 +38,10 @@ export const GEOAPIFY_TILE_URL_TEMPLATE =
   'https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey={apiKey}'
 
 const RESULT_LIMIT = 5
+
+/** Rounds to 0.1° (about 11 km). The map often opens on a saved home, and
+ * ranking suggestions by proximity needs only the general area. */
+const coarse = (coordinate: number) => Number(coordinate.toFixed(1))
 
 function apiKey(): string | undefined {
   return import.meta.env.VITE_GEOAPIFY_API_KEY as string | undefined
@@ -107,7 +113,7 @@ function toSearchResult(props: Record<string, unknown>): LocationSearchResult | 
 
   const formatted = asString(props.formatted) ?? ''
   const primaryLabel =
-    asString(props.name) ?? asString(props.address_line1) ?? asString(props.street) ?? (formatted || 'Unnamed place')
+    asString(props.name) ?? asString(props.address_line1) ?? asString(props.street) ?? (formatted || UNNAMED_PLACE)
   const secondaryLabel =
     asString(props.address_line2) ??
     [asString(props.city) ?? asString(props.county), asString(props.state), asString(props.country)]
@@ -126,8 +132,8 @@ function toSearchResult(props: Record<string, unknown>): LocationSearchResult | 
 
 export interface SearchPlacesOptions {
   signal: AbortSignal
-  /** Biases results toward this point (typically the map's current
-   * center) without excluding the rest of Nepal. Defaults to the
+  /** Biases results toward the general area of this point (typically the
+   * map's current center; rounded before it is sent) without excluding the rest of Nepal. Defaults to the
    * Kathmandu Valley. */
   bias?: { latitude: number; longitude: number }
 }
@@ -142,15 +148,16 @@ export async function searchPlaces(query: string, options: SearchPlacesOptions):
   const trimmed = query.trim()
   if (trimmed.length < 3) return []
 
-  const bias = options.bias ?? NEPAL_DEFAULT_CENTER
-  const cacheKey = `${trimmed.toLowerCase()}|${bias.latitude.toFixed(2)},${bias.longitude.toFixed(2)}`
+  const { latitude, longitude } = options.bias ?? NEPAL_DEFAULT_CENTER
+  const bias = `proximity:${coarse(longitude)},${coarse(latitude)}`
+  const cacheKey = `${trimmed.toLowerCase()}|${bias}`
   const cached = searchCache.get(cacheKey)
   if (cached) return cached
 
   const params = new URLSearchParams({
     text: trimmed,
     filter: 'countrycode:np',
-    bias: `proximity:${bias.longitude},${bias.latitude}`,
+    bias,
     limit: String(RESULT_LIMIT),
     format: 'json',
   })
@@ -203,20 +210,17 @@ export async function reverseGeocode(
 
 /** Never exposes the raw Geoapify/network error to the UI — every
  * message here is plain language, safe to show directly. */
-export function toFriendlyGeoapifyMessage(error: unknown): string {
+export function toFriendlyGeoapifyMessage(error: unknown, t: TFunction): string {
   if (error instanceof GeoapifyError) {
     switch (error.kind) {
       case 'missing_key':
       case 'auth':
-        return 'Location search is not available right now.'
+        return t('location.searchError.unavailable')
       case 'quota':
-        return 'Location search is busy right now — please try again shortly.'
+        return t('location.searchError.busy')
       case 'network':
-        return 'Could not reach location search. You can still choose a point on the map.'
-      case 'invalid_response':
-      case 'unknown':
-        return 'We could not complete that location search.'
+        return t('location.searchError.unreachable')
     }
   }
-  return 'We could not complete that location search.'
+  return t('location.searchError.failed')
 }

@@ -28,6 +28,7 @@
         if (payload.detail) return readableError(payload.detail);
 
         return Object.entries(payload)
+            .filter(([field]) => field !== "localization") // Codes for translated clients.
             .map(([field, value]) => `${humanize(field)}: ${readableError(value)}`)
             .join(" ");
     }

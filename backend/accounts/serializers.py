@@ -1,17 +1,42 @@
-import re
+import unicodedata
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from rest_framework import serializers
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.serializers import (
+    TokenObtainPairSerializer,
+    TokenRefreshSerializer,
+)
 
+from config.api_messages import message
 from profiles.models import EmployerProfile, WorkerProfile
+
+from .tokens import ValidatedRefreshToken
 
 
 User = get_user_model()
-FULL_NAME_PATTERN = re.compile(r"^[A-Za-z\s]+$")
+MAX_FULL_NAME_LENGTH = User._meta.get_field("first_name").max_length
+NAME_PUNCTUATION = " -.'\u2019"
+# Nepali and other Indic spellings use these invisible characters inside words.
+NAME_JOINERS = "\u200c\u200d"
+
+
+def is_personal_name(value):
+    """Letters of any script with their combining marks, plus common name
+    punctuation. Keep in step with frontend/src/validation/auth.ts."""
+    in_word = has_letter = False
+    for char in value:
+        category = unicodedata.category(char)
+        if category.startswith("L"):
+            in_word = has_letter = True
+        elif char in NAME_PUNCTUATION:
+            in_word = False
+        elif not (in_word and (category.startswith("M") or char in NAME_JOINERS)):
+            return False
+    return has_letter
 
 
 class CurrentUserSerializer(serializers.ModelSerializer):
@@ -44,7 +69,9 @@ class PhoneOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
     def validate(self, attrs):
         identifier = attrs.get(self.username_field)
 
-        if identifier:
+        # An existing username always keeps working, even if it looks like
+        # another account's phone number.
+        if identifier and not User.objects.filter(username=identifier).exists():
             user = User.objects.filter(phone_number=identifier).first()
             if user is not None:
                 attrs[self.username_field] = user.get_username()
@@ -52,10 +79,26 @@ class PhoneOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
         return super().validate(attrs)
 
 
+class RefreshSerializer(TokenRefreshSerializer):
+    """Exchange a refresh token, refusing malformed ones with HTTP 401."""
+
+    token_class = ValidatedRefreshToken
+
+    def validate(self, attrs):
+        try:
+            return super().validate(attrs)
+        except User.DoesNotExist as error:
+            # The account was deleted after the token was issued. Answer as for
+            # a disabled account.
+            raise AuthenticationFailed(
+                self.error_messages["no_active_account"], "no_active_account"
+            ) from error
+
+
 class RegisterSerializer(serializers.ModelSerializer):
     """Register a worker or employer account."""
 
-    full_name = serializers.CharField(write_only=True, max_length=150)
+    full_name = serializers.CharField(write_only=True, max_length=MAX_FULL_NAME_LENGTH)
 
     password = serializers.CharField(
         write_only=True,
@@ -87,20 +130,23 @@ class RegisterSerializer(serializers.ModelSerializer):
     def validate_phone_number(self, value):
         if len(value) != 10 or not value.isascii() or not value.isdecimal():
             raise serializers.ValidationError(
-                "Phone number must contain exactly 10 digits."
+                message("phone_digits")
             )
 
         return value
 
     def validate_full_name(self, value):
-        normalized = " ".join(value.split())
+        normalized = " ".join(unicodedata.normalize("NFC", value).split())
 
-        if not normalized:
-            raise serializers.ValidationError("Full name is required.")
-
-        if not FULL_NAME_PATTERN.fullmatch(normalized):
+        if not is_personal_name(normalized):
             raise serializers.ValidationError(
-                "Name should only contain letters and spaces."
+                message("name_characters")
+            )
+
+        # Normalizing can lengthen some Devanagari letters.
+        if len(normalized) > MAX_FULL_NAME_LENGTH:
+            raise serializers.ValidationError(
+                message("name_too_long", max_length=MAX_FULL_NAME_LENGTH)
             )
 
         return normalized

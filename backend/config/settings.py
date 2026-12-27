@@ -72,7 +72,7 @@ if not DEBUG:
 # explicitly listed in the environment are permitted.
 CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS")
 CORS_URLS_REGEX = r"^/api/.*$"
-CORS_EXPOSE_HEADERS = ["Content-Disposition"]
+CORS_EXPOSE_HEADERS = ["Content-Disposition", "Retry-After"]
 CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
 
 
@@ -110,6 +110,13 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": (
         "rest_framework.permissions.IsAuthenticated",
     ),
+    # Adds message codes, so that clients can translate errors.
+    "EXCEPTION_HANDLER": "config.api_errors.exception_handler",
+}
+
+SIMPLE_JWT = {
+    # Also checks the user id and expiry claims; see accounts/tokens.py.
+    "AUTH_TOKEN_CLASSES": ("accounts.tokens.ValidatedAccessToken",),
 }
 
 MIDDLEWARE = [
@@ -119,11 +126,13 @@ MIDDLEWARE = [
     # to every response, including error responses.
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
+    'config.admin_language.AdminLanguageMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'config.middleware.TaxonomyResponseMiddleware',
 ]
 
 if not DEBUG:
@@ -136,7 +145,7 @@ ROOT_URLCONF = 'config.urls'
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [],
+        'DIRS': [BASE_DIR / 'templates'],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
@@ -211,6 +220,10 @@ TIME_ZONE = 'UTC'
 
 USE_I18N = True
 
+# Only the administration is translated by Django. See config/admin_language.py.
+LANGUAGES = [("en", "English"), ("ne", "नेपाली")]
+LOCALE_PATHS = [BASE_DIR / "locale"]
+
 USE_TZ = True
 
 
@@ -246,6 +259,13 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", not DEBUG)
 SESSION_COOKIE_SECURE = env_bool("DJANGO_SESSION_COOKIE_SECURE", not DEBUG)
 CSRF_COOKIE_SECURE = env_bool("DJANGO_CSRF_COOKIE_SECURE", not DEBUG)
+# The language of the administration. Not a secret, and not tied to the login.
+LANGUAGE_COOKIE_NAME = "admin_language"
+LANGUAGE_COOKIE_PATH = "/admin/"
+LANGUAGE_COOKIE_AGE = 60 * 60 * 24 * 365
+LANGUAGE_COOKIE_SECURE = SESSION_COOKIE_SECURE
+LANGUAGE_COOKIE_HTTPONLY = True
+LANGUAGE_COOKIE_SAMESITE = "Lax"
 SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_SECURE_HSTS_SECONDS", "0" if DEBUG else "3600"))
 SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool("DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS", False)
 SECURE_HSTS_PRELOAD = env_bool("DJANGO_SECURE_HSTS_PRELOAD", False)
@@ -254,16 +274,39 @@ SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 X_FRAME_OPTIONS = "DENY"
 
 
-# Baseline API throttling for production. This is defense in depth; a public
-# deployment should also rate-limit login/register at its edge proxy.
-if not DEBUG and env_bool("DJANGO_API_THROTTLING", True):
-    REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] = (
-        "rest_framework.throttling.AnonRateThrottle",
-        "rest_framework.throttling.UserRateThrottle",
-    )
+# Scoped DRF throttles run after authentication and before expensive matching.
+# Keep the existing production-wide limits in addition to the narrower scopes.
+def env_rate(name, default):
+    value = os.getenv(name, default).strip()
+    count, _, period = value.partition("/")
+    if not count.isdecimal() or int(count) < 1 or period not in {
+        "s", "sec", "second", "m", "min", "minute", "h", "hour", "d", "day",
+    }:
+        raise ImproperlyConfigured(f"{name} must be a positive rate such as 60/min.")
+    return value
+
+
+# Ignore client-supplied X-Forwarded-For unless a trusted proxy count is set.
+proxy_count = os.getenv("API_NUM_PROXIES", "0").strip()
+if not proxy_count.isdecimal():
+    raise ImproperlyConfigured("API_NUM_PROXIES must be a nonnegative integer.")
+REST_FRAMEWORK["NUM_PROXIES"] = int(proxy_count)
+
+if env_bool("DJANGO_API_THROTTLING", True):
+    throttle_classes = ("rest_framework.throttling.ScopedRateThrottle",)
+    if not DEBUG:
+        throttle_classes += (
+            "rest_framework.throttling.AnonRateThrottle",
+            "rest_framework.throttling.UserRateThrottle",
+        )
+    REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] = throttle_classes
     REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
-        "anon": os.getenv("API_ANON_RATE", "60/min"),
-        "user": os.getenv("API_USER_RATE", "600/min"),
+        "anon": env_rate("API_ANON_RATE", "60/min"),
+        "user": env_rate("API_USER_RATE", "600/min"),
+        "skill_search": env_rate("API_SKILL_SEARCH_RATE", "90/min"),
+        "skill_inference": env_rate("API_SKILL_INFERENCE_RATE", "30/min"),
+        "skill_analysis": env_rate("API_SKILL_ANALYSIS_RATE", "6/min"),
+        "skill_review": env_rate("API_SKILL_REVIEW_RATE", "20/min"),
     }
 
 
@@ -303,12 +346,17 @@ LOGGING = {
 
 # CV PDF renderer. ``auto`` prefers WeasyPrint on Unix-like deployment
 # environments and a locally installed Chromium browser on Windows, then
-# falls back to the portable styled ReportLab renderer.
+# falls back to the portable styled ReportLab renderer. That one cannot show
+# Nepali, so a CV that needs it is refused instead.
 CV_PDF_ENGINE = os.getenv("CV_PDF_ENGINE", "auto").strip().lower()
 if CV_PDF_ENGINE not in {"auto", "basic", "browser", "weasyprint"}:
     raise ImproperlyConfigured(
         "CV_PDF_ENGINE must be one of: auto, basic, browser, weasyprint."
     )
+# A browser is too large an attack surface for a production CV renderer.
+CV_PDF_ALLOW_BROWSER = DEBUG
+if CV_PDF_ENGINE == "browser" and not CV_PDF_ALLOW_BROWSER:
+    raise ImproperlyConfigured("CV_PDF_ENGINE=browser is for development only.")
 
 
 # Skill-normalization service (Week 2)
@@ -405,6 +453,9 @@ if GROQ_NLP["MAX_RETRIES"] != 0:
 # recommendation ranking does not use it. See docs/E5_SEMANTIC_RETRIEVAL.md.
 EMBEDDINGS = {
     "ENABLED": env_bool("EMBEDDINGS_ENABLED", False),
+    # Load the model and indexes in the background when a server process starts.
+    # Has no effect unless ENABLED is true. See taxonomy/semantic_warmup.py.
+    "PRELOAD": env_bool("EMBEDDINGS_PRELOAD", False),
     "MODEL_ID": os.getenv("EMBEDDINGS_MODEL_ID", "intfloat/multilingual-e5-small").strip(),
     # Pinned revision (commit hash) on the official model repository, recorded
     # 2026-12-19. Override via EMBEDDINGS_MODEL_REVISION for a verified update.
@@ -420,6 +471,55 @@ EMBEDDINGS = {
     "MODEL_CACHE_DIR": os.getenv("EMBEDDINGS_MODEL_CACHE_DIR", "").strip(),
     "INDEX_DIR": os.getenv("EMBEDDINGS_INDEX_DIR", str(BASE_DIR / "var" / "embeddings_index")).strip(),
 }
+
+# Phase 3B: road distances from Geoapify (recommendations/geoapify_routing.py
+# and geoapify_matrix.py, see docs/GEOAPIFY_ROUTING.md).
+# Nothing in the application uses them yet. The key is separate from the public
+# VITE_GEOAPIFY_API_KEY of the frontend.
+GEOAPIFY_ROUTING = {
+    "ENABLED": env_bool("GEOAPIFY_ROUTING_ENABLED", False),
+    # Not stripped: the adapters refuse a key with spaces or invisible characters.
+    "API_KEY": os.getenv("GEOAPIFY_ROUTING_API_KEY", ""),
+    "TIMEOUT_SECONDS": float(os.getenv("GEOAPIFY_ROUTING_TIMEOUT_SECONDS", "10")),
+    # Origins x destinations in one matrix. Geoapify itself allows 1000.
+    "MATRIX_MAX_PAIRS": int(os.getenv("GEOAPIFY_MATRIX_MAX_PAIRS", "100")),
+}
+if not 0 < GEOAPIFY_ROUTING["TIMEOUT_SECONDS"] <= 60:
+    raise ImproperlyConfigured("GEOAPIFY_ROUTING_TIMEOUT_SECONDS must be above 0 and at most 60.")
+if not 1 <= GEOAPIFY_ROUTING["MATRIX_MAX_PAIRS"] <= 1000:
+    raise ImproperlyConfigured("GEOAPIFY_MATRIX_MAX_PAIRS must be from 1 to 1000.")
+
+# Phase 3C.2: cache and internal limits in front of Geoapify
+# (recommendations/route_service.py). The limits are ours, not those of Geoapify.
+ROUTE_SERVICE = {
+    # Makes the cache keys, so that stored rows do not reveal places. Used only here.
+    "HMAC_KEY": os.getenv("ROUTE_CACHE_HMAC_KEY", ""),
+    "ROUTE_TTL_SECONDS": int(os.getenv("ROUTE_CACHE_TTL_SECONDS", str(7 * 24 * 3600))),
+    "NO_ROUTE_TTL_SECONDS": int(os.getenv("ROUTE_CACHE_NO_ROUTE_TTL_SECONDS", "3600")),
+    "CREDITS_PER_DAY": int(os.getenv("ROUTE_CREDITS_PER_DAY", "2000")),
+    # The part of these that searches from an entered place may use. Not in addition.
+    "VISITOR_CREDITS_PER_DAY": int(os.getenv("ROUTE_VISITOR_CREDITS_PER_DAY", "200")),
+    "REQUESTS_PER_SECOND": int(os.getenv("ROUTE_REQUESTS_PER_SECOND", "2")),
+    "MAX_CONCURRENT_REQUESTS": int(os.getenv("ROUTE_MAX_CONCURRENT_REQUESTS", "2")),
+}
+if ROUTE_SERVICE["HMAC_KEY"] and (
+    len(ROUTE_SERVICE["HMAC_KEY"]) < 32
+    or ROUTE_SERVICE["HMAC_KEY"] in (SECRET_KEY, GEOAPIFY_ROUTING["API_KEY"])
+):
+    raise ImproperlyConfigured("ROUTE_CACHE_HMAC_KEY must be a separate secret of at least 32 characters.")
+if min(value for name, value in ROUTE_SERVICE.items() if name != "HMAC_KEY") < 1:
+    raise ImproperlyConfigured("The ROUTE_* limits and cache times must be at least 1.")
+if ROUTE_SERVICE["VISITOR_CREDITS_PER_DAY"] > 200:
+    raise ImproperlyConfigured("ROUTE_VISITOR_CREDITS_PER_DAY must be at most 200, the approved ceiling.")
+
+# Phase 3E: recommendations, advice and browsing by road (recommendations/ranking.py, see
+# docs/ROAD_MATCHING_INTEGRATION.md). It changes the format of responses, so it
+# stays off until the frontend can read it.
+ROAD_MATCHING_ENABLED = env_bool("ROAD_MATCHING_ENABLED", False)
+
+# Read only by "manage.py test": keeps tests away from live AI providers and the
+# internet whatever .env enables. See config/offline_tests.py.
+TEST_RUNNER = "config.offline_tests.OfflineTestRunner"
 
 # Explainable hybrid recommendation engine (Week 4)
 # All component weights live here rather than as magic numbers in

@@ -1,5 +1,6 @@
+import { useTranslation } from 'react-i18next'
 import type { WorkType } from '@/types/job'
-import { formatWorkType } from '@/lib/formatters'
+import { useFormatters } from '@/lib/useFormatters'
 
 interface WorkTypeSelectProps {
   value: WorkType | null
@@ -11,10 +12,13 @@ interface WorkTypeSelectProps {
 const WORK_TYPES: WorkType[] = ['FULL_TIME', 'PART_TIME', 'CONTRACT', 'ONE_TIME']
 
 export function WorkTypeSelect({ value, onChange }: WorkTypeSelectProps) {
+  const { t } = useTranslation()
+  const format = useFormatters()
+
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor="job-filter-work-type" className="text-base font-semibold text-text-primary">
-        Work type
+        {t('match.workType')}
       </label>
       <select
         id="job-filter-work-type"
@@ -22,10 +26,10 @@ export function WorkTypeSelect({ value, onChange }: WorkTypeSelectProps) {
         value={value ?? ''}
         onChange={(event) => onChange(event.target.value ? (event.target.value as WorkType) : null)}
       >
-        <option value="">Any work type</option>
+        <option value="">{t('match.anyWorkType')}</option>
         {WORK_TYPES.map((workType) => (
           <option key={workType} value={workType}>
-            {formatWorkType(workType)}
+            {format.workType(workType)}
           </option>
         ))}
       </select>

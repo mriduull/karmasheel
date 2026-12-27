@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import i18next from '@/i18n'
 import { GeoapifyError, isGeoapifyConfigured, reverseGeocode, searchPlaces, toFriendlyGeoapifyMessage } from './geoapify'
 
 describe('geoapify client', () => {
@@ -42,6 +43,19 @@ describe('geoapify client', () => {
       expect(requestedUrl.searchParams.get('filter')).toBe('countrycode:np')
       expect(requestedUrl.searchParams.get('limit')).toBe('5')
       expect(requestedUrl.searchParams.get('text')).toBe('baneshwor kathmandu')
+    })
+
+    it('sends only the general area of the bias point', async () => {
+      const fetchSpy = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ results: [] }) })
+      vi.stubGlobal('fetch', fetchSpy)
+
+      await searchPlaces('coarse bias query', {
+        signal: new AbortController().signal,
+        bias: { latitude: 27.123456, longitude: 85.987654 },
+      })
+
+      const requestedUrl = new URL(fetchSpy.mock.calls[0][0] as string)
+      expect(requestedUrl.searchParams.get('bias')).toBe('proximity:86,27.1')
     })
 
     it('maps a successful response to LocationSearchResult[]', async () => {
@@ -134,17 +148,18 @@ describe('geoapify client', () => {
   })
 
   describe('reverseGeocode', () => {
-    it('returns the formatted address for a successful lookup', async () => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ results: [{ formatted: 'Baneshwor, Kathmandu, Nepal' }] }),
-        }),
-      )
+    it('returns the formatted address for a successful lookup of the exact point', async () => {
+      const fetchSpy = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ results: [{ formatted: 'Baneshwor, Kathmandu, Nepal' }] }),
+      })
+      vi.stubGlobal('fetch', fetchSpy)
 
       const formatted = await reverseGeocode(27.6938, 85.3355, { signal: new AbortController().signal })
       expect(formatted).toBe('Baneshwor, Kathmandu, Nepal')
+      const requestedUrl = new URL(fetchSpy.mock.calls[0][0] as string)
+      expect(requestedUrl.searchParams.get('lat')).toBe('27.6938')
+      expect(requestedUrl.searchParams.get('lon')).toBe('85.3355')
     })
 
     it('throws when no result has a formatted address', async () => {
@@ -167,7 +182,10 @@ describe('geoapify client', () => {
         'unknown',
       ]
       for (const kind of kinds) {
-        const message = toFriendlyGeoapifyMessage(new GeoapifyError(kind, 'raw internal detail'))
+        const message = toFriendlyGeoapifyMessage(
+          new GeoapifyError(kind, 'raw internal detail'),
+          i18next.t,
+        )
         expect(message).not.toContain('raw internal detail')
       }
     })

@@ -1,8 +1,9 @@
 import { useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createApplication } from '@/api/endpoints/applications'
-import { ApiError, toBannerMessage } from '@/api/errors'
+import { ApiError, fieldMessage, toBannerMessage } from '@/api/errors'
 import { useAuthStore } from '@/state/authStore'
 import { useMyApplications, MY_APPLICATIONS_QUERY_KEY } from '@/hooks/useMyApplications'
 import { Button } from '@/components/primitives/Button'
@@ -10,6 +11,7 @@ import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { SkeletonBlock } from '@/components/primitives/SkeletonBlock'
 import { ApplicationStatusChip } from './ApplicationStatusChip'
 import type { PublicJobPost } from '@/types/job'
+import type { LocalizedText } from '@/i18n/messages'
 
 interface ApplyPanelProps {
   job: PublicJobPost
@@ -24,11 +26,12 @@ interface ApplyPanelProps {
  *   and on whether `GET /api/applications/` already contains this job.
  */
 export function ApplyPanel({ job }: ApplyPanelProps) {
+  const { t } = useTranslation()
   const user = useAuthStore((state) => state.user)
   const location = useLocation()
   const queryClient = useQueryClient()
   const [note, setNote] = useState('')
-  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [submitError, setSubmitError] = useState<LocalizedText | null>(null)
   const [justApplied, setJustApplied] = useState(false)
 
   const applicationsQuery = useMyApplications({ enabled: user?.role === 'WORKER' })
@@ -47,34 +50,38 @@ export function ApplyPanel({ job }: ApplyPanelProps) {
           // — the backend is the authority here, not our cached list, so
           // resync it rather than trusting whatever we had locally.
           queryClient.invalidateQueries({ queryKey: MY_APPLICATIONS_QUERY_KEY })
-          setSubmitError(error.fieldErrors.job.join(' '))
+          setSubmitError({ text: (t) => fieldMessage(error, 'job', t) ?? '' })
           return
         }
 
         if (error.status === 404) {
-          setSubmitError('We could not find your worker profile. Please try logging in again.')
+          setSubmitError({ text: (t) => t('applications.apply.noProfile') })
           return
         }
 
-        setSubmitError(toBannerMessage(error))
+        setSubmitError({ text: (t) => toBannerMessage(error, t) })
         return
       }
 
-      setSubmitError('Something went wrong — please try again.')
+      setSubmitError({ text: (t) => t('errors.generic') })
     },
   })
 
   if (!user) {
     return (
       <p className="mt-4 text-sm text-text-secondary">
-        <Link
-          to="/login"
-          state={{ from: { pathname: location.pathname } }}
-          className="font-semibold text-brand-primary hover:underline"
-        >
-          Log in as a worker
-        </Link>{' '}
-        to apply.
+        <Trans
+          i18nKey="applications.apply.loginPrompt"
+          components={{
+            page: (
+              <Link
+                to="/login"
+                state={{ from: { pathname: location.pathname } }}
+                className="font-semibold text-brand-primary hover:underline"
+              />
+            ),
+          }}
+        />
       </p>
     )
   }
@@ -86,7 +93,7 @@ export function ApplyPanel({ job }: ApplyPanelProps) {
   if (job.status !== 'ACTIVE') {
     return (
       <p className="mt-4 text-sm text-text-secondary">
-        This job is no longer accepting applications.
+        {t('applications.apply.closed')}
       </p>
     )
   }
@@ -100,13 +107,13 @@ export function ApplyPanel({ job }: ApplyPanelProps) {
   if (existingApplication) {
     return (
       <div className="mt-4 flex flex-col gap-2">
-        <p className="text-sm text-text-secondary">You applied to this job.</p>
+        <p className="text-sm text-text-secondary">{t('applications.apply.already')}</p>
         <ApplicationStatusChip status={existingApplication.status} />
         <Link
           to="/worker/applications"
           className="text-sm font-semibold text-brand-primary hover:underline"
         >
-          View your applications
+          {t('applications.apply.viewYours')}
         </Link>
       </div>
     )
@@ -115,19 +122,19 @@ export function ApplyPanel({ job }: ApplyPanelProps) {
   if (justApplied) {
     return (
       <div role="status" className="mt-4 rounded-md bg-success-bg p-3 text-success-text">
-        <p className="font-semibold">Application sent.</p>
-        <p className="text-sm">The employer will review your application.</p>
+        <p className="font-semibold">{t('applications.apply.sent')}</p>
+        <p className="text-sm">{t('applications.apply.sentBody')}</p>
       </div>
     )
   }
 
   return (
     <div className="mt-4 flex flex-col gap-3">
-      {submitError && <ErrorBanner message={submitError} />}
+      {submitError && <ErrorBanner message={submitError.text(t)} />}
 
       <div className="flex flex-col gap-1">
         <label htmlFor="worker-note" className="text-sm font-semibold text-text-primary">
-          Note to the employer (optional)
+          {t('applications.apply.note')}
         </label>
         <textarea
           id="worker-note"
@@ -143,7 +150,7 @@ export function ApplyPanel({ job }: ApplyPanelProps) {
         onClick={() => applyMutation.mutate()}
         isLoading={applyMutation.isPending}
       >
-        Apply
+        {t('applications.apply.submit')}
       </Button>
     </div>
   )

@@ -1,0 +1,27 @@
+export const nav = {
+  browseJobs: 'Browse Jobs',
+  login: 'Log In',
+  register: 'Register',
+  logout: 'Log out',
+  more: 'More',
+  primary: 'Primary',
+  bottomNavigation: 'Bottom navigation',
+  worker: {
+    dashboard: 'Home',
+    applications: 'Applications',
+    recommendations: 'Recommendations',
+    opportunities: 'Opportunity Advisory',
+    cv: 'CV',
+    ratings: 'Ratings',
+    profile: 'Profile',
+  },
+  employer: {
+    dashboard: 'Home',
+    myJobs: 'My Jobs',
+    profile: 'Profile',
+    postAJob: 'Post a Job',
+    ratings: 'Ratings',
+  },
+  dashboard: 'Dashboard',
+  footerTagline: '{{brand}} — connecting local workers and employers.',
+} as const

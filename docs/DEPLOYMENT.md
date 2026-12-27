@@ -28,48 +28,132 @@ https://app.example.com       React frontend
 https://api.example.com       Django API and admin
 ```
 
-### Recovering the existing Render deployment
-
-The Karmasheel Blueprint in `render.yaml` defines the existing API and
-frontend services and expects a separately managed PostgreSQL instance.
-On Render's Hobby/free setup, the operator can connect either a Render
-PostgreSQL instance or a compatible external PostgreSQL provider.
-
-To preserve the existing service URLs during recovery:
-
-1. Check the original database's status and any available backups before
-   preparing a replacement. Temporarily disable automatic Blueprint sync
-   while coordinating the database and source-branch changes.
-2. Initialize the intended database using its direct connection URL and
-   the release/bootstrap commands in section 3. Keep that URL in a
-   secure process environment during migration and taxonomy seeding.
-3. On the existing Blueprint's settings page, select the intended source
-   branch (`main` after the defense-era integration branch). Review the
-   sync plan and confirm it updates the existing `karmasheel-api` and
-   `karmasheel-frontend` services.
-4. Set the runtime `DATABASE_URL` in the API service's Environment settings
-   and deploy. The Blueprint declares `sync: false` for this credential,
-   which means existing services require the value to be configured in the
-   dashboard. Preserve `DB_SSL_REQUIRED=True` for a TLS database connection.
-5. Check both `/api/health/` and `/api/readiness/`, confirm the taxonomy
-   endpoint returns the seeded data, and complete the staging smoke test
-   in section 6 before enabling automatic deployment again.
-
-The free Render web service uses a process liveness probe. Readiness must
-also be checked after recovery because the API can start while its
-database is unavailable. A replacement database needs a backup strategy
-appropriate to the project's data and retention needs.
-
-For `CV_PDF_ENGINE=weasyprint`, install Pango/Cairo/GDK-Pixbuf in the
-backend image. On Debian/Ubuntu-based hosts:
+For `CV_PDF_ENGINE=weasyprint`, install Pango and HarfBuzz in the backend
+image. On Debian/Ubuntu-based hosts:
 
 ```bash
 apt-get update && apt-get install -y \
-  libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0 libcairo2
+  libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0 \
+  fonts-dejavu-core
 ```
 
-If the provider cannot install those libraries, use `CV_PDF_ENGINE=basic`
-to select the portable styled ReportLab renderer and verify it in staging.
+The Nepali font (Noto Sans Devanagari, SIL Open Font License) is part of the
+repository, in `backend/profiles/fonts/`.
+
+If the provider cannot install those libraries, `CV_PDF_ENGINE=basic` selects
+the portable ReportLab renderer. It cannot show Nepali: the download of a CV
+in Nepali, or of an English CV that contains any Nepali, returns 503 with an
+explanation, never a PDF with black boxes.
+`CV_PDF_ENGINE=browser` is for development and is refused when `DEBUG` is off.
+
+### Which PDF engine shows Nepali
+
+| Engine | Used for | A CV in Nepali, or one that contains Nepali |
+|---|---|---|
+| ReportLab (`basic`) | The Render deployment: `render.yaml` sets it | **No PDF: the download returns 503** |
+| WeasyPrint (`weasyprint`) | Self-managed hosting, as in the example settings below | Shown with the bundled font |
+| Chrome or Edge (`browser`) | Development only; refused when `DEBUG` is off | Shown with the bundled font |
+
+So a CV in Nepali can never be downloaded on Render today, even if everything
+the worker wrote is in Latin letters. The preview works, and the message offers the
+English CV if that one can be made. Changing that needs WeasyPrint's
+native libraries there, which is untested; see "WeasyPrint on Render" below.
+
+### Nepali font in browser-made PDFs
+
+The template that WeasyPrint and the browser share lists the bundled font first and
+limits it to Devanagari with `unicode-range`, so English keeps DejaVu Sans. Keep that
+order. When the bundled font came after DejaVu Sans and Arial, Chrome drew some Nepali
+text, always including the bold name in our checks, as empty boxes. Chrome 149 and 159
+both did this, but only on computers without a Nepali font of their own. WeasyPrint was
+not affected, and ReportLab does not use the template. Why Chrome skips the font is not
+known.
+
+The ranges hold every character of the bundled font that Unicode assigns to Devanagari,
+with one exception: the modifier apostrophe U+02BC, which is also used in Latin text and
+which DejaVu Sans has.
+
+`BrowserFontTests` lets the browser use only DejaVu Sans, whatever is installed, and
+checks the glyphs drawn on the page. Extracted text is not evidence: Chrome also
+records it for empty boxes. The check reads the kind of PDF that Chrome makes today and
+fails when it meets a structure that it knows it cannot read, such as patterns, reusable
+forms, soft masks (transparency), compressed objects or names written with `#` escapes.
+It is not a general PDF reader. The tests control fonts with Fontconfig, so they run on
+Linux only. The browser renderer on Windows and macOS has not been checked.
+
+### Photo limits
+
+| Upload | Largest size |
+|---|---|
+| Any | 2 MB, 4096 px per side |
+| JPG, PNG | 16 megapixels |
+| WebP | 4 megapixels |
+| Progressive JPG, 4:2:2 colour | 13.5 megapixels |
+| Progressive JPG, 4:4:4 colour | 9 megapixels |
+| Progressive JPG, CMYK | 6.75 megapixels |
+
+They keep the extra memory for decoding one photo below 80 MB.
+
+### Known limitation: copying Nepali text from a PDF
+
+Nepali is drawn correctly, but searching a CV or copying text from it is not
+always exact. A PDF gives each glyph one text value, while Devanagari reuses the
+same vowel-sign glyphs in different combinations. Some signs are therefore
+extracted changed, moved or doubled. For example, काठमाडौं (Kathmandu) is shown
+correctly but is extracted as काठमाडां. In a check of 26 common words, 17 were not
+extracted exactly. Short words such as नेपाल are usually exact.
+
+This affects text search, screen readers and software that reads CVs. It is to be
+investigated during the final PDF deployment verification. The tests check the
+drawn text separately and do not rely on extraction.
+
+### Python version
+
+`.python-version` in the repository root selects Python 3.12, and
+[Render reads it](https://render.com/docs/python-version). A `PYTHON_VERSION`
+environment variable on the service would take precedence. `render.yaml` sets none.
+
+This fixes the minor version only. Render uses the newest 3.12 patch release at
+build time, and CI also asks for `3.12`, so the exact patch can differ between
+Render, CI and a development machine (last tested locally: 3.12.3). To make builds
+reproducible, put a full version such as `3.12.N` in `.python-version`, use the
+same one in CI, and update both for Python security releases.
+
+### Open deployment blockers
+
+1. **Photo storage.** Render's free plan has no persistent disk, so photos are
+   lost on every restart and deployment. `render.yaml` also leaves media serving
+   off, so photo links return 404.
+2. **Photo privacy.** Where media serving is on, anyone with a photo's link can
+   open it without signing in. Names are random, but links can be shared.
+3. **WeasyPrint on Render.** Not tested. Render does not list Pango among its
+   native packages. Until a test deployment passes, keep the `basic` engine.
+4. **E5 model memory.** About 820 MiB per process with the model loaded and
+   1.5 GiB with all three indexes, against 512 MB on the free plan. The higher
+   memory use of the current library versions was accepted for local development
+   only.
+5. **Workers' home locations can be inferred.** Do not release employer-facing
+   recommendations with real residential locations. Employers see exact distances
+   and location-based scores: in a synthetic test, distances from three job
+   locations placed a worker within about 2 m. Distance bands alone are not
+   enough. Candidate membership, filtering, ranking, bands, scores and
+   explanations must be protected together, during road-network routing and
+   recommendation integration.
+   Phase 3E.3 built this on the routing branch (`ROAD_MATCHING_INTEGRATION.md`,
+   section 5). It stays a blocker until that is reviewed and released together with
+   the changed employer pages.
+   Employers get no routing results, only what workers confirm themselves for a job.
+
+### Photos stored before uploads were re-encoded
+
+`python manage.py normalize_profile_photos` reports which stored photos still
+hold original files and lists unused files. `--apply` converts the photos and
+permanently deletes the originals. The upload limits apply here too: photos that
+are too large to decode safely are listed and left unchanged. Back up the media directory first, and note
+that the backup keeps the private metadata.
+
+Photo decoding is limited to one at a time per host through a lock file in the
+temporary directory. Several hosts each have their own limit.
 
 ## 2. Backend environment
 
@@ -113,7 +197,7 @@ Run from the repository root on the hosting service.
 Build:
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -c constraints.txt
 python backend/manage.py collectstatic --noinput
 ```
 
@@ -125,10 +209,32 @@ Release/bootstrap, in this order:
 ```bash
 python backend/manage.py migrate --noinput
 python backend/manage.py seed_taxonomy
+python backend/manage.py load_taxonomy_translations
 ```
 
-`seed_taxonomy` is idempotent and loads the required 12-category structured
-taxonomy. Never run `seed_demo` or pass its `--force` flag against production.
+`load_taxonomy_translations` fills in the Nepali display names and keeps edited
+ones ([LOCALIZATION.md](LOCALIZATION.md#category-and-skill-names)); it needs no
+index rebuild. `seed_taxonomy` is idempotent and loads 15 categories, 61 subcategories,
+376 skills and 536 aliases. The label migration reports any conflicting
+IDs before enforcing case-insensitive uniqueness. Resolve the flagged
+labels and rerun the migration if needed. Existing profile and job links
+keep their IDs. If local skill embeddings are enabled, rebuild the local
+index with `python backend/manage.py build_embedding_index --corpus local_skill`.
+For an existing database, follow [INTEGRATION_ROLLOUT.md](INTEGRATION_ROLLOUT.md).
+Never run `seed_demo` or pass its `--force` flag against production.
+
+The public taxonomy lists support gzip and ETag revalidation. Every request
+still passes through authentication and throttling. Default per-minute
+limits are 90 skill searches, 30 match previews, 6 occupational text analyses
+and 20 worker profile writes. A limited request returns HTTP 429 and a
+`Retry-After` header. The production-wide limits also apply. See
+`.env.example` for the individual rate variables.
+
+Limits use the authenticated user ID or the anonymous client's IP. Set
+`API_NUM_PROXIES` only when the trusted proxy chain sets `X-Forwarded-For`
+correctly. The default of zero uses the socket peer, so anonymous users
+behind a proxy can share a budget. **Set it for production.** The default cache is local to each
+process and resets on restart.
 
 Start:
 
@@ -142,7 +248,10 @@ gunicorn --chdir backend config.wsgi:application \
 The same start command is recorded in the root `Procfile`. Configure the
 platform liveness probe as `/api/health/` and readiness probe as
 `/api/readiness/`. Readiness returns `503` if a real `SELECT 1` database query
-fails.
+fails. Its `semantic` field is informational and never changes the HTTP status; see
+[Warm-up and readiness](E5_SEMANTIC_RETRIEVAL.md#warm-up-and-readiness).
+
+Run Gunicorn from the repository root, as above, so that it reads `gunicorn.conf.py`.
 
 After the first release, open a secure one-off provider shell and run:
 
@@ -188,16 +297,18 @@ go to the HTTPS production API—not `127.0.0.1`.
 Run from a clean checkout before every release:
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -c constraints.txt
 python backend/manage.py check --settings=config.test_settings
 python backend/manage.py makemigrations --check --dry-run --settings=config.test_settings
 python backend/manage.py test --settings=config.test_settings
+python scripts/audit_dependencies.py
 
 cd frontend
 npm ci
 npm run lint
 npm test
 VITE_API_BASE_URL=https://api.example.com npm run build
+npm audit --omit=dev --audit-level=low
 npm audit --audit-level=high
 ```
 
@@ -213,8 +324,8 @@ cookie, host, secret, and debug checks must pass.
 
 The committed GitHub Actions workflow runs the migration-drift check, complete
 SQLite and PostgreSQL backend suites, dependency audit, production settings/
-static/WSGI smoke checks, frontend suite, lint, and production frontend build
-on every push and pull request.
+static/WSGI smoke checks, frontend suite, lint, production frontend build, and
+both `npm audit` commands on every push and pull request.
 
 ## 6. Staging smoke test
 
@@ -230,8 +341,10 @@ Before promoting to production, verify all of these on the deployed URLs:
 - application status transitions reject illegal transitions;
 - both rating directions work only after completion;
 - profile-photo upload survives a service restart;
-- CV preview and PDF download work and use the response filename;
-- Django admin CSS loads and admin actions work;
+- CV preview and PDF download work and use the response filename; with the `basic`
+  engine, a Nepali CV is refused with an explanation and its preview works;
+- Django admin CSS loads and admin actions work, in English and after choosing
+  नेपाली in its header; the API still answers in English afterwards;
 - desktop and mobile layouts have no console errors.
 
 ## 7. Operations before real users
@@ -259,4 +372,5 @@ database backup before migrations, review every migration, and prefer
 backward-compatible schema changes. Keep the previous frontend artifact and
 backend commit available. A code rollback does not automatically reverse a
 database migration; use a reviewed migration plan rather than blindly running
-`migrate <old-number>`.
+`migrate <old-number>`. After the release of road distances, not every earlier commit is
+acceptable: see "Going back" in [ROAD_ROUTING_ROLLOUT.md](ROAD_ROUTING_ROLLOUT.md).

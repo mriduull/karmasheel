@@ -1,6 +1,9 @@
+import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { Briefcase, HardHat, Home, Sparkles, Truck, UtensilsCrossed, Zap } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import { textLanguage } from '@/i18n/language'
+import { taxonomyName } from '@/i18n/taxonomy'
 import type { CategoryTree } from '@/types/taxonomy'
 
 interface LandingCategoryCardProps {
@@ -35,6 +38,7 @@ function iconForCategory(name: string): LucideIcon {
  * this category, same as `CategoryTile`.
  */
 export function LandingCategoryCard({ category }: LandingCategoryCardProps) {
+  const { t } = useTranslation()
   const Icon = iconForCategory(category.name)
   const subcategoryCount = category.subcategories.length
 
@@ -46,9 +50,11 @@ export function LandingCategoryCard({ category }: LandingCategoryCardProps) {
       <span className="flex h-11 w-11 items-center justify-center rounded-md bg-surface-muted text-brand-primary">
         <Icon size={22} aria-hidden="true" />
       </span>
-      <span className="text-lg font-semibold text-text-primary">{category.name}</span>
+      <span className="text-lg font-semibold text-text-primary" lang={textLanguage(taxonomyName(t, category))}>
+        {taxonomyName(t, category)}
+      </span>
       <span className="text-sm text-text-secondary">
-        {subcategoryCount} {subcategoryCount === 1 ? 'subcategory' : 'subcategories'}
+        {t('landing.categories.subcategories', { count: subcategoryCount })}
       </span>
     </Link>
   )
@@ -57,6 +63,8 @@ export function LandingCategoryCard({ category }: LandingCategoryCardProps) {
 /** The grid's final, distinctly-styled tile — a plain link to full
  * category browsing, never a fabricated "N jobs waiting" stat. */
 export function ExploreAllCategoriesCard() {
+  const { t } = useTranslation()
+
   return (
     <Link
       to="/jobs"
@@ -65,8 +73,8 @@ export function ExploreAllCategoriesCard() {
       <span className="flex h-11 w-11 items-center justify-center rounded-md bg-brand-primary/10">
         <Sparkles size={22} aria-hidden="true" />
       </span>
-      <span className="text-lg font-semibold">Explore all categories</span>
-      <span className="text-sm text-text-secondary">See every category and subcategory</span>
+      <span className="text-lg font-semibold">{t('landing.categories.exploreAll')}</span>
+      <span className="text-sm text-text-secondary">{t('landing.categories.exploreAllHint')}</span>
     </Link>
   )
 }

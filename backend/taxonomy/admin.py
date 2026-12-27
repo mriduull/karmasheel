@@ -1,8 +1,10 @@
 from django.contrib import admin
 
 from django.utils import timezone
+from django.utils.translation import gettext as _, gettext_lazy
 
 from .models import (
+    DatasetAlias,
     Category,
     EscoDatasetRelease,
     EscoISCOGroup,
@@ -18,9 +20,14 @@ from .models import (
 )
 
 
+# Finds entries that are still shown in English.
+MISSING_NEPALI_NAME = ("name_ne", admin.EmptyFieldListFilter)
+
+
 @admin.register(Category)
 class CategoryAdmin(admin.ModelAdmin):
-    list_display = ("name", "created_at")
+    list_display = ("name", "name_ne", "created_at")
+    list_filter = (MISSING_NEPALI_NAME,)
     search_fields = ("name",)
     ordering = ("name",)
     readonly_fields = ("created_at",)
@@ -28,8 +35,8 @@ class CategoryAdmin(admin.ModelAdmin):
 
 @admin.register(Subcategory)
 class SubcategoryAdmin(admin.ModelAdmin):
-    list_display = ("name", "category", "created_at")
-    list_filter = ("category",)
+    list_display = ("name", "name_ne", "category", "created_at")
+    list_filter = ("category", MISSING_NEPALI_NAME)
     search_fields = ("name", "category__name")
     ordering = ("category__name", "name")
     list_select_related = ("category",)
@@ -51,6 +58,7 @@ class SkillAliasInline(admin.TabularInline):
 class SkillTagAdmin(admin.ModelAdmin):
     list_display = (
         "name",
+        "name_ne",
         "subcategory",
         "is_active",
         "created_at",
@@ -60,6 +68,7 @@ class SkillTagAdmin(admin.ModelAdmin):
         "is_active",
         "subcategory__category",
         "subcategory",
+        MISSING_NEPALI_NAME,
     )
 
     search_fields = (
@@ -90,7 +99,7 @@ class SkillAliasAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
 
-@admin.action(description="Resolve using best candidate and create alias")
+@admin.action(description=gettext_lazy("Resolve using best candidate and create alias"))
 def resolve_using_best_candidate(modeladmin, request, queryset):
     resolved = 0
     conflicts = 0
@@ -122,22 +131,26 @@ def resolve_using_best_candidate(modeladmin, request, queryset):
         term.save(update_fields=["resolved_skill", "status", "resolved_by", "updated_at"])
         resolved += 1
 
-    message = f"Resolved {resolved} term(s)."
+    message = _("Resolved %(count)d term(s).") % {"count": resolved}
     if conflicts:
-        message += (
-            f" Skipped {conflicts} alias conflict(s); those terms remain "
+        message += " " + _(
+            "Skipped %(count)d alias conflict(s); those terms remain "
             "pending for review."
-        )
+        ) % {"count": conflicts}
     modeladmin.message_user(request, message)
 
 
-@admin.action(description="Reject selected unmatched terms")
+@admin.action(description=gettext_lazy("Reject selected unmatched terms"))
 def reject_unmatched_terms(modeladmin, request, queryset):
     updated = queryset.filter(status=UnmatchedSkillTerm.Status.PENDING).update(
         status=UnmatchedSkillTerm.Status.REJECTED,
         resolved_by=request.user,
+        resolved_skill=None,  # An earlier approval no longer holds.
+        rejected_at=timezone.now(),
     )
-    modeladmin.message_user(request, f"Rejected {updated} term(s).")
+    modeladmin.message_user(
+        request, _("Rejected %(count)d term(s).") % {"count": updated}
+    )
 
 
 @admin.register(UnmatchedSkillTerm)
@@ -168,6 +181,7 @@ class UnmatchedSkillTermAdmin(admin.ModelAdmin):
         "best_candidate",
         "best_candidate_score",
         "submitted_by",
+        "rejected_at",
         "created_at",
         "updated_at",
     )
@@ -186,6 +200,16 @@ class ImportedEscoAdmin(admin.ModelAdmin):
 
     def get_readonly_fields(self, request, obj=None):
         return tuple(field.name for field in self.model._meta.fields)
+
+
+@admin.register(DatasetAlias)
+class DatasetAliasAdmin(ImportedEscoAdmin):
+    """Read only: a changed record could give a rollback an alias it does not own."""
+
+    list_display = ("entry_id", "phrase", "skill", "status", "alias", "reason", "updated_at")
+    list_filter = ("dataset", "status")
+    search_fields = ("entry_id", "phrase", "skill__name", "alias__phrase")
+    list_select_related = ("skill", "alias__skill")
 
 
 @admin.register(EscoDatasetRelease)
@@ -226,24 +250,28 @@ class EscoOccupationSkillRelationAdmin(ImportedEscoAdmin):
     list_select_related = ("occupation", "skill", "release")
 
 
-@admin.action(description="Approve selected ESCO mappings")
+@admin.action(description=gettext_lazy("Approve selected ESCO mappings"))
 def approve_esco_mappings(modeladmin, request, queryset):
     updated = queryset.exclude(status=LocalSkillEscoMapping.Status.REJECTED).update(
         status=LocalSkillEscoMapping.Status.APPROVED,
         reviewed_by=request.user,
         reviewed_at=timezone.now(),
     )
-    modeladmin.message_user(request, f"Approved {updated} mapping(s).")
+    modeladmin.message_user(
+        request, _("Approved %(count)d mapping(s).") % {"count": updated}
+    )
 
 
-@admin.action(description="Reject selected ESCO mappings")
+@admin.action(description=gettext_lazy("Reject selected ESCO mappings"))
 def reject_esco_mappings(modeladmin, request, queryset):
     updated = queryset.update(
         status=LocalSkillEscoMapping.Status.REJECTED,
         reviewed_by=request.user,
         reviewed_at=timezone.now(),
     )
-    modeladmin.message_user(request, f"Rejected {updated} mapping(s).")
+    modeladmin.message_user(
+        request, _("Rejected %(count)d mapping(s).") % {"count": updated}
+    )
 
 
 @admin.register(LocalSkillEscoMapping)

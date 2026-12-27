@@ -42,9 +42,9 @@ describe('EmployerRecommendations', () => {
       http.get(`${API_ROOT}/jobs/5/applications/`, () => HttpResponse.json([])),
       http.get(`${API_ROOT}/recommendations/jobs/5/workers/`, () =>
         HttpResponse.json([
-          buildWorkerRecommendationFixture({ final_score: 97.79, worker: { id: 3, username: 'demo_worker_electrician' } }),
-          buildWorkerRecommendationFixture({ final_score: 75.25, worker: { id: 9, username: 'demo_worker_suresh' } }),
-          buildWorkerRecommendationFixture({ final_score: 74.62, worker: { id: 6, username: 'demo_worker_kamal' } }),
+          buildWorkerRecommendationFixture({ non_commute_compatibility: 97.79, worker: { id: 3, username: 'demo_worker_electrician' } }),
+          buildWorkerRecommendationFixture({ non_commute_compatibility: 75.25, worker: { id: 9, username: 'demo_worker_suresh' } }),
+          buildWorkerRecommendationFixture({ non_commute_compatibility: 74.62, worker: { id: 6, username: 'demo_worker_kamal' } }),
         ]),
       ),
     )
@@ -99,6 +99,30 @@ describe('EmployerRecommendations', () => {
     expect(screen.getByText('Shortlisted')).toBeInTheDocument()
     expect(screen.getAllByText('Ramesh Thapa')).toHaveLength(2)
     expect(screen.queryByText('account:1')).not.toBeInTheDocument()
+  })
+
+  it('says what the score leaves out, and shows no distance and a neutral "not confirmed"', async () => {
+    server.use(
+      http.get(`${API_ROOT}/jobs/5/`, () => HttpResponse.json(buildEmployerJobFixture({ id: 5 }))),
+      http.get(`${API_ROOT}/jobs/5/applications/`, () => HttpResponse.json([])),
+      http.get(`${API_ROOT}/recommendations/jobs/5/workers/`, () =>
+        HttpResponse.json([
+          buildWorkerRecommendationFixture({ commute: 'confirmed', worker: { id: 3 } }),
+          buildWorkerRecommendationFixture({ commute: 'not_confirmed', worker: { id: 9, username: 'demo_worker_suresh' } }),
+        ]),
+      ),
+    )
+
+    const user = userEvent.setup()
+    const { container } = renderAt('5')
+
+    expect(await screen.findAllByText('out of 100, travel not counted')).toHaveLength(2)
+    expect(screen.getByText('The worker has confirmed that they can travel to this workplace.')).toBeInTheDocument()
+    expect(screen.getByText('Travel to this workplace is not confirmed.')).toBeInTheDocument()
+    for (const button of screen.getAllByRole('button', { name: /why this match/i })) await user.click(button)
+    expect(container).not.toHaveTextContent(/\bkm\b|distance|cannot travel|can't travel/i)
+    // The API order is kept: a confirmation must not move anybody.
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
   })
 
   it('shows the empty state when no candidates match', async () => {

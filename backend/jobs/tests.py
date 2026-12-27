@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
@@ -19,9 +20,10 @@ from taxonomy.models import (
     UnmatchedSkillTerm,
 )
 
+from . import views
 from .models import JobPost
-from .serializers import JobPostSerializer
-from .services import haversine_distance_km
+from .serializers import JobPostSerializer, PublicJobPostSerializer
+from .services import filter_active_jobs_for_worker, haversine_distance_km
 
 User = get_user_model()
 
@@ -229,6 +231,55 @@ class JobPostCreationTests(JobPostAPITestsBase):
             ).exists()
         )
 
+    def saved_skills(self, job_id):
+        response = self.client.get(reverse("jobs:detail", args=[job_id]))
+        return tuple(
+            [skill["name"] for skill in response.data[field]] for field in ("required_skills", "preferred_skills")
+        )
+
+    def test_confirmed_skills_can_change_classification_and_survive_a_reload(self):
+        self.authenticate_as(self.verified_employer_user, "EmployerPassword123!")
+        payload = {
+            **self.valid_payload,
+            "required_skills_input": ["House Wiring", "ghar wiring", "house wiring"],
+            "preferred_skills_input": ["Circuit Breaker Installation"],
+        }
+        job_id = self.client.post(self.list_create_url, payload, format="json").data["id"]
+        self.assertEqual(self.saved_skills(job_id), (["House Wiring"], ["Circuit Breaker Installation"]))
+
+        response = self.client.patch(
+            reverse("jobs:detail", args=[job_id]),
+            {"required_skills_input": ["Circuit Breaker Installation"], "preferred_skills_input": ["House Wiring"]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(self.saved_skills(job_id), (["Circuit Breaker Installation"], ["House Wiring"]))
+
+    def test_a_skill_cannot_be_both_required_and_preferred(self):
+        self.authenticate_as(self.verified_employer_user, "EmployerPassword123!")
+        overlap = {**self.valid_payload, "preferred_skills_input": ["House Wiring"]}  # required: its alias
+        response = self.client.post(self.list_create_url, overlap, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("both required and preferred: House Wiring", str(response.data["preferred_skills_input"]))
+        self.assertFalse(JobPost.objects.exists())
+
+        job_id = self.client.post(self.list_create_url, self.valid_payload, format="json").data["id"]
+        url = reverse("jobs:detail", args=[job_id])
+        response = self.client.patch(url, {"required_skills_input": ["Circuit Breaker Installation"]}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(self.saved_skills(job_id), (["House Wiring"], ["Circuit Breaker Installation"]))
+
+    def test_esco_label_sent_for_review_is_not_matched_to_a_similar_skill(self):
+        SkillTag.objects.create(subcategory=self.subcategory, name="Aces Card Management")
+        self.authenticate_as(self.verified_employer_user, "EmployerPassword123!")
+        before = SkillTag.objects.count()
+        payload = {**self.valid_payload, "required_skills_review_input": ["Aces card mangmnt"]}
+        response = self.client.post(self.list_create_url, payload, format="json")
+        self.assertEqual(response.data["unmatched_required_terms"], ["Aces card mangmnt"])
+        self.assertEqual(self.saved_skills(response.data["id"]), (["House Wiring"], ["Circuit Breaker Installation"]))
+        self.assertEqual(SkillTag.objects.count(), before)
+        self.assertEqual(UnmatchedSkillTerm.objects.get().raw_term, "Aces card mangmnt")
+
     def test_unmatched_skill_phrase_is_reported_and_not_stored_as_a_skill(self):
         self.authenticate_as(self.verified_employer_user, "EmployerPassword123!")
         payload = {**self.valid_payload, "required_skills_input": ["completely unrelated gibberish"]}
@@ -357,6 +408,48 @@ class JobPostCreationTests(JobPostAPITestsBase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def test_invalid_skills_that_share_a_name_are_listed_once(self):
+        skills = {}
+        for area, name in (("Masonry", "Finishing"), ("Carpentry", "Finishing"), ("Painting", "Edging")):
+            subcategory = Subcategory.objects.create(category=self.category, name=area)
+            skills[area] = SkillTag.objects.create(subcategory=subcategory, name=name)
+            SkillAlias.objects.create(
+                skill=skills[area], phrase=f"{area} special", language=SkillAlias.Language.ENGLISH
+            )
+        self.authenticate_as(self.verified_employer_user, "EmployerPassword123!")
+
+        response = self.client.post(
+            self.list_create_url,
+            {
+                **self.valid_payload,
+                "required_skills_input": ["Masonry special", "Painting special", "Carpentry special"],
+                "preferred_skills_input": ["Carpentry special"],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        body = response.json()
+        prefix = "Every job skill must belong to the selected subcategory. Invalid skill(s): "
+        self.assertEqual(body["required_skills_input"], [prefix + "Edging, Finishing."])
+        self.assertEqual(body["preferred_skills_input"], [prefix + "Finishing."])
+        params = {entry["path"][0]: entry["params"] for entry in body["localization"]}
+        self.assertEqual(
+            params,
+            {
+                # Two skills are called Finishing, so the name has no single id.
+                "required_skills_input": {
+                    "skills": [
+                        {"id": skills["Painting"].pk, "name": "Edging"},
+                        {"name": "Finishing"},
+                    ]
+                },
+                "preferred_skills_input": {
+                    "skills": [{"id": skills["Carpentry"].pk, "name": "Finishing"}]
+                },
+            },
+        )
 
 
 class JobPostListDetailTests(JobPostAPITestsBase):
@@ -646,6 +739,18 @@ class ActiveJobBrowseFilterTests(JobPostAPITestsBase):
         self.other_subcategory_job.category = self.category
         self.other_subcategory_job.save()
 
+    def test_browsing_from_another_place_does_not_change_the_saved_location(self):
+        self.authenticate_as(self.worker_user, "WorkerPassword123!")
+        response = self.client.get(
+            self.browse_url, {"latitude": "28.209600", "longitude": "83.985600", "max_distance_km": "5"}
+        )
+        self.assertEqual([job["id"] for job in response.data], [self.far_job.id])
+        self.worker_profile.refresh_from_db()
+        self.assertEqual(
+            (self.worker_profile.latitude, self.worker_profile.longitude),
+            (Decimal("27.700000"), Decimal("85.330000")),
+        )
+
     def test_browse_only_returns_active_jobs_within_radius(self):
         self.authenticate_as(self.worker_user, "WorkerPassword123!")
         response = self.client.get(self.browse_url)
@@ -656,6 +761,21 @@ class ActiveJobBrowseFilterTests(JobPostAPITestsBase):
         self.assertIn(self.other_subcategory_job.id, job_ids)
         self.assertNotIn(self.far_job.id, job_ids)
         self.assertNotIn(self.closed_job.id, job_ids)
+
+    def test_a_job_is_listed_exactly_as_long_as_workers_may_apply(self):
+        now = timezone.now() + timedelta(days=1)
+        self.authenticate_as(self.worker_user, "WorkerPassword123!")
+        ordinary, applying = self.browse_url, reverse("applications:list_create")
+        for moment, is_open in ((timedelta(microseconds=1), True), (timedelta(0), False), (timedelta(days=-1), False)):
+            for road in (False, True):
+                job = self.create_job(self.verified_employer)
+                JobPost.objects.filter(pk=job.pk).update(application_deadline=now + moment)
+                with self.subTest(moment=moment, road=road), patch("django.utils.timezone.now", lambda: now), \
+                        self.settings(ROAD_MATCHING_ENABLED=road):
+                    listed = [row["id"] for row in self.client.get(ordinary).data]
+                    recommended = [job.pk for job in filter_active_jobs_for_worker(self.worker_profile)]
+                    applied = self.client.post(applying, {"job": job.pk}, format="json").status_code == 201
+                    self.assertEqual((job.pk in listed, job.pk in recommended, applied), (is_open,) * 3)
 
     def test_browse_filters_by_subcategory(self):
         self.authenticate_as(self.worker_user, "WorkerPassword123!")
@@ -738,7 +858,7 @@ class JobCandidatesFilterTests(JobPostAPITestsBase):
 
         self.candidates_url = reverse("jobs:candidates", args=[self.job.id])
 
-    def test_owner_sees_available_matching_nearby_workers_only(self):
+    def test_owner_sees_available_matching_workers_wherever_they_live(self):
         self.authenticate_as(self.verified_employer_user, "EmployerPassword123!")
         response = self.client.get(self.candidates_url)
 
@@ -748,7 +868,41 @@ class JobCandidatesFilterTests(JobPostAPITestsBase):
         self.assertIn(self.worker_profile.id, worker_ids)
         self.assertNotIn(self.unavailable_worker.id, worker_ids)
         self.assertNotIn(self.wrong_skill_worker.id, worker_ids)
-        self.assertNotIn(self.far_worker.id, worker_ids)
+        # Leaving this worker out would tell something about their home.
+        self.assertIn(self.far_worker.id, worker_ids)
+
+    def test_nobody_is_listed_if_the_right_is_lost_meanwhile(self):
+        """As for recommendations: the checks at the start are repeated when the list is ready."""
+
+        employer, account = EmployerProfile.objects.filter(pk=self.verified_employer.pk), User.objects.filter(
+            pk=self.verified_employer_user.pk)
+        other = EmployerProfile.objects.create(
+            user=User.objects.create_user(username="successor", phone_number="9800000088", role=User.Role.EMPLOYER),
+            verification_status=EmployerProfile.VerificationStatus.VERIFIED)
+        changes = {
+            "verification": lambda: employer.update(verification_status=EmployerProfile.VerificationStatus.REJECTED),
+            "account": lambda: account.update(is_active=False),
+            "role": lambda: account.update(role=User.Role.WORKER),
+            "another employer": lambda: JobPost.objects.filter(pk=self.job.pk).update(employer=other),
+        }
+        real = views.filter_candidate_workers_for_job
+        for name, change in changes.items():
+            employer.update(verification_status=EmployerProfile.VerificationStatus.VERIFIED)
+            account.update(is_active=True, role=User.Role.EMPLOYER)
+            JobPost.objects.filter(pk=self.job.pk).update(employer=self.verified_employer)
+            self.client.force_authenticate(User.objects.get(pk=self.verified_employer_user.pk))
+
+            def candidates(job, change=change):
+                found = real(job)
+                change()
+                return found
+
+            self.assertEqual(len(self.client.get(self.candidates_url).data), 2)
+            with self.subTest(name), patch.object(views, "filter_candidate_workers_for_job", candidates):
+                response = self.client.get(self.candidates_url)
+                self.assertEqual((response.status_code, response.data["localization"][0]["code"]),
+                                 (403, "job_candidates_owner_only"))
+                self.assertNotIn("skills", str(response.data))
 
     def test_candidate_response_does_not_expose_precise_worker_location(self):
         self.worker_profile.address = "Exact private home address"
@@ -767,6 +921,7 @@ class JobCandidatesFilterTests(JobPostAPITestsBase):
         self.assertNotIn("address", candidate)
         self.assertNotIn("latitude", candidate)
         self.assertNotIn("longitude", candidate)
+        self.assertNotIn("preferred_travel_radius_km", candidate)
         self.assertNotIn("Exact private home address", str(candidate))
 
     def test_owner_loses_candidate_access_when_verification_is_revoked(self):
@@ -783,7 +938,7 @@ class JobCandidatesFilterTests(JobPostAPITestsBase):
 
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
-    def test_explicit_distance_filter_excludes_worker_without_coordinates(self):
+    def test_distance_filter_is_refused(self):
         no_location_user = User.objects.create_user(
             username="worker-without-location",
             phone_number="9800000007",
@@ -803,9 +958,10 @@ class JobCandidatesFilterTests(JobPostAPITestsBase):
             self.candidates_url, {"max_distance_km": 20}
         )
 
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        worker_ids = {worker["id"] for worker in response.data}
-        self.assertNotIn(no_location_worker.id, worker_ids)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertNotIn("worker-without-location", response.content.decode())
+        response = self.client.get(self.candidates_url)
+        self.assertIn(no_location_worker.id, {worker["id"] for worker in response.data})
 
     def test_non_owner_employer_cannot_view_candidates(self):
         # Keep this account verified so the request reaches the ownership
@@ -1041,6 +1197,131 @@ class PublicJobAccessTests(JobPostAPITestsBase):
         job_ids = {job["id"] for job in response.data}
         self.assertIn(self.active_job.id, job_ids)
         self.assertNotIn(far_job.id, job_ids)
+
+
+class JobDetailContractTests(JobPostAPITestsBase):
+    """GET /api/jobs/<id>/ feeds one public job page for every viewer, so the
+    owner's response must contain everything the public response does."""
+
+    OWNER_ONLY_FIELDS = {
+        "unmatched_required_terms",
+        "unmatched_preferred_terms",
+        "required_skill_matches",
+        "preferred_skill_matches",
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.verified_employer_user.email = "owner@example.com"
+        self.verified_employer_user.save(update_fields=["email"])
+        self.verified_employer.pan_vat_number = "123456789"
+        self.verified_employer.save(update_fields=["pan_vat_number"])
+
+        self.active_job = self.create_job(self.verified_employer)
+        self.active_job.required_skills.add(self.skill)
+        self.active_job.preferred_skills.add(self.preferred_skill)
+        self.closed_job = self.create_job(self.verified_employer, status=JobPost.Status.CLOSED)
+
+    def get_as(self, viewer, job):
+        """Request the job as `owner`, `other_employer`, `worker` or `anonymous`."""
+        self.client.credentials()
+        accounts = {
+            "owner": (self.verified_employer_user, "EmployerPassword123!"),
+            "other_employer": (self.unverified_employer_user, "EmployerPassword123!"),
+            "worker": (self.worker_user, "WorkerPassword123!"),
+        }
+        if viewer in accounts:
+            self.authenticate_as(*accounts[viewer])
+        return self.client.get(reverse("jobs:detail", args=[job.id]))
+
+    def test_owner_response_has_every_public_field_with_the_same_value(self):
+        public = self.get_as("anonymous", self.active_job).json()
+        owner = self.get_as("owner", self.active_job).json()
+
+        self.assertEqual(set(public), set(PublicJobPostSerializer.Meta.fields))
+        self.assertEqual(set(owner) - set(public), self.OWNER_ONLY_FIELDS)
+        self.assertEqual({field: owner.get(field) for field in public}, public)
+
+    def test_owner_sees_the_stored_verification_status(self):
+        for verification_status in EmployerProfile.VerificationStatus.values:
+            with self.subTest(verification_status=verification_status):
+                self.verified_employer.verification_status = verification_status
+                self.verified_employer.save(update_fields=["verification_status"])
+
+                for job in (self.active_job, self.closed_job):
+                    response = self.get_as("owner", job)
+                    self.assertEqual(response.status_code, status.HTTP_200_OK)
+                    self.assertEqual(
+                        response.json().get("employer_verification_status"), verification_status
+                    )
+
+    def test_owner_cannot_change_verification_status_through_a_job(self):
+        self.verified_employer.verification_status = EmployerProfile.VerificationStatus.PENDING
+        self.verified_employer.save(update_fields=["verification_status"])
+        self.authenticate_as(self.verified_employer_user, "EmployerPassword123!")
+
+        response = self.client.patch(
+            reverse("jobs:detail", args=[self.active_job.id]),
+            {"title": "New title", "employer_verification_status": "VERIFIED"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json().get("employer_verification_status"), "PENDING")
+        self.verified_employer.refresh_from_db()
+        self.assertEqual(self.verified_employer.verification_status, "PENDING")
+
+    def test_active_job_is_visible_to_everyone_and_closed_job_only_to_its_owner(self):
+        for viewer in ("owner", "other_employer", "worker", "anonymous"):
+            with self.subTest(viewer=viewer):
+                self.assertEqual(
+                    self.get_as(viewer, self.active_job).status_code, status.HTTP_200_OK
+                )
+                closed = self.get_as(viewer, self.closed_job)
+                if viewer == "owner":
+                    self.assertEqual(closed.status_code, status.HTTP_200_OK)
+                else:
+                    self.assertEqual(closed.status_code, status.HTTP_404_NOT_FOUND)
+                    self.assertEqual(
+                        closed.json(),
+                        {
+                            "detail": "Job not found.",
+                            "localization": [
+                                {"path": ["detail"], "code": "job_not_found", "params": {}}
+                            ],
+                        },
+                    )
+
+    def test_non_owners_receive_only_public_fields(self):
+        for viewer in ("other_employer", "worker", "anonymous"):
+            with self.subTest(viewer=viewer):
+                self.assertEqual(
+                    set(self.get_as(viewer, self.active_job).json()),
+                    set(PublicJobPostSerializer.Meta.fields),
+                )
+
+    def test_no_viewer_receives_private_employer_details(self):
+        private = (
+            self.verified_employer_user.email,
+            self.verified_employer_user.phone_number,
+            self.verified_employer.pan_vat_number,
+            self.verified_employer_user.username,
+        )
+        for viewer in ("owner", "other_employer", "worker", "anonymous"):
+            with self.subTest(viewer=viewer):
+                text = self.get_as(viewer, self.active_job).content.decode()
+                for value in private:
+                    self.assertNotIn(value, text)
+
+    def test_username_of_an_unnamed_employer_is_not_shown_to_others(self):
+        self.verified_employer.organization_name = ""
+        self.verified_employer.save(update_fields=["organization_name"])
+
+        for viewer in ("other_employer", "worker", "anonymous"):
+            with self.subTest(viewer=viewer):
+                response = self.get_as(viewer, self.active_job)
+                self.assertEqual(response.json()["employer_name"], "Employer")
+                self.assertNotIn(self.verified_employer_user.username, response.content.decode())
 
 
 class JobPostAdminTests(TestCase):

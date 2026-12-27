@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { Map as LeafletMap } from 'leaflet'
 import { divIcon } from 'leaflet'
-import { MapContainer, Marker, TileLayer } from 'react-leaflet'
+import { MapContainer, Marker, TileLayer, ZoomControl } from 'react-leaflet'
 import { LocateFixed, Search, X } from 'lucide-react'
 import 'leaflet/dist/leaflet.css'
 import { Button } from '@/components/primitives/Button'
@@ -16,6 +17,9 @@ import {
   toFriendlyGeoapifyMessage,
 } from '@/lib/geoapify'
 import type { LocationSearchResult, LocationValue } from '@/types/location'
+import type { LocalizedText } from '@/i18n/messages'
+import { textLanguage } from '@/i18n/language'
+import { addressText, MAP_POINT_ADDRESS } from '@/lib/address'
 
 const SEARCH_DEBOUNCE_MS = 400
 const MIN_QUERY_LENGTH = 3
@@ -66,6 +70,9 @@ interface LocationPickerProps {
   /** Parent-form validation message (e.g. "Location is required"). */
   error?: string
   mapHeightClassName?: string
+  /** For a place that is used once and not saved: its exact point is not sent to the
+   * address lookup, and the caller offers the current location itself. */
+  forOneSearch?: boolean
 }
 
 /**
@@ -83,7 +90,9 @@ export function LocationPicker({
   disabled = false,
   error,
   mapHeightClassName = 'h-64 sm:h-80',
+  forOneSearch = false,
 }: LocationPickerProps) {
+  const { t, i18n } = useTranslation()
   const geolocation = useGeolocation()
   const geoapifyConfigured = isGeoapifyConfigured()
 
@@ -91,14 +100,14 @@ export function LocationPicker({
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<LocationSearchResult[]>([])
   const [searchStatus, setSearchStatus] = useState<SearchStatus>('idle')
-  const [searchError, setSearchError] = useState<string | null>(null)
+  const [searchError, setSearchError] = useState<LocalizedText | null>(null)
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false)
-  const [reverseGeocodeError, setReverseGeocodeError] = useState<string | null>(null)
+  const [addressNotFound, setAddressNotFound] = useState(false)
   const [tileProvider, setTileProvider] = useState<'geoapify' | 'openstreetmap'>(() =>
     geoapifyConfigured ? 'geoapify' : 'openstreetmap',
   )
   const [tileError, setTileError] = useState(false)
-  const [announcement, setAnnouncement] = useState('')
+  const [announcement, setAnnouncement] = useState<LocalizedText | null>(null)
 
   const searchAbortRef = useRef<AbortController | null>(null)
   const reverseAbortRef = useRef<AbortController | null>(null)
@@ -129,10 +138,15 @@ export function LocationPicker({
       const latitude = normalizeCoordinate(rawLatitude)
       const longitude = normalizeCoordinate(rawLongitude)
       reverseAbortRef.current?.abort()
+      if (forOneSearch) {
+        onChange({ address: MAP_POINT_ADDRESS, latitude, longitude, placeId: null })
+        setAnnouncement({ text: (t) => t('location.selected') })
+        return
+      }
       const controller = new AbortController()
       reverseAbortRef.current = controller
 
-      setReverseGeocodeError(null)
+      setAddressNotFound(false)
       setIsReverseGeocoding(true)
       // Coordinates land immediately (marker moves right away); address
       // catches up once reverse geocoding resolves.
@@ -142,23 +156,19 @@ export function LocationPicker({
         .then((formatted) => {
           if (controller.signal.aborted) return
           onChange({ address: formatted, latitude, longitude, placeId: null })
-          setAnnouncement(`Location selected: ${formatted}`)
+          setAnnouncement({ text: (t) => t('location.selectedAt', { address: addressText(t, formatted) }) })
         })
         .catch((geocodeError) => {
           if (controller.signal.aborted) return
-          onChange({ address: 'Selected map location', latitude, longitude, placeId: null })
-          setReverseGeocodeError(
-            geocodeError instanceof DOMException && geocodeError.name === 'AbortError'
-              ? null
-              : "We couldn't look up an address for this point — the location is still saved.",
-          )
-          setAnnouncement('Location selected. Address lookup was unavailable.')
+          onChange({ address: MAP_POINT_ADDRESS, latitude, longitude, placeId: null })
+          setAddressNotFound(!(geocodeError instanceof DOMException && geocodeError.name === 'AbortError'))
+          setAnnouncement({ text: (t) => t('location.selectedNoAddress') })
         })
         .finally(() => {
           if (!controller.signal.aborted) setIsReverseGeocoding(false)
         })
     },
-    [onChange, value?.address],
+    [forOneSearch, onChange, value?.address],
   )
 
   // --- map click -----------------------------------------------------
@@ -224,7 +234,7 @@ export function LocationPicker({
           if (controller.signal.aborted) return
           if (searchErr instanceof DOMException && searchErr.name === 'AbortError') return
           setSearchStatus('error')
-          setSearchError(toFriendlyGeoapifyMessage(searchErr))
+          setSearchError({ text: (t) => toFriendlyGeoapifyMessage(searchErr, t) })
         })
     }, SEARCH_DEBOUNCE_MS)
 
@@ -252,8 +262,10 @@ export function LocationPicker({
       setQuery('')
       setResults([])
       setSearchStatus('idle')
-      setReverseGeocodeError(null)
-      setAnnouncement(`Location selected: ${result.formatted}`)
+      setAddressNotFound(false)
+      setAnnouncement({
+        text: (t) => t('location.selectedAt', { address: addressText(t, result.formatted) }),
+      })
       flyToPoint(latitude, longitude)
       summaryHeadingRef.current?.focus()
     },
@@ -262,8 +274,8 @@ export function LocationPicker({
 
   const handleClear = useCallback(() => {
     onChange(null)
-    setReverseGeocodeError(null)
-    setAnnouncement('Location cleared.')
+    setAddressNotFound(false)
+    setAnnouncement({ text: (t) => t('location.cleared') })
   }, [onChange])
 
   // --- "use my current location" --------------------------------------
@@ -278,6 +290,9 @@ export function LocationPicker({
     flyToPoint(geolocation.latitude, geolocation.longitude)
   }, [geolocation.status, geolocation.latitude, geolocation.longitude, commitPoint, flyToPoint])
 
+  const summary = isReverseGeocoding
+    ? t('location.findingAddress')
+    : addressText(t, value?.address || MAP_POINT_ADDRESS)
   const markerPosition = value ? ([value.latitude, value.longitude] as [number, number]) : null
 
   return (
@@ -298,7 +313,7 @@ export function LocationPicker({
           {geoapifyConfigured ? (
             <>
               <label htmlFor={searchId} className="text-base font-semibold text-text-primary">
-                Search an area, landmark or address
+                {t('location.search')}
               </label>
               <div className="relative">
                 <Search
@@ -314,30 +329,30 @@ export function LocationPicker({
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') event.preventDefault()
                   }}
-                  placeholder="e.g. Baneshwor, Kathmandu"
+                  placeholder={t('location.searchPlaceholder')}
                   className="min-h-touch w-full rounded-sm border border-text-secondary/30 bg-surface py-2 pl-10 pr-9 text-base text-text-primary focus:border-brand-primary"
                 />
                 {searchStatus === 'loading' && (
                   <span className="absolute right-3 top-1/2 -translate-y-1/2">
-                    <LoadingIndicator size="sm" label="Searching" />
+                    <LoadingIndicator size="sm" label={t('location.searching')} />
                   </span>
                 )}
               </div>
             </>
           ) : (
             <p id={searchHintId} className="text-sm text-text-secondary">
-              Search is unavailable right now — tap the map below or use your current location instead.
+              {t('location.searchUnavailable')}
             </p>
           )}
 
           {searchStatus === 'error' && (
             <p role="status" className="text-sm text-danger-text">
-              {searchError}
+              {searchError?.text(t)}
             </p>
           )}
           {searchStatus === 'empty' && (
             <p role="status" className="text-sm text-text-secondary">
-              We could not find that place.
+              {t('location.notFound')}
             </p>
           )}
 
@@ -350,9 +365,16 @@ export function LocationPicker({
                     onClick={() => handleSelectResult(result)}
                     className="flex w-full flex-col items-start gap-0.5 rounded-sm px-3 py-2 text-left hover:bg-surface-muted"
                   >
-                    <span className="text-base font-semibold text-text-primary">{result.primaryLabel}</span>
+                    <span
+                      className="text-base font-semibold text-text-primary"
+                      lang={textLanguage(addressText(t, result.primaryLabel))}
+                    >
+                      {addressText(t, result.primaryLabel)}
+                    </span>
                     {result.secondaryLabel && (
-                      <span className="text-sm text-text-secondary">{result.secondaryLabel}</span>
+                      <span className="text-sm text-text-secondary" lang={textLanguage(result.secondaryLabel)}>
+                        {result.secondaryLabel}
+                      </span>
                     )}
                   </button>
                 </li>
@@ -360,42 +382,36 @@ export function LocationPicker({
             </ul>
           )}
 
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={geolocation.request}
-            isLoading={geolocation.status === 'loading'}
-            className="self-start"
-          >
-            <LocateFixed size={18} aria-hidden="true" />
-            Use my current location
-          </Button>
+          {!forOneSearch && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={geolocation.request}
+              isLoading={geolocation.status === 'loading'}
+              className="self-start"
+            >
+              <LocateFixed size={18} aria-hidden="true" />
+              {t('location.useCurrent')}
+            </Button>
+          )}
 
-          {geolocation.status === 'denied' && (
+          {(geolocation.status === 'denied' ||
+            geolocation.status === 'error' ||
+            geolocation.status === 'unsupported') && (
             <p role="status" className="text-sm text-text-secondary">
-              Location permission was denied. You can still search or choose a point on the map.
-            </p>
-          )}
-          {geolocation.status === 'error' && (
-            <p role="status" className="text-sm text-text-secondary">
-              We couldn't get your current location. You can still search or choose a point on the map.
-            </p>
-          )}
-          {geolocation.status === 'unsupported' && (
-            <p role="status" className="text-sm text-text-secondary">
-              Your device doesn't support location. You can still search or choose a point on the map.
+              {t(`location.${geolocation.status}`)}
             </p>
           )}
           {geolocation.status === 'success' && geolocation.accuracy !== null && (
             <p className="text-sm text-text-secondary">
-              Your device estimates this location within approximately {Math.round(geolocation.accuracy)} metres.
+              {t('location.accuracy', { metres: Math.round(geolocation.accuracy) })}
             </p>
           )}
         </div>
       )}
 
       <p className="text-sm text-text-secondary">
-        Tap the map to choose a location. Drag the marker to adjust the exact place.
+        {t('location.mapHint')}
       </p>
 
       <div className="relative overflow-hidden rounded-md border border-text-secondary/20">
@@ -403,9 +419,12 @@ export function LocationPicker({
           center={initialCenter}
           zoom={initialZoom}
           scrollWheelZoom
+          zoomControl={false}
           className={`w-full ${mapHeightClassName}`}
           ref={setMap}
         >
+          {/* Leaflet sets these labels once, so a new language needs a new control. */}
+          <ZoomControl key={i18n.language} zoomInTitle={t('location.zoomIn')} zoomOutTitle={t('location.zoomOut')} />
           <TileLayer
             key={tileProvider}
             url={tileProvider === 'geoapify' ? geoapifyTileUrl() : OPENSTREETMAP_TILE_URL}
@@ -426,6 +445,9 @@ export function LocationPicker({
           />
           {markerPosition && (
             <Marker
+              // Leaflet sets the title once. It is the only name of the marker.
+              key={`marker-${i18n.language}`}
+              title={t('location.mapPoint')}
               position={markerPosition}
               icon={MARKER_ICON}
               draggable={!disabled}
@@ -443,54 +465,59 @@ export function LocationPicker({
             role="status"
             className="absolute bottom-2 left-2 right-2 rounded-sm bg-surface/90 px-2 py-1 text-xs text-text-secondary"
           >
-            Map preview is temporarily unavailable — tapping and dragging still work.
+            {t('location.mapUnavailable')}
           </p>
         )}
       </div>
 
       <div aria-live="polite" className="sr-only">
-        {announcement}
+        {announcement?.text(t)}
       </div>
 
       <div className="flex flex-col gap-2 rounded-md border border-text-secondary/20 bg-surface-muted p-3">
         {value ? (
           <>
-            <p ref={summaryHeadingRef} tabIndex={-1} className="text-base font-semibold text-text-primary">
-              {isReverseGeocoding ? 'Finding address…' : value.address || 'Selected map location'}
+            <p
+              ref={summaryHeadingRef}
+              tabIndex={-1}
+              className="text-base font-semibold text-text-primary"
+              lang={textLanguage(summary)}
+            >
+              {summary}
             </p>
             <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm text-text-secondary sm:grid-cols-2">
               <div>
-                <dt className="inline font-semibold">Latitude: </dt>
+                <dt className="inline font-semibold">{t('location.latitude')} </dt>
                 <dd className="inline">{value.latitude.toFixed(6)}</dd>
               </div>
               <div>
-                <dt className="inline font-semibold">Longitude: </dt>
+                <dt className="inline font-semibold">{t('location.longitude')} </dt>
                 <dd className="inline">{value.longitude.toFixed(6)}</dd>
               </div>
             </dl>
-            {reverseGeocodeError && (
+            {addressNotFound && (
               <p role="status" className="text-sm text-text-secondary">
-                {reverseGeocodeError}
+                {t('location.noAddress')}
               </p>
             )}
             <p role="status" className="text-sm font-semibold text-success-text">
-              Location selected.
+              {t('location.selected')}
             </p>
             {!disabled && (
               <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="secondary" onClick={() => flyToPoint(value.latitude, value.longitude)}>
-                  Center map on this point
+                  {t('location.center')}
                 </Button>
                 <Button type="button" variant="secondary" onClick={handleClear}>
                   <X size={18} aria-hidden="true" />
-                  Clear location
+                  {t('location.clear')}
                 </Button>
               </div>
             )}
           </>
         ) : (
           <p className="text-sm text-text-secondary">
-            No location selected yet. Search above, use your current location, or tap the map.
+            {t('location.none')}
           </p>
         )}
       </div>

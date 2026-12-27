@@ -1,0 +1,292 @@
+# Nepali text of the Django administration.
+#
+# Every translation here is a draft that no Nepali speaker has reviewed yet.
+# It covers the names of this project and what Django's own Nepali leaves in
+# English or words misleadingly. See docs/LOCALIZATION.md.
+msgid ""
+msgstr ""
+"Project-Id-Version: Workforce Matching\n"
+"Language: ne\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+# Lists, dates and actions
+#, python-format
+msgid "Available %s"
+msgstr "राख्न मिल्ने %s"
+
+#, python-format
+msgid "Chosen %s"
+msgstr "छानिएका %s"
+
+#, python-format
+msgid "Choose %s by selecting them and then select the \"Choose\" arrow button."
+msgstr "%s छानेर “राख्ने” तिरको चिन्ह थिच्नुहोस्।"
+
+#, python-format
+msgid "Remove %s by selecting them and then select the \"Remove\" arrow button."
+msgstr "%s छानेर “हटाउने” तिरको चिन्ह थिच्नुहोस्।"
+
+#, python-format
+msgid "Type into this box to filter down the list of available %s."
+msgstr "राख्न मिल्ने %s खोज्न यहाँ लेख्नुहोस्।"
+
+#, python-format
+msgid "Type into this box to filter down the list of selected %s."
+msgstr "छानिएका %s खोज्न यहाँ लेख्नुहोस्।"
+
+#, python-format
+msgid "Choose all %s"
+msgstr "सबै %s राख्नुहोस्"
+
+#, python-format
+msgid "Remove all %s"
+msgstr "सबै %s हटाउनुहोस्"
+
+#, python-format
+msgid "Choose selected %s"
+msgstr "छानिएका %s राख्नुहोस्"
+
+#, python-format
+msgid "Remove selected %s"
+msgstr "छानिएका %s हटाउनुहोस्"
+
+msgid "Filter"
+msgstr "खोज्नुहोस्"
+
+msgid "(click to clear)"
+msgstr "(हटाउन थिच्नुहोस्)"
+
+msgid "You have unsaved changes on individual editable fields. If you run an action, your unsaved changes will be lost."
+msgstr "केही विवरण सेभ भएको छैन। अहिले यो काम चलाए ती हराउँछन्।"
+
+msgid "You have selected an action, but you haven’t saved your changes to individual fields yet. Please click OK to save. You’ll need to re-run the action."
+msgstr "गर्ने काम छानियो, तर बदलिएका विवरण सेभ भएको छैन। सेभ गर्न OK थिच्नुहोस्, अनि त्यो काम फेरि चलाउनुहोस्।"
+
+msgid "You have selected an action, and you haven’t made any changes on individual fields. You’re probably looking for the Run button rather than the Save button."
+msgstr "गर्ने काम छानियो, तर कुनै विवरण बदलिएको छैन। “सेभ गर्नुहोस्” होइन, “चलाउनुहोस्” थिच्नुहोस्।"
+
+msgid "Now"
+msgstr "अहिले"
+
+msgid "Midnight"
+msgstr "मध्यरात"
+
+msgid "6 a.m."
+msgstr "बिहान 6 बजे"
+
+msgid "Noon"
+msgstr "मध्याह्न"
+
+msgid "6 p.m."
+msgstr "साँझ 6 बजे"
+
+msgid "Choose a Time"
+msgstr "समय छान्नुहोस्"
+
+msgid "Choose a time"
+msgstr "समय छान्नुहोस्"
+
+msgid "Choose a Date"
+msgstr "मिति छान्नुहोस्"
+
+msgid "Cancel"
+msgstr "रद्द गर्नुहोस्"
+
+msgid "Today"
+msgstr "आज"
+
+msgid "Yesterday"
+msgstr "हिजो"
+
+msgid "Tomorrow"
+msgstr "भोलि"
+
+#, python-format
+msgid "%s selected option not visible"
+msgid_plural "%s selected options not visible"
+msgstr[0] "छानिएका %s वटा देखिएका छैनन्"
+msgstr[1] "छानिएका %s वटा देखिएका छैनन्"
+
+#, python-format
+msgid "%(sel)s of %(cnt)s selected"
+msgid_plural "%(sel)s of %(cnt)s selected"
+msgstr[0] "%(cnt)s मध्ये %(sel)s छानिएको"
+msgstr[1] "%(cnt)s मध्ये %(sel)s छानिएको"
+
+#, python-format
+msgid "Note: You are %s hour ahead of server time."
+msgid_plural "Note: You are %s hours ahead of server time."
+msgstr[0] "ध्यान दिनुहोस्: तपाईंको समय सर्भरको भन्दा %s घण्टा अगाडि छ।"
+msgstr[1] "ध्यान दिनुहोस्: तपाईंको समय सर्भरको भन्दा %s घण्टा अगाडि छ।"
+
+#, python-format
+msgid "Note: You are %s hour behind server time."
+msgid_plural "Note: You are %s hours behind server time."
+msgstr[0] "ध्यान दिनुहोस्: तपाईंको समय सर्भरको भन्दा %s घण्टा पछाडि छ।"
+msgstr[1] "ध्यान दिनुहोस्: तपाईंको समय सर्भरको भन्दा %s घण्टा पछाडि छ।"
+
+
+# Calendar
+msgid "January"
+msgstr "जनवरी"
+
+msgid "February"
+msgstr "फेब्रुअरी"
+
+msgid "March"
+msgstr "मार्च"
+
+msgid "April"
+msgstr "अप्रिल"
+
+msgid "May"
+msgstr "मे"
+
+msgid "June"
+msgstr "जुन"
+
+msgid "July"
+msgstr "जुलाई"
+
+msgid "August"
+msgstr "अगस्ट"
+
+msgid "September"
+msgstr "सेप्टेम्बर"
+
+msgid "October"
+msgstr "अक्टोबर"
+
+msgid "November"
+msgstr "नोभेम्बर"
+
+msgid "December"
+msgstr "डिसेम्बर"
+
+msgctxt "abbrev. month January"
+msgid "Jan"
+msgstr "जन"
+
+msgctxt "abbrev. month February"
+msgid "Feb"
+msgstr "फेब"
+
+msgctxt "abbrev. month March"
+msgid "Mar"
+msgstr "मार्च"
+
+msgctxt "abbrev. month April"
+msgid "Apr"
+msgstr "अप्रि"
+
+msgctxt "abbrev. month May"
+msgid "May"
+msgstr "मे"
+
+msgctxt "abbrev. month June"
+msgid "Jun"
+msgstr "जुन"
+
+msgctxt "abbrev. month July"
+msgid "Jul"
+msgstr "जुला"
+
+msgctxt "abbrev. month August"
+msgid "Aug"
+msgstr "अग"
+
+msgctxt "abbrev. month September"
+msgid "Sep"
+msgstr "सेप"
+
+msgctxt "abbrev. month October"
+msgid "Oct"
+msgstr "अक्टो"
+
+msgctxt "abbrev. month November"
+msgid "Nov"
+msgstr "नोभे"
+
+msgctxt "abbrev. month December"
+msgid "Dec"
+msgstr "डिसे"
+
+msgid "Sunday"
+msgstr "आइतबार"
+
+msgctxt "abbrev. day Sunday"
+msgid "Sun"
+msgstr "आइत"
+
+msgctxt "one letter Sunday"
+msgid "S"
+msgstr "आ"
+
+msgid "Monday"
+msgstr "सोमबार"
+
+msgctxt "abbrev. day Monday"
+msgid "Mon"
+msgstr "सोम"
+
+msgctxt "one letter Monday"
+msgid "M"
+msgstr "सो"
+
+msgid "Tuesday"
+msgstr "मंगलबार"
+
+msgctxt "abbrev. day Tuesday"
+msgid "Tue"
+msgstr "मंगल"
+
+msgctxt "one letter Tuesday"
+msgid "T"
+msgstr "मं"
+
+msgid "Wednesday"
+msgstr "बुधबार"
+
+msgctxt "abbrev. day Wednesday"
+msgid "Wed"
+msgstr "बुध"
+
+msgctxt "one letter Wednesday"
+msgid "W"
+msgstr "बु"
+
+msgid "Thursday"
+msgstr "बिहीबार"
+
+msgctxt "abbrev. day Thursday"
+msgid "Thur"
+msgstr "बिही"
+
+msgctxt "one letter Thursday"
+msgid "T"
+msgstr "बि"
+
+msgid "Friday"
+msgstr "शुक्रबार"
+
+msgctxt "abbrev. day Friday"
+msgid "Fri"
+msgstr "शुक्र"
+
+msgctxt "one letter Friday"
+msgid "F"
+msgstr "शु"
+
+msgid "Saturday"
+msgstr "शनिबार"
+
+msgctxt "abbrev. day Saturday"
+msgid "Sat"
+msgstr "शनि"
+
+msgctxt "one letter Saturday"
+msgid "S"
+msgstr "श"

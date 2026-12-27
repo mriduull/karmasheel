@@ -4,6 +4,7 @@ import { LogOut } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '@/state/authStore'
+import { LanguageSwitch } from './LanguageSwitch'
 import { logoutRequest } from '@/api/endpoints/auth'
 
 export interface NavItem {
@@ -26,6 +27,8 @@ interface NavShellProps {
    * landmark, same items, same breakpoint/overflow/logout behavior.
    */
   variant?: 'app' | 'public'
+  /** Whether a signed-in user sees their name and the logout button. */
+  showAccount?: boolean
 }
 
 /** How many items stay directly visible on the tablet top bar before the
@@ -41,7 +44,7 @@ const MOBILE_TAB_ITEMS = 5
  * tab bar on mobile (<768px). Every item is icon + text, always — no
  * icon-only navigation anywhere, per the design spec's explicit requirement.
  */
-export function NavShell({ items, brandHref, children, variant = 'app' }: NavShellProps) {
+export function NavShell({ items, brandHref, children, variant = 'app', showAccount = true }: NavShellProps) {
   const { t } = useTranslation()
   const { pathname } = useLocation()
   const user = useAuthStore((state) => state.user)
@@ -105,8 +108,8 @@ export function NavShell({ items, brandHref, children, variant = 'app' }: NavShe
             to={brandHref}
             className={
               isPublicVariant
-                ? 'shrink-0 font-display text-xl font-bold text-brand-primary'
-                : 'shrink-0 whitespace-nowrap text-base font-semibold text-brand-primary'
+                ? 'font-display text-xl font-bold text-brand-primary'
+                : 'text-base font-semibold text-brand-primary'
             }
           >
             {t('brand.name')}
@@ -119,8 +122,8 @@ export function NavShell({ items, brandHref, children, variant = 'app' }: NavShe
               an accessibility-tree violation even when only one is
               visually shown). */}
           <nav
-            aria-label="Primary"
-            className={`flex min-w-0 items-center gap-1 ${isPublicVariant ? '' : 'flex-1 justify-center'}`}
+            aria-label={t('nav.primary')}
+            className={`flex min-w-0 items-center gap-1 ${isPublicVariant ? 'ml-auto' : 'flex-1 justify-center'}`}
           >
             {/* Wide desktop: every item, icon + text. */}
             <div className="hidden min-w-0 flex-wrap items-center justify-center gap-0.5 2xl:flex">
@@ -172,10 +175,12 @@ export function NavShell({ items, brandHref, children, variant = 'app' }: NavShe
             </div>
           </nav>
 
-          {user && (
-            <div className="hidden shrink-0 items-center gap-3 md:flex">
-              <span className="max-w-36 truncate text-sm text-text-secondary lg:max-w-64" title={displayName}>
-                {displayName} · {user.role === 'WORKER' ? 'Worker' : 'Employer'}
+          <LanguageSwitch />
+
+          {user && showAccount && (
+            <div className="flex shrink-0 items-center gap-3">
+              <span className="hidden max-w-24 truncate text-sm text-text-secondary md:inline lg:max-w-32 min-[1600px]:max-w-64" title={displayName}>
+                {displayName} · {t(`common.role.${user.role}`)}
               </span>
               <button
                 type="button"
@@ -298,7 +303,7 @@ function BottomTabItem({ item }: { item: NavItem }) {
     <NavLink
       to={item.to}
       className={({ isActive }) =>
-        `flex min-h-touch flex-1 flex-col items-center justify-center gap-0.5 py-2 text-xs font-semibold ${
+        `flex min-h-touch flex-1 flex-col items-center justify-center gap-0.5 py-2 text-center text-xs font-semibold max-[374px]:[&:lang(en)]:text-[11px] ${
           isActive ? 'text-brand-primary' : 'text-text-secondary'
         }`
       }

@@ -1,9 +1,10 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { PlusCircle } from 'lucide-react'
 import { useMyJobs } from '@/hooks/useMyJobs'
 import { useEmployerVerificationStatus } from '@/hooks/useEmployerVerificationStatus'
-import { ApiError, toBannerMessage } from '@/api/errors'
+import { failureMessage } from '@/api/errors'
 import { PageContainer } from '@/components/primitives/PageContainer'
 import { SkeletonCard } from '@/components/primitives/SkeletonCard'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
@@ -14,17 +15,12 @@ import type { JobStatus } from '@/types/job'
 
 type StatusFilter = 'ALL' | JobStatus
 
-const FILTER_LABELS: Record<StatusFilter, string> = {
-  ALL: 'All',
-  ACTIVE: 'Active',
-  CLOSED: 'Closed',
-}
-
 /** `GET /api/jobs/` — bare array, never paginated. The backend does not
  * filter this list server-side (no query params supported), so
  * Active/Closed filtering happens entirely client-side over the one
  * fetched array. */
 export function EmployerJobs() {
+  const { t } = useTranslation()
   const jobsQuery = useMyJobs()
   const verification = useEmployerVerificationStatus()
   const [filter, setFilter] = useState<StatusFilter>('ALL')
@@ -36,17 +32,17 @@ export function EmployerJobs() {
   return (
     <PageContainer>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold text-text-primary">My Jobs</h1>
+        <h1 className="text-2xl font-semibold text-text-primary">{t('jobs.mine.title')}</h1>
         {isVerified ? (
           <Link to="/employer/jobs/new">
             <Button variant="primary">
               <PlusCircle size={18} aria-hidden="true" />
-              Post a Job
+              {t('jobs.mine.post')}
             </Button>
           </Link>
         ) : (
           <p className="text-sm text-text-secondary">
-            Posting a job is available once your account is verified.
+            {t('jobs.mine.postNeedsVerification')}
           </p>
         )}
       </div>
@@ -61,27 +57,23 @@ export function EmployerJobs() {
 
       {jobsQuery.isError && (
         <ErrorBanner
-          message={
-            jobsQuery.error instanceof ApiError
-              ? toBannerMessage(jobsQuery.error)
-              : 'Something went wrong — please try again.'
-          }
+          message={failureMessage(jobsQuery.error, t)}
           onRetry={() => jobsQuery.refetch()}
         />
       )}
 
       {jobsQuery.isSuccess && jobs.length === 0 && (
         <EmptyState
-          title="You haven't posted a job yet"
+          title={t('jobs.mine.emptyTitle')}
           description={
             isVerified
-              ? 'Post your first job to start receiving applications.'
-              : 'Posting a job is available once your account is verified.'
+              ? t('jobs.mine.emptyBody')
+              : t('jobs.mine.postNeedsVerification')
           }
           action={
             isVerified ? (
               <Link to="/employer/jobs/new">
-                <Button variant="primary">Post a Job</Button>
+                <Button variant="primary">{t('jobs.mine.post')}</Button>
               </Link>
             ) : undefined
           }
@@ -90,7 +82,7 @@ export function EmployerJobs() {
 
       {jobsQuery.isSuccess && jobs.length > 0 && (
         <>
-          <div role="tablist" aria-label="Filter by status" className="mb-4 flex flex-wrap gap-2">
+          <div role="tablist" aria-label={t('jobs.mine.filterLabel')} className="mb-4 flex flex-wrap gap-2">
             {(['ALL', 'ACTIVE', 'CLOSED'] as StatusFilter[]).map((value) => (
               <button
                 key={value}
@@ -104,15 +96,15 @@ export function EmployerJobs() {
                     : 'bg-surface-muted text-text-primary hover:bg-surface-muted/70'
                 }`}
               >
-                {FILTER_LABELS[value]}
+                {value === 'ALL' ? t('jobs.mine.filterAll') : t(`jobs.status.${value}`)}
               </button>
             ))}
           </div>
 
           {filteredJobs.length === 0 ? (
             <EmptyState
-              title={`No ${FILTER_LABELS[filter].toLowerCase()} jobs`}
-              description="Try a different filter."
+              title={filter === 'CLOSED' ? t('jobs.mine.noClosed') : t('jobs.mine.noActive')}
+              description={t('jobs.mine.tryAnotherFilter')}
             />
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

@@ -18,8 +18,12 @@ import { NavShell, type NavItem } from './NavShell'
 /**
  * Public routes are reachable by anyone. Authenticated Workers should keep
  * the same header they see on Home while browsing jobs from that dashboard.
+ *
+ * `showAccount={false}` is for the routes that send a signed-in user on to their dashboard.
+ * Right after login they are still shown for a moment. A logout button there would be
+ * replaced by the one of the next layout, and a click during that would be lost.
  */
-export function PublicLayout() {
+export function PublicLayout({ showAccount = true }: { showAccount?: boolean }) {
   const { t } = useTranslation()
   const user = useAuthStore((state) => state.user)
   const location = useLocation()
@@ -56,7 +60,7 @@ export function PublicLayout() {
   }
 
   return (
-    <NavShell items={items} brandHref={brandHref} variant={navVariant}>
+    <NavShell items={items} brandHref={brandHref} variant={navVariant} showAccount={showAccount}>
       <Outlet />
     </NavShell>
   )

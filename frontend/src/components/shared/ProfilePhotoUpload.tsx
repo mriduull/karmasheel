@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Upload } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { updateWorkerProfilePhoto } from '@/api/endpoints/profiles'
-import { ApiError, toBannerMessage } from '@/api/errors'
+import { failureMessage } from '@/api/errors'
 import type { WorkerProfile } from '@/types/profile'
 import { WORKER_PROFILE_QUERY_KEY } from '@/hooks/useWorkerProfile'
 import { Button } from '@/components/primitives/Button'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
+import type { LocalizedText } from '@/i18n/messages'
 
 interface ProfilePhotoUploadProps {
   currentPhotoUrl: string | null
@@ -14,13 +16,14 @@ interface ProfilePhotoUploadProps {
 }
 
 export function ProfilePhotoUpload({ currentPhotoUrl, onUploaded }: ProfilePhotoUploadProps) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const inputRef = useRef<HTMLInputElement>(null)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isSaved, setIsSaved] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<LocalizedText | null>(null)
 
   const displayUrl = previewUrl ?? currentPhotoUrl
 
@@ -50,7 +53,7 @@ export function ProfilePhotoUpload({ currentPhotoUrl, onUploaded }: ProfilePhoto
     setIsSaved(false)
 
     if (!selectedFile) {
-      setError('Choose a photo before saving.')
+      setError({ text: (t) => t('profile.photo.chooseFirst') })
       return
     }
 
@@ -66,11 +69,7 @@ export function ProfilePhotoUpload({ currentPhotoUrl, onUploaded }: ProfilePhoto
         inputRef.current.value = ''
       }
     } catch (uploadError) {
-      setError(
-        uploadError instanceof ApiError
-          ? toBannerMessage(uploadError)
-          : 'Something went wrong - please try again.',
-      )
+      setError({ text: (t) => failureMessage(uploadError, t) })
     } finally {
       setIsSubmitting(false)
     }
@@ -83,13 +82,13 @@ export function ProfilePhotoUpload({ currentPhotoUrl, onUploaded }: ProfilePhoto
           {displayUrl ? (
             <img src={displayUrl} alt="" className="h-full w-full object-cover" />
           ) : (
-            <span className="text-sm font-semibold text-text-secondary">Photo</span>
+            <span className="text-sm font-semibold text-text-secondary">{t('profile.photo.empty')}</span>
           )}
         </div>
 
         <div className="flex flex-1 flex-col gap-2">
           <label htmlFor="profile-photo" className="text-sm font-semibold text-text-primary">
-            Profile photo
+            {t('profile.photo.title')}
           </label>
           <input
             ref={inputRef}
@@ -99,25 +98,25 @@ export function ProfilePhotoUpload({ currentPhotoUrl, onUploaded }: ProfilePhoto
             onChange={(event) => handleFileChange(event.target.files?.[0] ?? null)}
             className="block w-full text-sm text-text-primary file:mr-4 file:min-h-touch file:rounded-sm file:border-0 file:bg-surface-muted file:px-4 file:text-base file:font-semibold file:text-text-primary hover:file:bg-text-secondary/10"
           />
-          <p className="text-sm text-text-secondary">JPG, PNG, or WebP. Maximum 2 MB.</p>
+          <p className="text-sm text-text-secondary">{t('profile.photo.formats')}</p>
           {selectedFile && (
             <p role="status" className="text-sm font-medium text-warning-text">
-              Preview only — click Upload photo to save it to your profile.
+              {t('profile.photo.previewOnly')}
             </p>
           )}
         </div>
       </div>
 
-      {error && <ErrorBanner message={error} />}
+      {error && <ErrorBanner message={error.text(t)} />}
 
       <div className="flex items-center gap-3">
         <Button type="submit" variant="primary" isLoading={isSubmitting}>
           <Upload size={18} aria-hidden="true" />
-          Upload photo
+          {t('profile.photo.upload')}
         </Button>
         {isSaved && (
           <span role="status" className="text-sm font-semibold text-success-text">
-            Saved
+            {t('profile.saved')}
           </span>
         )}
       </div>

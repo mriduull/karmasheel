@@ -1,8 +1,9 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { updateApplicationStatus } from '@/api/endpoints/applications'
-import { ApiError, toBannerMessage } from '@/api/errors'
+import { failureMessage } from '@/api/errors'
 import { useMyApplications, MY_APPLICATIONS_QUERY_KEY } from '@/hooks/useMyApplications'
 import { PageContainer } from '@/components/primitives/PageContainer'
 import { SkeletonCard } from '@/components/primitives/SkeletonCard'
@@ -10,8 +11,10 @@ import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { EmptyState } from '@/components/primitives/EmptyState'
 import { Button } from '@/components/primitives/Button'
 import { ApplicationCard } from '@/components/shared/ApplicationCard'
+import { CommuteConfirmationList } from '@/components/shared/CommuteConfirmationList'
 import { WithdrawConfirmDialog } from '@/components/shared/WithdrawConfirmDialog'
 import type { Application } from '@/types/application'
+import type { LocalizedText } from '@/i18n/messages'
 
 /**
  * `GET /api/applications/` — a bare array, never paginated
@@ -22,10 +25,11 @@ import type { Application } from '@/types/application'
  * already omits the Withdraw action for those.
  */
 export function WorkerApplications() {
+  const { t } = useTranslation()
   const applicationsQuery = useMyApplications()
   const queryClient = useQueryClient()
   const [withdrawTarget, setWithdrawTarget] = useState<Application | null>(null)
-  const [withdrawError, setWithdrawError] = useState<string | null>(null)
+  const [withdrawError, setWithdrawError] = useState<LocalizedText | null>(null)
 
   const withdrawMutation = useMutation({
     mutationFn: (application: Application) =>
@@ -43,9 +47,7 @@ export function WorkerApplications() {
       // stale local copy, and surface the backend's own plain-language
       // "Cannot transition..." message via the dialog itself.
       queryClient.invalidateQueries({ queryKey: MY_APPLICATIONS_QUERY_KEY })
-      setWithdrawError(
-        error instanceof ApiError ? toBannerMessage(error) : 'Something went wrong — please try again.',
-      )
+      setWithdrawError({ text: (t) => failureMessage(error, t) })
     },
   })
 
@@ -56,7 +58,7 @@ export function WorkerApplications() {
 
   return (
     <PageContainer>
-      <h1 className="mb-6 text-2xl font-semibold text-text-primary">My Applications</h1>
+      <h1 className="mb-6 text-2xl font-semibold text-text-primary">{t('applications.mine.title')}</h1>
 
       {applicationsQuery.isLoading && (
         <div className="flex flex-col gap-4">
@@ -68,22 +70,18 @@ export function WorkerApplications() {
 
       {applicationsQuery.isError && (
         <ErrorBanner
-          message={
-            applicationsQuery.error instanceof ApiError
-              ? toBannerMessage(applicationsQuery.error)
-              : 'Something went wrong — please try again.'
-          }
+          message={failureMessage(applicationsQuery.error, t)}
           onRetry={() => applicationsQuery.refetch()}
         />
       )}
 
       {applicationsQuery.isSuccess && applicationsQuery.data.length === 0 && (
         <EmptyState
-          title="You haven't applied to any jobs yet"
-          description="Browse active jobs and apply to get started."
+          title={t('applications.mine.emptyTitle')}
+          description={t('applications.mine.emptyBody')}
           action={
             <Link to="/jobs">
-              <Button variant="primary">Browse Jobs</Button>
+              <Button variant="primary">{t('applications.mine.browse')}</Button>
             </Link>
           }
         />
@@ -101,10 +99,12 @@ export function WorkerApplications() {
         </div>
       )}
 
+      <CommuteConfirmationList />
+
       <WithdrawConfirmDialog
         application={withdrawTarget}
         isSubmitting={withdrawMutation.isPending}
-        error={withdrawError}
+        error={withdrawError?.text(t)}
         onConfirm={() => withdrawTarget && withdrawMutation.mutate(withdrawTarget)}
         onCancel={closeDialog}
       />

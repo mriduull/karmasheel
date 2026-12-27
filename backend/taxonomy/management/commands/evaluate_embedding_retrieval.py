@@ -29,7 +29,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from taxonomy.embeddings.config import EmbeddingConfig
 from taxonomy.embeddings.errors import EmbeddingError
-from taxonomy.embeddings.index import load_index, search
+from taxonomy.embeddings.index import load_index, search_by_script
 from taxonomy.embeddings.service import get_service
 from taxonomy.quality_v6 import load_annotation_document
 
@@ -140,14 +140,14 @@ class Command(BaseCommand):
             expected = item["expected_concept_id"]
 
             raw_vector = service.embed_query(item["raw_input"])
-            [raw_candidates] = search(loaded, raw_vector[None, :], top_k=top_k)
+            [raw_candidates] = search_by_script(loaded, [item["raw_input"]], raw_vector[None, :], top_k=top_k)
             raw_rank = _rank_of(expected, raw_candidates)
             raw_ranks.append(raw_rank)
             by_language_raw.setdefault(item["language"], []).append(raw_rank)
 
             normalized_query = item["normalized_phrases"][0] if item["normalized_phrases"] else item["raw_input"]
             norm_vector = service.embed_query(normalized_query)
-            [norm_candidates] = search(loaded, norm_vector[None, :], top_k=top_k)
+            [norm_candidates] = search_by_script(loaded, [normalized_query], norm_vector[None, :], top_k=top_k)
             norm_rank = _rank_of(expected, norm_candidates)
             normalized_ranks.append(norm_rank)
 

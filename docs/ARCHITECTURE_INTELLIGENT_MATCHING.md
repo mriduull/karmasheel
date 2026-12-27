@@ -86,7 +86,12 @@ near-miss behavior while the richer signals are introduced and evaluated.
    deterministic mocked tests.
 4. **Phase 3 — Geoapify routing:** candidate prefilter, route/matrix service,
    caching and quotas, explicit failure states, travel preferences, and privacy-
-   preserving maps.
+   preserving maps. Phase 3B added the adapter for single routes
+   (`backend/recommendations/geoapify_routing.py`), disabled and not yet used by
+   recommendations or endpoints. Phase 3C.1
+   added the matrix adapter beside it, and Phase 3C.2 the cache and the quota ledger
+   in front of both. Phase 3C.3 added worker permission, travel preferences and the
+   internal commute service, still without use in matching (`docs/GEOAPIFY_ROUTING.md`).
 5. **Phase 4 — multilingual E5:** benchmark, embedding lifecycle/versioning,
    persisted vectors, bidirectional retrieval, and relevance evaluation.
 6. **Phase 5 — BGE reranker:** hardware benchmark, feature-flagged reranking,

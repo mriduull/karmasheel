@@ -9,6 +9,13 @@ employer who owns the job.
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Avg, Count
+from django.utils import timezone
+
+from accounts.models import User
+from config.api_messages import message
+from jobs.models import JobPost
+from jobs.services import is_accepting_employer
+from profiles.models import EmployerProfile, WorkerProfile
 
 from .models import Application, Rating
 
@@ -40,6 +47,60 @@ EMPLOYER_ALLOWED_TRANSITIONS = {
 }
 
 
+def check_open_for_applications(job):
+    """Raise ``ValidationError`` unless workers may apply to this job now."""
+
+    # Not told apart. Applications that exist already are not affected.
+    if job.status != JobPost.Status.ACTIVE or not is_accepting_employer(job.employer):
+        raise ValidationError(message("application_job_closed"))
+    if job.application_deadline is not None and job.application_deadline <= timezone.now():
+        raise ValidationError(message("application_deadline_passed"))
+
+
+def lock_worker_and_job(worker_id, job_id):
+    """Lock a worker, a job, its employer and both accounts until the transaction ends.
+
+    In the order that ``recommendations.commute_service._locked_bases`` describes. Returns
+    the worker and the job as they are then, or ``None`` for one that does not exist.
+    """
+
+    def lock(model, **where):
+        # no_key: what is stored next itself refers to these rows.
+        return {row.pk: row for row in model.objects.select_for_update(no_key=True).filter(**where).order_by("pk")}
+
+    worker = lock(WorkerProfile, pk=worker_id).get(worker_id)
+    job = lock(JobPost, pk=job_id).get(job_id)
+    if worker is None or job is None:
+        return worker, job
+    employer = lock(EmployerProfile, pk=job.employer_id)[job.employer_id]
+    users = lock(User, pk__in={worker.user_id, employer.user_id})
+    worker.user, employer.user, job.employer = users[worker.user_id], users[employer.user_id], employer
+    return worker, job
+
+
+def create_application(worker_id, job_id, **values):
+    """Apply to a job, if that is allowed at the moment when the application is stored.
+
+    A change of the job or its employer either is finished before, and is then seen here,
+    or waits until the application exists.
+    """
+
+    try:
+        with transaction.atomic():
+            worker, job = lock_worker_and_job(worker_id, job_id)
+            if worker is None:
+                raise ValidationError(message("worker_profile_required"))
+            if job is None:
+                raise ValidationError(message("application_job_closed"))
+            if not worker.user.is_active or worker.user.role != User.Role.WORKER:
+                raise ValidationError(message("worker_profile_required"))
+            check_open_for_applications(job)
+            return Application.objects.create(worker=worker, job=job, **values)
+    except IntegrityError:
+        # The constraint decides between simultaneous requests.
+        raise ValidationError(message("application_duplicate"))
+
+
 @transaction.atomic
 def transition_application_status(application, new_status, *, actor):
     """Move `application` to `new_status` on behalf of `actor`.
@@ -63,7 +124,7 @@ def transition_application_status(application, new_status, *, actor):
             .get(pk=application.pk)
         )
     except Application.DoesNotExist:
-        raise ValidationError("Application no longer exists.")
+        raise ValidationError(message("application_gone"))
 
     current_status = locked_application.status
 
@@ -72,11 +133,15 @@ def transition_application_status(application, new_status, *, actor):
     elif actor.id == locked_application.job.employer.user_id:
         allowed_targets = EMPLOYER_ALLOWED_TRANSITIONS.get(current_status, set())
     else:
-        raise ValidationError("You are not a participant in this application.")
+        raise ValidationError(message("application_not_participant"))
 
     if new_status not in allowed_targets:
         raise ValidationError(
-            f"Cannot transition application from {current_status} to {new_status}."
+            message(
+                "application_transition_not_allowed",
+                from_status=str(current_status),
+                to_status=str(new_status),
+            )
         )
 
     locked_application.status = new_status
@@ -110,7 +175,7 @@ def submit_rating(application, *, reviewer, score, review_text=""):
     """
 
     if application.status != Application.Status.COMPLETED:
-        raise ValidationError("Only completed applications can be rated.")
+        raise ValidationError(message("rating_not_completed"))
 
     if reviewer.id == application.worker.user_id:
         direction = Rating.Direction.WORKER_TO_EMPLOYER
@@ -119,10 +184,10 @@ def submit_rating(application, *, reviewer, score, review_text=""):
         direction = Rating.Direction.EMPLOYER_TO_WORKER
         reviewed_user = application.worker.user
     else:
-        raise ValidationError("You are not a participant in this application.")
+        raise ValidationError(message("application_not_participant"))
 
     if Rating.objects.filter(application=application, direction=direction).exists():
-        raise ValidationError("You have already rated this application.")
+        raise ValidationError(message("rating_duplicate"))
 
     try:
         return Rating.objects.create(
@@ -134,7 +199,7 @@ def submit_rating(application, *, reviewer, score, review_text=""):
             review_text=review_text,
         )
     except IntegrityError:
-        raise ValidationError("You have already rated this application.")
+        raise ValidationError(message("rating_duplicate"))
 
 
 def get_rating_summary(user):

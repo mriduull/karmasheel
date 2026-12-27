@@ -1,5 +1,5 @@
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, router, transaction
 
 from profiles.models import EmployerProfile
 from taxonomy.models import Category, SkillTag, Subcategory
@@ -127,6 +127,12 @@ class JobPost(models.Model):
             models.Index(fields=["status"]),
             models.Index(fields=["category", "subcategory"]),
         ]
+
+    def save(self, *args, **kwargs):
+        # One transaction with what recommendations/signals.py does.
+        using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
+        with transaction.atomic(using=using):
+            super().save(*args, **kwargs)
 
     def __str__(self) -> str:
         return self.title

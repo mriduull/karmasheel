@@ -1,12 +1,12 @@
 import '@/i18n'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { axe } from 'jest-axe'
 import { server } from '@/test/msw/server'
 import { API_ROOT } from '@/test/msw/handlers'
-import { renderWithProviders } from '@/test/utils'
+import { renderWithProviders, resetAuthStore } from '@/test/utils'
 import { CATEGORY_FIXTURES, SUBCATEGORY_FIXTURES, buildJobFixture } from '@/test/fixtures'
 import { JobBrowse } from './JobBrowse'
 
@@ -25,6 +25,10 @@ function mockTaxonomy() {
 }
 
 describe('JobBrowse', () => {
+  afterEach(() => {
+    resetAuthStore()
+  })
+
   it('treats the browse response as a bare array and renders a job card per entry', async () => {
     mockTaxonomy()
     server.use(
@@ -140,7 +144,7 @@ describe('JobBrowse', () => {
     expect(screen.queryByText(/map/i)).not.toBeInTheDocument()
   })
 
-  it('never shows a distance figure on a job card (the public serializer has no distance field)', async () => {
+  it('never shows a distance figure in the ordinary list', async () => {
     mockTaxonomy()
     server.use(http.get(`${API_ROOT}/jobs/browse/`, () => HttpResponse.json([buildJobFixture()])))
 

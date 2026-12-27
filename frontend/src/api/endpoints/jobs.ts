@@ -5,6 +5,8 @@ import type {
   JobCreatePayload,
   JobUpdatePayload,
   PublicJobPost,
+  RoadBrowse,
+  RoadSearch,
   WorkerCandidate,
 } from '@/types/job'
 
@@ -12,22 +14,9 @@ export interface JobBrowseFilters {
   category?: number
   subcategory?: number
   workType?: string
-  /** Must be supplied together — the backend 400s otherwise
-   * (jobs/views.py:ActiveJobBrowseView). */
-  latitude?: number
-  longitude?: number
-  maxDistanceKm?: number
 }
 
-/**
- * Builds the exact query string `GET /api/jobs/browse/` expects
- * (jobs/views.py:ActiveJobBrowseView / jobs/services.py:filter_active_jobs):
- * `category`, `subcategory`, `work_type`, `latitude`, `longitude`,
- * `max_distance_km`. `latitude`/`longitude` are only ever sent as a pair —
- * the backend requires both or neither. `max_distance_km` is only sent
- * alongside a coordinate pair, since `filter_active_jobs` silently ignores
- * it otherwise (no origin to measure distance from).
- */
+/** The filters of the ordinary list. A place is never put in a URL. */
 export function buildJobBrowseSearchParams(filters: JobBrowseFilters): URLSearchParams {
   const params = new URLSearchParams()
 
@@ -35,40 +24,63 @@ export function buildJobBrowseSearchParams(filters: JobBrowseFilters): URLSearch
   if (filters.subcategory !== undefined) params.set('subcategory', String(filters.subcategory))
   if (filters.workType) params.set('work_type', filters.workType)
 
-  if (filters.latitude !== undefined && filters.longitude !== undefined) {
-    params.set('latitude', String(filters.latitude))
-    params.set('longitude', String(filters.longitude))
-    if (filters.maxDistanceKm !== undefined) {
-      params.set('max_distance_km', String(filters.maxDistanceKm))
-    }
-  }
-
   return params
 }
 
 /**
- * GET /api/jobs/browse/ — public, bare array (never a paginated envelope).
+ * GET /api/jobs/browse/ — public, bare array (never a paginated envelope), never
+ * filtered by distance.
  *
- * Deliberately NOT called with `isPublic: true`: when a Worker is signed
- * in, attaching their access token lets `ActiveJobBrowseView` fall back to
- * their own stored profile coordinates/travel radius for distance
- * filtering when no explicit `latitude`/`longitude` is supplied — an
- * anonymous visitor simply has no token to attach, so this is a no-op for
- * them either way.
+ * Deliberately called with `isPublic: true`: while road matching is off, the backend
+ * filters the list of a signed-in worker by straight line and their travel radius,
+ * without saying so. The jobs are the same for everybody.
  */
 export function browseJobs(filters: JobBrowseFilters = {}): Promise<ApiList<PublicJobPost>> {
   const query = buildJobBrowseSearchParams(filters).toString()
-  return apiFetch<ApiList<PublicJobPost>>(`/jobs/browse/${query ? `?${query}` : ''}`)
+  return apiFetch<ApiList<PublicJobPost>>(`/jobs/browse/${query ? `?${query}` : ''}`, { isPublic: true })
+}
+
+/** The backend cannot give road distances now, and a straight line must not take their place. */
+export class RoadDistancesOff extends Error {}
+
+/**
+ * GET /api/jobs/browse/?max_distance_km= — by road from the saved location of the
+ * signed-in worker, with their saved consent and way of travelling. While road
+ * matching is off, the same request is answered with a list that is filtered by
+ * straight line. That list is refused here, so that no page can show it.
+ */
+export async function browseJobsFromHome(maxDistanceKm: number, filters: JobBrowseFilters): Promise<RoadBrowse> {
+  const params = buildJobBrowseSearchParams(filters)
+  params.set('max_distance_km', String(maxDistanceKm))
+  const answer = await apiFetch<RoadBrowse | ApiList<PublicJobPost>>(`/jobs/browse/?${params}`)
+  if (Array.isArray(answer)) throw new RoadDistancesOff()
+  return answer
+}
+
+/**
+ * POST /api/jobs/browse/road/ — by road from a place that is entered for this one
+ * search. The place is in the body, because URLs are logged. Call it only when the
+ * person presses the button beside `road_browse_notice`: that is their permission,
+ * and the backend cannot check it.
+ */
+export function browseJobsFromPlace(search: RoadSearch, filters: JobBrowseFilters): Promise<RoadBrowse> {
+  return apiFetch<RoadBrowse>('/jobs/browse/road/', {
+    method: 'POST',
+    body: {
+      ...search,
+      category: filters.category,
+      subcategory: filters.subcategory,
+      work_type: filters.workType,
+    },
+  })
 }
 
 /**
  * GET /api/jobs/<id>/ — public for an active job (404 for a non-owner on a
  * closed/missing job). Returns `PublicJobPostSerializer`'s shape for any
- * non-owner viewer. Not called with `isPublic: true` for the same reason
- * as `browseJobs` — this only matters if the viewer happens to be the
- * job's own owning employer, which returns a different (owner) shape;
- * that case belongs to Phase F3's job-management screens, not this public
- * detail page.
+ * non-owner viewer. Not called with `isPublic: true`, so the owning employer
+ * can also open their closed job here; they receive `EmployerJobPost`, which
+ * has every `PublicJobPost` field.
  */
 export function fetchJobDetail(id: number | string): Promise<PublicJobPost> {
   return apiFetch<PublicJobPost>(`/jobs/${id}/`)
@@ -115,18 +127,12 @@ export function updateJob(id: number | string, payload: JobUpdatePayload): Promi
 }
 
 /**
- * GET /api/jobs/<id>/candidates/?max_distance_km= — owner-only, any
- * verification status (`jobs/views.py:JobCandidatesView`, gated by
- * `IsEmployer` only — no `IsVerifiedEmployer` check, unlike the scored
- * recommendation endpoint). A coarse, unscored candidate pool filtered by
- * subcategory/availability/distance — deliberately distinct from
+ * GET /api/jobs/<id>/candidates/ — for the verified employer who owns the job
+ * (`jobs/views.py:JobCandidatesView`). An unscored list by subcategory and
+ * availability, never by distance — deliberately distinct from
  * `fetchJobWorkerRecommendations` in src/api/endpoints/recommendations.ts,
- * which is the ranked, explained, verified-employer-only endpoint.
+ * which is ranked and explained.
  */
-export function fetchJobCandidates(
-  jobId: number | string,
-  maxDistanceKm?: number,
-): Promise<ApiList<WorkerCandidate>> {
-  const query = maxDistanceKm !== undefined ? `?max_distance_km=${maxDistanceKm}` : ''
-  return apiFetch<ApiList<WorkerCandidate>>(`/jobs/${jobId}/candidates/${query}`)
+export function fetchJobCandidates(jobId: number | string): Promise<ApiList<WorkerCandidate>> {
+  return apiFetch<ApiList<WorkerCandidate>>(`/jobs/${jobId}/candidates/`)
 }

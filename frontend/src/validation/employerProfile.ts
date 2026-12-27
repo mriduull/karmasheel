@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { validationKey } from '@/i18n/messages'
 
 /**
  * Mirrors `profiles/models.py:EmployerProfile` + `EmployerProfileSerializer`,
@@ -17,13 +18,13 @@ import { z } from 'zod'
  *   before validation/submission, never sent through.
  */
 export const employerDetailsSchema = z.object({
-  organization_name: z.string().trim().max(150, 'Must be at most 150 characters.'),
+  organization_name: z.string().trim().max(150, validationKey('validation.tooLong150')),
   pan_vat_number: z
     .string()
     .trim()
     .transform((value) => value.replace(/[^\d]/g, ''))
     .refine((value) => value === '' || /^\d{9}$/.test(value), {
-      message: 'Enter exactly 9 digits.',
+      message: validationKey('validation.panVatDigits'),
     }),
 })
 

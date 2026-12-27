@@ -1,20 +1,27 @@
+import { Trans, useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { computeProfileReadiness } from '@/lib/profileReadiness'
 import type { WorkerProfile } from '@/types/profile'
 
 export function ProfileReadinessBanner({ profile }: { profile: WorkerProfile }) {
+  const { t } = useTranslation()
   const readiness = computeProfileReadiness(profile)
 
   if (readiness.isReady) {
     return (
       <div role="status" className="rounded-md bg-success-bg p-4 text-success-text">
-        <p className="font-semibold">Your profile is ready to show employers.</p>
+        <p className="font-semibold">{t('profile.readiness.ready')}</p>
         {readiness.suggestions.length > 0 && (
           <p className="mt-1 text-sm">
-            Add {readiness.suggestions.join(' and ')} to improve your matches.{' '}
-            <Link to="/worker/profile" className="font-semibold underline">
-              Update profile
-            </Link>
+            <Trans
+              i18nKey="profile.readiness.suggest"
+              values={{
+                items: readiness.suggestions
+                  .map((item) => t(`profile.readiness.item.${item}`))
+                  .join(t('profile.readiness.and')),
+              }}
+              components={{ page: <Link to="/worker/profile" className="font-semibold underline" /> }}
+            />
           </p>
         )}
       </div>
@@ -23,12 +30,15 @@ export function ProfileReadinessBanner({ profile }: { profile: WorkerProfile }) 
 
   return (
     <div role="status" className="rounded-md bg-warning-bg p-4 text-warning-text">
-      <p className="font-semibold">Add a few more details to get better matches.</p>
+      <p className="font-semibold">{t('profile.readiness.notReady')}</p>
       <p className="mt-1 text-sm">
-        Still needed: {readiness.missingRequired.join(', ')}.{' '}
-        <Link to="/worker/profile" className="font-semibold underline">
-          Complete your profile
-        </Link>
+        <Trans
+          i18nKey="profile.readiness.missing"
+          values={{
+            items: readiness.missingRequired.map((item) => t(`profile.readiness.item.${item}`)).join(', '),
+          }}
+          components={{ page: <Link to="/worker/profile" className="font-semibold underline" /> }}
+        />
       </p>
     </div>
   )
