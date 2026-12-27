@@ -414,8 +414,7 @@ worker's profile place is never sent.
 `final_score` shown for unknown commutes; the whole flow with routing off, without
 consent, and with the budget used up; no use of the straight line left in matching.
 
-Before production: compare the credits of the live evaluation with the Geoapify dashboard
-(still open), and test bounds and limits with places outside the Kathmandu valley.
+The credits of the live evaluation agree with the Geoapify dashboard. Before production: test bounds and limits with places outside the Kathmandu valley.
 
 ## 9. Decisions needed
 

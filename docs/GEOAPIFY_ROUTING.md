@@ -310,9 +310,9 @@ report and its database. They measured the retired employer side: one job, homes
 plan asks for the same four pairs as the workers themselves (`commute-*`, homes rounded to about
 100 m). It has only been run offline.
 
-About 22 credits are expected to be billed. Only the dashboard of Geoapify shows it. Before the run it
-showed 150 requests and 55 credits, so 167 and 77 are expected if nothing else was used. The comparison is
-still pending ([PHASE_3G2_READINESS.md](PHASE_3G2_READINESS.md), section 5).
+About 22 credits were expected to be billed. The dashboard of Geoapify showed 150 requests and 55 credits before
+the run, and 167 and 77 after it: the totals agree
+([PHASE_3G2_READINESS.md](PHASE_3G2_READINESS.md), section 5).
 
 - **Database:** SQLite, in memory or in the folder of the live run. The script cannot
   open the database of the application, so its ledger is separate too: these credits are

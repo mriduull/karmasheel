@@ -10,7 +10,7 @@ prepared and what a person still has to do.
 | Key and secret | **open:** a person makes both | **open** |
 | Proxy count | 0 is right without a proxy | **open:** not known, see below |
 | Pruning | by hand is enough | **open:** where it runs |
-| Billing | **pending:** expected 167 requests and 77 credits, not seen yet | **pending** |
+| Billing | totals compared, **PASS**: 167 requests, 77 credits | compare again after the first real use |
 | Texts and attribution | not needed with made-up people | **open:** [ROAD_TEXT_REVIEW.md](ROAD_TEXT_REVIEW.md) |
 
 **Ready for localhost does not mean ready for release.**
@@ -124,44 +124,26 @@ A failed run is no danger: the next one deletes the rest, and expired rows are n
 jobs are a separate paid service, at least 1 US dollar a month ([prices](https://render.com/docs/cronjobs)). A person decides about that, or
 runs the command by hand from a local machine, as for migrations.
 
-## 5. Geoapify bill: to be compared by hand
+## 5. Geoapify bill: compared
 
-**Not reconciled. Pending.** The baseline below was read from the dashboard by the owner before the evaluation. When they looked again
-later, the dashboard did not show the evaluation yet.
+**Aggregate billing reconciliation: PASS.** Reported by the owner on 2026-12-27.
 
-| | Requests | Credits | Source |
-|---|---|---|---|
-| Before the evaluation | 150 | 55 | dashboard, reported by the owner |
-| Evaluation | 17 | 22, estimated | our stored report |
-| **Expected now** | **167** | **77** | sum |
+| | Requests | Credits | Active APIs | Source |
+|---|---|---|---|---|
+| Before the evaluation | 150 | 55 | 2 | dashboard, reported by the owner |
+| Evaluation | 17 | 22 estimated, 44 reserved | | our stored report |
+| Expected | 167 | 77 | | sum |
+| **Seen** | **167** | **77** | **4** | dashboard, reported by the owner |
 
-**These totals hold only if nothing else used the account, and if both readings cover the same period.** Our ledger reserved 44
-credits, as the most expensive case; that would give 99.
+The difference is exactly the 17 requests and 22 credits of the evaluation. **Only the totals were compared**, not single
+requests or APIs. All pairs were shorter than 500 km, so the extra credits for long ways are still not tested against a bill.
 
 The evaluation, from its report (`~/karmasheel-evaluation/routing-live/report.json`): 2026-12-26, 20:17:22 to 20:17:54 UTC, which is
 **2026-12-27, 02:02 in Nepal**. 8 single routes and 9 matrices (4 with 1 x 1 pair, 5 with 1 x 2), all HTTP 200; 22 pairs, all with a
 route, none longer than 500 km, one credit each.
 
-Fill in, with the dashboard open:
-
-| | Value | By, date |
-|---|---|---|
-| Period that is shown, and its time zone. The same as for the baseline? | | |
-| Date and time when the baseline was read | | |
-| Project and key of the evaluation. Is it the same account as the map key of the frontend? | | |
-| Requests in total (expected 167) | | |
-| Credits in total (expected 77) | | |
-| Of these: routing and route matrix, if shown separately (expected 17 requests, 22 credits) | | |
-| Other use since the baseline (map, address search, other keys) | | |
-| Plan and daily limit (expected: free, 3000 credits) | | |
-
-| Reading, without other use | Then |
-|---|---|
-| still 150 and 55 | the evaluation is not shown. Look at another period, project or key, and later again. **Not a sign that it was free** |
-| 167 and 77 | as expected |
-| 167 and 78 to 99 | dearer than expected, but inside the reservation. Find out why, and correct the calculation |
-| 167 and more than 99 | do not switch routing on. Correct the calculation and lower `ROUTE_CREDITS_PER_DAY` first |
-| other requests than 167 | look for the other use. If it cannot be separated, or the periods differ, write "not comparable", and compare again after the first requests of step 11 below |
+If a later comparison differs: more credits than our ledger reserved means that routing stays off until the calculation is corrected and
+`ROUTE_CREDITS_PER_DAY` is lowered. Map and address search may use the same account and are not in our ledger.
 
 Do not repeat the evaluation for this.
 
@@ -175,7 +157,7 @@ routing tables. **`git merge --ff-only feature/road-routing` is possible; depend
 - [ ] A person confirms that the database has only made-up people. If not, texts and attribution must be approved first.
 - [ ] A person has made the routing key and the secret and put them into the primary `.env`. Flags stay `False`. The routing key differs
       from the key of the frontend: `check_routing_setup --built-here` in the shell that starts the frontend, or compared by a person.
-- [ ] Bill compared (section 5), or "not comparable" accepted by a person.
+- [x] Bill compared (section 5): PASS.
 
 **Steps**
 

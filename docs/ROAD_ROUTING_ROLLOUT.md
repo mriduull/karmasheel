@@ -57,9 +57,8 @@ checklists for localhost, pruning and the bill, are in [PHASE_3G2_READINESS.md](
 4. **Schedule** `python backend/manage.py prune_routes` once a day. Nothing else deletes old measurements and requests.
    It handles 1000 rows of each kind; use `--limit` if more expire in a day.
 5. **Set the proxy count** and check it.
-6. **Compare the bill:** the live evaluation expected about 22 credits. With the 150 requests and 55 credits before it, the dashboard should
-   show 167 and 77 (`PHASE_3G2_READINESS.md`, section 5). It did not show the evaluation yet. If Geoapify
-   counts more, lower `ROUTE_CREDITS_PER_DAY` first. Map and address search of the browser may use the same account
+6. **Compare the bill:** done for the live evaluation. The dashboard shows 167 requests and 77 credits, as expected
+   (`PHASE_3G2_READINESS.md`, section 5). Compare again after the first real use. If Geoapify counts more, lower `ROUTE_CREDITS_PER_DAY` first. Map and address search of the browser may use the same account
    and are not in our ledger.
 7. **Set key and secret, then** `GEOAPIFY_ROUTING_ENABLED=True` and `ROAD_MATCHING_ENABLED=True`. With only the second, everything
    works and all commutes are unknown: a good test of the pages without sending anything. Then check both paths below.
