@@ -1,5 +1,6 @@
 """What an operator runs: the daily pruning and the check of the settings."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -109,18 +110,22 @@ HAS_VITE = bool(shutil.which("node")) and (MODULES / "vite").is_dir()
 class SetupCheck:
     modules = None
 
-    def run_check(self, files=None, outside=None, built_here=True, **changes):
+    def run_check(self, files=None, outside=None, built_here=True, modes=(), **changes):
         text = StringIO()
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root, "frontend")  # so that files can be outside of it
             for name, content in ({".env": f"{NAME}={PUBLIC}\n"} if files is None else files).items():
+                Path(folder, name).parent.mkdir(parents=True, exist_ok=True)
                 Path(folder, name).write_text(content)
+            folder.mkdir(exist_ok=True)
             if self.modules:
                 Path(folder, "node_modules").symlink_to(self.modules)
             with override_settings(**{**READY, **changes}), mock.patch.dict("os.environ", outside or {}):
                 if NAME not in (outside or {}):
                     os.environ.pop(NAME, None)
                 try:
-                    call_command("check_routing_setup", frontend=folder, built_here=built_here, stdout=text, stderr=text)
+                    call_command("check_routing_setup", frontend=folder, built_here=built_here, mode=list(modes),
+                                 stdout=text, stderr=text)
                     done = True
                 except CommandError as error:
                     text.write(str(error))
@@ -159,15 +164,18 @@ class SetupTests(SetupCheck, TestCase):
         self.assertComparison("unverified")
         with mock.patch.object(routing_setup.shutil, "which", return_value=None):
             self.assertComparison("unverified")
-        self.assertEqual(routing_setup.compare_with_frontend(KEY, "/nowhere/frontend"), (False, False))
+        self.assertEqual(set(routing_setup.compare_with_frontend(KEY, "/nowhere/frontend", ["staging"]).values()), {(False, False)})
 
     def test_an_answer_that_is_not_clear(self):
         quoted = f"cannot load {PUBLIC}"
+        clear = {name: {"same": False, "known": True} for name in ("development (vite)", "production (vite build)")}
         for result in (
             subprocess.TimeoutExpired("node", 60, output=quoted), OSError(quoted),
-            subprocess.CompletedProcess([], 1, '{"same": false, "known": true}', quoted),
+            subprocess.CompletedProcess([], 1, json.dumps(clear), quoted),
+            subprocess.CompletedProcess([], 0, json.dumps(dict(list(clear.items())[:1])), ""),  # one is missing
             *(subprocess.CompletedProcess([], 0, text, quoted) for text in (
-                "", quoted, "[]", "null", "{}", '{"same": false}', '{"same": false, "known": "yes"}')),
+                "", quoted, "[]", "null", "{}", json.dumps({name: {"same": False} for name in clear}),
+                json.dumps({name: {"same": False, "known": "yes"} for name in clear}))),
         ):
             with self.subTest(result), mock.patch.object(routing_setup.shutil, "which", return_value="node"), \
                     mock.patch.object(routing_setup.subprocess, "run", side_effect=[result]) as run:
@@ -227,7 +235,6 @@ class ViteTests(SetupCheck, TestCase):
         for expected, files in (
             ("same", {".env": key(PUBLIC), ".env.production": key("$SHARED"), ".env.local": f"SHARED={KEY}\n"}),
             ("same", {".env": key(PUBLIC), ".env.development.local": key(KEY)}),
-            ("same", {".env": key(PUBLIC), ".env.staging": key(KEY)}),
             ("different", {".env": key(KEY), ".env.local": key(PUBLIC)}),
             ("different", {".env": key(KEY), ".env.local": key("x"), ".env.production": key("y"),
                            ".env.production.local": key(PUBLIC)}),
@@ -237,6 +244,54 @@ class ViteTests(SetupCheck, TestCase):
         ):
             with self.subTest(files):
                 self.assertComparison(expected, files)
+
+    def test_further_modes_are_examined_only_if_they_are_named(self):
+        inside = {".env": f"{NAME}={PUBLIC}\n", ".env.staging": f"{NAME}={KEY}\n"}
+        outside = {"vite.config.mjs": "export default { envDir: '../settings' }",
+                   **{f"../settings/{name}": text for name, text in inside.items()}}
+        for files in (inside, outside):
+            with self.subTest(list(files)):
+                text = self.run_check(files, modes=["staging"])[1]
+                self.assertRegex(text, r"MISSING .*Found in: staging \(vite build --mode staging\)\.")
+                text = self.run_check(files)[1]
+                self.assertRegex(text, r"ok .*for: development \(vite\), production \(vite build\)\. No other mode or place")
+                self.assertNotIn("staging", text)
+                text = self.run_check({**files, next(name for name in files if name.endswith("staging")): ""},
+                                      modes=["staging", "staging", "production"])[1]
+                self.assertRegex(text, r"ok .*production \(vite build\), staging \(vite build --mode staging\)\. No other")
+        # "local" is no mode for Vite. The others are clear, but not everything that was asked for.
+        self.assertRegex(self.run_check(modes=["local"])[1], r"UNVERIFIED.* for: local \(vite build --mode local\)\.")
+        self.assertComparison("same", {".env": f"{NAME}={KEY}\n"}, modes=["local"])
+
+    def test_each_command_has_its_own_node_env(self):
+        env = {".env": f"{NAME}={PUBLIC}\nPRIVATE_KEY={KEY}\n"}
+        config = "export default { envPrefix: process.env.NODE_ENV === '%s' ? ['VITE_', 'PRIVATE_'] : 'VITE_' }"
+        for node_env, target, modes in (("production", r"production \(vite build\)\.", ()),
+                                        ("development", r"development \(vite\)\.", ()),
+                                        ("production", r"production \(vite build\), staging", ("staging",))):
+            with self.subTest(node_env, modes=modes):
+                text = self.run_check({**env, "vite.config.mjs": config % node_env}, modes=modes)[1]
+                self.assertRegex(text, f"MISSING .*Found in: {target}")
+        # One that is set in the environment counts for both, as in Vite.
+        text = self.run_check({**env, "vite.config.mjs": config % "development"}, outside={"NODE_ENV": "development"})[1]
+        self.assertRegex(text, r"Found in: development \(vite\), production")
+
+    def test_a_config_that_chooses_another_mode_is_not_the_intended_build(self):
+        self.assertComparison("unverified", {".env": f"{NAME}={PUBLIC}\n", "vite.config.mjs": "export default { mode: 'x' }"})
+
+    def test_the_configuration_of_this_project(self):
+        frontend = settings.BASE_DIR.parent / "frontend"
+        scripts = json.loads((frontend / "package.json").read_text())["scripts"]
+        self.assertEqual((scripts["dev"], scripts["build"]), ("vite", "tsc -b && vite build"))  # what is examined
+        config = {"vite.config.ts": (frontend / "vite.config.ts").read_text(), "package.json": '{"type": "module"}'}
+        api = "VITE_API_BASE_URL=http://127.0.0.1:8000\n"
+        for expected, env in (("different", f"{api}{NAME}={PUBLIC}\n"), ("same", f"{api}{NAME}={KEY}\n"),
+                              ("unverified", api), ("same", f"{NAME}={KEY}\n")):
+            with self.subTest(expected):
+                self.assertComparison(expected, {**config, ".env.local": env})
+        # A production build needs the address of the API. Development does not.
+        self.assertRegex(self.run_check({**config, ".env.local": f"{NAME}={PUBLIC}\n"})[1],
+                         r"UNVERIFIED.* for: production \(vite build\)\.")
 
     def test_the_config_of_vite_counts(self):
         env = {".env": f"{NAME}={PUBLIC}\nOWN_KEY={KEY}\n"}

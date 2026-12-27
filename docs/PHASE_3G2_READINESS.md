@@ -60,12 +60,18 @@ python manage.py check_routing_setup      # from backend/; --frontend <folder> i
 ```
 
 It says `MISSING` for what prevents routing and `CONFIRM` for what only a person can know. It also refuses the public key of the frontend.
-For this the **installed Vite of the frontend** loads its own configuration, for every mode; nothing in Python interprets those files. The
-comparison is `UNVERIFIED`, and a person has to compare, if Node or Vite is missing, if no key is found for development and for production, or if the
-Vite configuration cannot be loaded (for a build it needs `VITE_API_BASE_URL`).
+For this the **installed Vite of the frontend** loads its own configuration; nothing in Python interprets those files. The contract is limited on purpose:
 
-The command cannot know where the published frontend is built. So it says `ok` only with **`--built-here`**: with it you confirm that the frontend
-is built in that folder, in the same environment as the command. Do not use it if the host builds the frontend, as Render does. A
+| | |
+|---|---|
+| Examined | development (`vite`) and production (`vite build`), each with the mode and `NODE_ENV` of that command; with `--mode staging` also `vite build --mode staging`. The output names them |
+| Where | the folder of `--frontend`, in the environment of the command, with and without what the `.env` of the backend adds |
+| `MISSING` | one of these publishes the routing key, under any name |
+| `ok` | all of these have another key, **and** you gave `--built-here`: you confirm that the frontend is built in that folder and environment |
+| `UNVERIFIED` | everything else: no `--built-here`, no Node or Vite, no key, a config that cannot be loaded (a build needs `VITE_API_BASE_URL`) or that chooses another mode. A person has to compare |
+| **Never examined** | modes that were not named, also if there are files for them; other places; a frontend that was already built; plugins that put a key into the code in another way |
+
+Name every mode that is used for a build. Do not use `--built-here` if the host builds the frontend, as Render does. A
 complete configuration with made-up values and both flags off passed on PostgreSQL.
 
 | Setting | Primary `.env` now | Needed |
@@ -226,5 +232,9 @@ application code was not changed, only new files were added.
 `a28da41` the new tests fail. System checks pass and no migration is missing. The other tests above were not repeated.
 
 **3G.2-R2:** the frontend key is now resolved by Vite itself, because Python read some lines differently (a name in quotes). The tests need the
-installed packages of the frontend, or `FRONTEND_NODE_MODULES` with their folder. **Without them 8 tests are skipped, also in the CI jobs of the
+installed packages of the frontend, or `FRONTEND_NODE_MODULES` with their folder. **Without them 12 tests are skipped, also in the CI jobs of the
 backend.** Checked with Vite 8.1.7.
+
+**3G.2-R3:** the contract above. Before, production was resolved with the `NODE_ENV` of development, and further modes were guessed from the files in the
+root folder, which misses another `envDir`. Now each command has its own defaults, and further modes must be named. This project's own
+configuration was checked for both commands with made-up values.

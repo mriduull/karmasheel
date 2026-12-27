@@ -1,43 +1,51 @@
 // Whether the frontend publishes a given key, as the installed Vite resolves its configuration.
 // Run by routing_setup.py in the folder of the frontend. Gets the key on stdin and prints only
-// {"same": bool, "known": bool}, never a value. Loads the Vite config, as a build does.
+// {"<target>": {"same": bool, "known": bool}}, never a value. Loads the Vite config, as a build does.
 
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { loadEnv, resolveConfig } from 'vite'
 
-const { key, name, others, builds } = JSON.parse(readFileSync(0, 'utf8'))
-const named = readdirSync('.')
-  .filter((file) => file.startsWith('.env.') && !file.endsWith('example'))
-  .map((file) => file.slice('.env.'.length).replace(/\.local$/, ''))
-const modes = new Set(['development', 'production', ...named.filter((mode) => mode !== 'local')])
-let same = false
-let known = true
+const { key, name, targets, others, builds } = JSON.parse(readFileSync(0, 'utf8'))
 
-async function look(environment, mode, isBuild) {
+// The same arguments as the commands `vite`, `vite build` and `vite build --mode <mode>`.
+function resolve({ command, mode }) {
+  const config = { ...(mode && { mode }), configLoader: 'runner', logLevel: 'silent' }
+  const usual = command === 'build' ? 'production' : 'development'
+  return resolveConfig(config, command, usual, usual) // the mode, and NODE_ENV if it is not set
+}
+
+async function look(environment, target) {
   for (const variable of Object.keys(process.env)) delete process.env[variable]
   Object.assign(process.env, environment)
+  const expected = target.mode ?? (target.command === 'build' ? 'production' : 'development')
   let env
   let define = ''
+  let known = true
   try {
-    const command = mode === 'development' ? 'serve' : 'build'
-    const config = await resolveConfig({ root: '.', mode, configLoader: 'runner', logLevel: 'silent' }, command)
+    const config = await resolve(target)
     env = config.env
     define = JSON.stringify(config.define ?? {})
+    known = config.mode === expected && !define.includes(name)
   } catch {
-    if (isBuild) known = false
-    env = loadEnv(mode, '.') // still enough to find the same key
+    known = false
+    try {
+      env = loadEnv(expected, '.') // still enough to find the same key
+    } catch {
+      env = {}
+    }
   }
   // Every variable that Vite publishes counts, not only the one that is meant for the key.
-  if ([define, ...Object.values(env)].some((value) => String(value).includes(key))) same = true
-  if (define.includes(name)) known = false
-  return (env[name] ?? '').trim()
+  const same = [define, ...Object.values(env)].some((value) => String(value).includes(key))
+  return { same, known, value: (env[name] ?? '').trim() }
 }
 
-for (const mode of modes) {
-  const values = new Set()
-  for (const environment of builds) values.add(await look(environment, mode, true))
-  for (const environment of others) await look(environment, mode, false)
-  const isUsed = mode === 'development' || mode === 'production'
-  if (values.size !== 1 || (isUsed && values.has(''))) known = false
+const answer = {}
+for (const target of targets) {
+  const results = []
+  for (const environment of builds) results.push(await look(environment, target))
+  const value = results[0].value
+  const known = value !== '' && results.every((result) => result.known && result.value === value)
+  for (const environment of others) results.push(await look(environment, target))
+  answer[target.name] = { same: results.some((result) => result.same), known }
 }
-process.stdout.write('\n' + JSON.stringify({ same, known }))
+process.stdout.write('\n' + JSON.stringify(answer))

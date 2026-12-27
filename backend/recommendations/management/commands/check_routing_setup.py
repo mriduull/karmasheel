@@ -1,7 +1,16 @@
+import re
+from argparse import ArgumentTypeError
+
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from recommendations.routing_setup import MISSING, check
+
+
+def mode_name(text):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", text):
+        raise ArgumentTypeError("not the name of a mode")
+    return text
 
 
 class Command(BaseCommand):
@@ -13,8 +22,12 @@ class Command(BaseCommand):
         parser.add_argument("--built-here", action="store_true",
                             help="You confirm: the frontend is built in that folder, in this same environment.")
 
-    def handle(self, *args, frontend, built_here, **options):
-        results = check(frontend, built_here)
+        parser.add_argument("--mode", action="append", default=[], metavar="MODE", type=mode_name,
+                            help="Also examine `vite build --mode MODE`. Can be repeated. Always examined: `vite` and "
+                                 "`vite build`. No other mode is looked for.")
+
+    def handle(self, *args, frontend, built_here, mode, **options):
+        results = check(frontend, built_here, mode)
         for state, text in results:
             self.stdout.write(f"{state:8}{text}")
         missing = sum(state == MISSING for state, _ in results)
