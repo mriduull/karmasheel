@@ -1,6 +1,7 @@
 import math
 
 from django.conf import settings
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -9,7 +10,7 @@ from rest_framework.throttling import BaseThrottle
 from rest_framework.views import APIView
 
 from accounts.models import User
-from accounts.permissions import IsEmployer
+from accounts.permissions import IsEmployer, IsWorker
 from config.api_errors import coded_error
 from profiles.models import EmployerProfile, WorkerProfile
 from recommendations.browsing import browse_from_place, browse_from_profile
@@ -335,17 +336,20 @@ class RoadBrowseView(APIView):
     def post(self, request):
         if not settings.ROAD_MATCHING_ENABLED:
             return coded_error("road_browse_off", status.HTTP_503_SERVICE_UNAVAILABLE)
-        if request.user.is_authenticated and request.user.role != User.Role.WORKER:
+        if request.user.is_authenticated and not IsWorker().has_permission(request, self):
             return coded_error("workers_only", status.HTTP_403_FORBIDDEN)
         if refused := _refuse_coordinates(request):
             return refused
         serializer = RoadBrowseRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
-        result = browse_from_place(
-            Coordinates(values["latitude"], values["longitude"]), values["mode"], values["max_distance_km"],
-            BaseThrottle().get_ident(request), category_id=values.get("category"),
-            subcategory_id=values.get("subcategory"), work_type=values.get("work_type"))
+        try:
+            result = browse_from_place(
+                Coordinates(values["latitude"], values["longitude"]), values["mode"], values["max_distance_km"],
+                BaseThrottle().get_ident(request), request.user.pk, category_id=values.get("category"),
+                subcategory_id=values.get("subcategory"), work_type=values.get("work_type"))
+        except PermissionDenied:  # no active worker any more since the check above
+            return coded_error("workers_only", status.HTTP_403_FORBIDDEN)
         return Response(RoadBrowseSerializer(result, context={"request": request}).data)
 
 

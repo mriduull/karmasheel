@@ -553,6 +553,14 @@ their /64 network. Every search that could use routing counts, cached ones too; 
 those with a way that has no routes, do not. People behind one address share the limit.
 `API_NUM_PROXIES` must be right, or all visitors share one, or can invent addresses.
 
+**Who may search, and which jobs** (3E.4-R1). A signed-in account must be an active worker until the answer is
+ready, otherwise 403 `workers_only`. The account is checked before the search is counted. The account, the jobs and
+their employers are checked when the jobs are read, under the locks of `commute_service.lock_subjects` when the request is allowed and when
+a result is accepted (also one from the cache), and at the end. Nothing is locked while the request is
+running. If the check fails before sending, nothing is sent or charged; a request that was
+sent is charged. In both kinds of road browsing a job is closed at the very moment of its deadline,
+as for applications. The ordinary list still shows it at that moment, with and without the flag.
+
 **Decisions made while building, to confirm:** a signed-in worker who enters another place counts as a
 visitor (credits and address), and their consent is not asked for, because the notice next to the button
 covers that one search. Signed-in employers are refused.

@@ -406,7 +406,17 @@ def _locked_bases(user_id, pairs):
     job lock that row first as well.
     """
 
-    workers, jobs = {pair[0] for pair in pairs}, {pair[1] for pair in pairs}
+    lock_subjects(user_id, {pair[0] for pair in pairs}, {pair[1] for pair in pairs})
+    return _bases(user_id, pairs)
+
+
+def lock_subjects(user_id, workers, jobs):
+    """Lock what decides about these workers and jobs, in the order above.
+
+    For a search from an entered place (browsing.py) there are no workers, and no user if a
+    visitor asks.
+    """
+
     rows = [
         WorkerProfile.objects.filter(pk__in=workers),
         CommuteConsent.objects.filter(worker_id__in=workers, withdrawn_at=None),
@@ -421,7 +431,6 @@ def _locked_bases(user_id, pairs):
     for chosen in rows:
         # no_key: applications to these jobs, for example, need not wait.
         list(chosen.select_for_update(no_key=True).order_by("pk").values_list("pk"))
-    return _bases(user_id, pairs)
 
 
 def _bases(user_id, pairs):

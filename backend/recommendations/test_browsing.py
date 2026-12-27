@@ -6,6 +6,7 @@
 import json
 import logging
 import multiprocessing
+import threading
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from io import StringIO
@@ -14,7 +15,8 @@ from unittest.mock import patch
 
 import httpx
 from django.core.management import call_command
-from django.db import OperationalError, connection
+from django.core.exceptions import PermissionDenied
+from django.db import OperationalError, connection, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -27,7 +29,7 @@ from profiles.test_commute_consent import make_user
 
 from . import browsing, route_service, services, test_ranking
 from .geoapify_routing import Coordinates
-from .models import CachedRoute, CommuteUse, RouteRequest, VisitorSearch
+from .models import CachedRoute, CommuteUse, RouteClaim, RouteRequest, VisitorSearch
 from .test_commute_service import ConcurrentCommuteTests, Fixture
 from .test_ranking import HOME, RoadProvider
 from .test_route_service import POLICY, ROUTING
@@ -352,6 +354,107 @@ class VisitorTests(Roads, TestCase):
                              ([kept.pk], [], "complete"))
             self.assertEqual([len(request["targets"]) for request in self.provider.requests], [1])
 
+    def refused_accounts(self):
+        """Every way to lose the right to search, for a new worker each."""
+
+        for name, values in (("closed", {"is_active": False}), ("employer", {"role": User.Role.EMPLOYER})):
+            user = make_user(f"{self.count} {name}")
+            self.sign_in(user)
+            yield name, partial(User.objects.filter(pk=user.pk).update, **values)
+
+    def refuse(self):
+        self.assertEqual(self.search(403)["localization"][0]["code"], "workers_only")
+
+    def test_an_account_that_loses_the_right_before_the_permission(self):
+        self.place(5)
+        for name, change in self.refused_accounts():
+            with self.subTest(name), self.during("_authorize", change):
+                self.refuse()
+        self.assertEqual(self.provider.requests, [])
+        self.assertEqual(list(RouteRequest.objects.values_list("credits", "outcome", "for_visitor")),
+                         [(0, "reservation_lost", True)] * 2)
+        self.assertFalse(RouteClaim.objects.exists())
+        self.client.force_authenticate(None)
+        self.assertEqual(len(self.search()["verified"]), 1)
+
+    def test_an_account_that_loses_the_right_after_the_answer(self):
+        self.place(5)
+        for name, change in self.refused_accounts():
+            CachedRoute.objects.all().delete()
+            with self.subTest(name), self.during("_finish", change):
+                self.refuse()
+        # They were sent, so they are paid for, and what was measured is kept for others.
+        self.assertEqual(len(self.provider.requests), 2)
+        self.assertEqual(list(RouteRequest.objects.values_list("credits", "outcome")), [(1, "ok")] * 2)
+        self.client.force_authenticate(None)
+        self.assertEqual(len(self.search()["verified"]), 1)
+        self.assertEqual(len(self.provider.requests), 2)
+
+    def test_an_account_that_loses_the_right_while_the_cache_answers(self):
+        self.place(5)
+        self.search()
+        for name, change in self.refused_accounts():
+            with self.subTest(name), self.during("_read", change):
+                self.refuse()
+        self.assertEqual(len(self.provider.requests), 1)
+
+    def test_an_account_that_loses_the_right_without_any_route(self):
+        self.place(5)
+        for name, change in self.refused_accounts():
+            real = browsing._FromPlace.recheck
+
+            def recheck(commutes, change=change):
+                change()
+                return real(commutes)
+
+            with self.subTest(name), patch.object(browsing._FromPlace, "recheck", recheck):
+                self.assertEqual(self.search(403, mode="transit")["localization"][0]["code"], "workers_only")
+
+    def test_an_account_without_the_right_is_not_counted(self):
+        for name, change in self.refused_accounts():
+            change()
+            with self.subTest(name):
+                self.refuse()  # the signed-in user is still the old one
+        self.assertEqual(VisitorSearch.objects.count(), 0)
+
+    def test_the_moment_of_the_deadline(self):
+        now = datetime(2026, 5, 1, tzinfo=timezone.utc)
+        self.place(5, application_deadline=now)
+        later = self.place(5, application_deadline=now + timedelta(microseconds=1))
+        never = self.place(5)
+        with patch("django.utils.timezone.now", lambda: now):
+            for _ in range(2):  # measured, then from the cache
+                data = self.search()
+                self.assertEqual((sorted(self.ids(data["verified"])), data["not_verified"]), ([later.pk, never.pk], []))
+            self.assertEqual(len(self.search(mode="transit")["not_verified"]), 2)
+            with self.settings(ROAD_MATCHING_ENABLED=False):
+                self.assertEqual(len(self.browse()), 3)  # as before
+        self.assertEqual([len(request["targets"]) for request in self.provider.requests], [2])
+
+    def test_a_deadline_that_comes_meanwhile(self):
+        now = datetime(2026, 5, 1, tzinfo=timezone.utc)
+        for step, targets in (("_authorize", [1]), ("_finish", [2]), ("_read", [1])):
+            JobPost.objects.all().delete()
+            CachedRoute.objects.all().delete()
+            VisitorSearch.objects.all().delete()
+            self.provider.requests.clear()
+            kept = self.place(5)
+            self.place(5, application_deadline=now)
+            clock = [now - timedelta(microseconds=1)]
+            with self.subTest(step), patch("django.utils.timezone.now", lambda: clock[0]), \
+                    self.during(step, lambda: clock.__setitem__(0, now)):
+                data = self.search()
+                self.assertEqual((self.ids(data["verified"]), data["not_verified"]), ([kept.pk], []))
+                self.assertEqual([len(request["targets"]) for request in self.provider.requests], targets)
+
+    def test_a_job_that_closes_while_the_cache_answers(self):
+        kept, gone = self.place(5), self.place(5)
+        self.search()
+        with self.during("_read", lambda: JobPost.objects.filter(pk=gone.pk).update(status=JobPost.Status.CLOSED)):
+            data = self.search()
+        self.assertEqual((self.ids(data["verified"]), data["not_verified"], data["ranking"]), ([kept.pk], [], "complete"))
+        self.assertEqual(len(self.provider.requests), 1)
+
     def test_an_employer_who_is_refused_after_the_answer(self):
         self.place(5)
         with self.during("_finish", lambda: EmployerProfile.objects.update(verification_status="REJECTED")):
@@ -484,6 +587,21 @@ class ProfileBrowseTests(Roads, TestCase):
                          ([other.pk], [applied.pk], {"not_calculated"}))
         self.assertEqual([len(request["targets"]) for request in self.provider.requests], [1])
 
+    def test_the_moment_of_the_deadline(self):
+        now = datetime(2026, 5, 1, tzinfo=timezone.utc)
+        kept, _, applied = self.place(5), self.place(5, application_deadline=now), self.place(5)
+        Application.objects.create(worker=self.worker, job=applied)
+        JobPost.objects.filter(pk=applied.pk).update(application_deadline=now)
+        self.sign_in()
+        with patch("django.utils.timezone.now", lambda: now):
+            data = self.browse(max_distance_km=10)
+        self.assertEqual((self.ids(data["verified"]), data["not_verified"]), ([kept.pk], []))
+        clock = [now - timedelta(microseconds=1)]
+        with patch("django.utils.timezone.now", lambda: clock[0]), \
+                VisitorTests.during(self, "_finish", lambda: clock.__setitem__(0, now)):
+            data = self.browse(max_distance_km=10)
+        self.assertEqual((self.ids(data["verified"]), data["not_verified"]), ([kept.pk], []))
+
     def test_a_job_too_far_to_ask_is_not_called_complete(self):
         far = self.place(200, north="0.9")
         self.sign_in()
@@ -524,7 +642,7 @@ class ConcurrentVisitorTests(Fixture, TransactionTestCase):
     so that no reservation is corrected before.
     """
 
-    run_together = ConcurrentCommuteTests.run_together
+    run_together, process = ConcurrentCommuteTests.run_together, ConcurrentCommuteTests.process
 
     def setUp(self):
         self.context = multiprocessing.get_context("fork")
@@ -581,3 +699,129 @@ class ConcurrentVisitorTests(Fixture, TransactionTestCase):
         self.assertEqual(sum(states == ["visitor_limit"] for states, _ in answers), 4)
         self.assertEqual(VisitorSearch.objects.count(), 5)
         self.assertLessEqual(sum(requests for _, requests in answers), 1)
+
+    # Changes at the same moment
+
+    def subjects(self):
+        """Every change that has to be kept apart from the permission to send."""
+
+        account = User.objects.filter(pk=self.worker.user_id)
+        job, boss = JobPost.objects.filter(pk=self.shop.pk), User.objects.filter(pk=self.boss.pk)
+        company = EmployerProfile.objects.filter(pk=self.company.pk)
+        past = datetime(2020, 1, 1, tzinfo=timezone.utc)
+        return {
+            "account": lambda: account.update(is_active=False),
+            "role": lambda: account.update(role=User.Role.EMPLOYER),
+            "job closed": lambda: job.update(status=JobPost.Status.CLOSED),
+            "deadline": lambda: job.update(application_deadline=past),
+            "workplace": lambda: job.update(latitude="27.900000"),
+            "employer verification": lambda: company.update(verification_status="REJECTED"),
+            "employer account": lambda: boss.update(is_active=False),
+            "employer role": lambda: boss.update(role=User.Role.WORKER),
+        }
+
+    def for_each_change(self, test):
+        for name in self.subjects():
+            User.objects.filter(pk=self.boss.pk).update(is_active=True, role=User.Role.EMPLOYER)
+            User.objects.filter(pk=self.worker.user_id).update(is_active=True, role=User.Role.WORKER)
+            EmployerProfile.objects.filter(pk=self.company.pk).update(verification_status="VERIFIED")
+            JobPost.objects.filter(pk=self.shop.pk).update(
+                status=JobPost.Status.ACTIVE, application_deadline=None, latitude="27.720000")
+            for model in (CachedRoute, RouteRequest, VisitorSearch):
+                model.objects.all().delete()
+            self.roads.requests.clear()
+            with self.subTest(name):
+                test(self.subjects()[name], name in ("account", "role"))
+
+    def ask(self, refused):
+        """The verified jobs from one place, signed in as the worker."""
+
+        def search():
+            return browsing.browse_from_place(
+                Coordinates(27.70, 85.30), "walk", 10, "203.0.113.1", self.worker.user_id,
+                transport=self.transport).verified
+
+        if not refused:
+            return search()
+        with self.assertRaises(PermissionDenied):
+            search()
+        return []
+
+    def test_the_permission_waits_for_a_change_that_is_being_made(self):
+        def test(change, refused):
+            holding, commit = self.context.Event(), self.context.Event()
+
+            def slow():
+                with transaction.atomic():
+                    change()
+                    holding.set()
+                    commit.wait(10)
+
+            go, done = self.process(slow)
+            real, permits = route_service._authorize, []
+
+            def authorize(*args):
+                go.set()
+                self.assertTrue(holding.wait(10))
+                timer = threading.Timer(0.3, commit.set)
+                timer.start()
+                permits.append(real(*args))
+                timer.join()
+                return permits[-1]
+
+            with patch.object(route_service, "_authorize", authorize):
+                verified = self.ask(refused)
+            self.assertTrue(done.wait(10))
+            self.assertEqual((permits, self.roads.requests, verified), ([None], [], []))
+            self.assertEqual(sum(row.credits for row in RouteRequest.objects.all()), 0)
+
+        self.for_each_change(test)
+
+    def test_no_change_fits_between_the_check_and_the_permission(self):
+        def test(change, refused):
+            go, done = self.process(change)
+            real, finished = browsing._FromPlace._holds, []
+
+            def holds(*args):
+                result = real(*args)
+                go.set()
+                finished.append(done.wait(0.4))
+                return result
+
+            with patch.object(browsing._FromPlace, "_holds", holds):
+                verified = self.ask_until_done(done, refused)
+            self.assertTrue(done.wait(10))
+            self.assertEqual((finished, len(self.roads.requests), verified), ([False], 1, []))
+
+        self.for_each_change(test)
+
+    def ask_until_done(self, done, refused):
+        """The change is complete before the result is accepted."""
+
+        real = browsing._FromPlace._accept
+
+        def accept(commutes, found):
+            if found:  # not for the empty cache, before the request
+                done.wait(10)
+            return real(commutes, found)
+
+        with patch.object(browsing._FromPlace, "_accept", accept):
+            return self.ask(refused)
+
+    def test_nothing_is_locked_while_the_request_is_running(self):
+        other = connection.copy()
+        self.addCleanup(other.close)
+        real, checked = route_service.find_matrix, []
+
+        def find_matrix(*args, **kwargs):
+            self.assertFalse(connection.in_atomic_block)
+            with other.cursor() as cursor:
+                for table in ("jobs_jobpost", "profiles_employerprofile", "accounts_user",
+                              "recommendations_routegate", "recommendations_routerequest"):
+                    cursor.execute(f"SELECT 1 FROM {table} FOR UPDATE NOWAIT")
+                    checked.append(cursor.rowcount)
+            return real(*args, **kwargs)
+
+        with patch.object(route_service, "find_matrix", find_matrix):
+            self.assertEqual(len(self.ask(False)), 1)
+        self.assertEqual((len(checked), 0 in checked), (5, False))

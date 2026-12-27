@@ -17,8 +17,11 @@ import math
 from dataclasses import dataclass, replace
 from datetime import timedelta
 
-from django.db import Error
+from django.core.exceptions import PermissionDenied
+from django.db import Error, connection, transaction
+from django.utils import timezone
 
+from accounts.models import User
 from jobs.models import JobPost
 from jobs.services import active_jobs, filter_active_jobs
 from profiles.models import WorkerProfile
@@ -26,7 +29,9 @@ from profiles.models import WorkerProfile
 from . import commute_scoring as scoring
 from . import route_service
 from .commute_scoring import CommuteState, CommuteView
-from .commute_service import Commute, CommuteStatus, _on_grid, plan_commutes, snapshot
+from .commute_service import (
+    Commute, CommuteStatus, _late_jobs, _on_grid, lock_subjects, plan_commutes, snapshot,
+)
 from .geoapify_matrix import is_admitted
 from .geoapify_routing import Coordinates, RouteStatus, TravelMode
 from .models import VisitorSearch
@@ -74,7 +79,7 @@ def browse_from_profile(worker, max_km, *, transport=None, **filters):
             current = WorkerProfile.objects.filter(pk=worker.pk).first()
             if current is None:
                 return Checked(Ranking.COMPLETE)
-            jobs = filter_active_jobs(**filters)
+            jobs = _still_open(filter_active_jobs(**filters))
             plan = plan_commutes(current, [job.id for job in jobs])
         off = route_service.unavailable()
 
@@ -87,16 +92,38 @@ def browse_from_profile(worker, max_km, *, transport=None, **filters):
             return None if plan.is_admitted(job.id) else CommuteState.TOO_FAR
 
         candidates = _candidates(current, current.transport_preference, max_km, jobs, state)
-        return check(PlannedCommutes(plan), *candidates, lookups, last, _never)
+        return check(_FromHome(plan), *candidates, lookups, last, _never)
 
     return _result(attempts(attempt, Lookups(transport)))
 
 
-def browse_from_place(origin, mode, max_km, address, *, transport=None, **filters):
+class _FromHome(PlannedCommutes):
+    """Browsing also shows jobs that this worker cannot apply to, so nothing in the plan says
+    that such a job has closed meanwhile."""
+
+    __slots__ = ()
+
+    def recheck(self):
+        reasons = PlannedCommutes.recheck(self)
+        shown = [job_id for _, job_id in self.plan.bases]
+        try:
+            now = _rows(shown)
+        except Error as error:
+            logger.warning("Jobs could not be checked: %s", type(error).__name__)
+            return dict.fromkeys(shown, RouteStatus.UNAVAILABLE)
+        return reasons | {pk: CommuteStatus.NOT_ALLOWED for pk in shown if pk not in now}
+
+
+def browse_from_place(origin, mode, max_km, address, user_id=None, *, transport=None, **filters):
     """The same from an entered place, at most ``MAX_KM``. ``address`` is that of the client.
 
     Every search that may use routing counts for the address, also if the cache answers it.
+
+    ``user_id`` is the signed-in account, ``None`` for a visitor. It must be an active worker
+    until the result is ready, or this raises ``PermissionDenied``. Nothing else of it is used.
     """
+
+    _check_requester(user_id)  # before anything is counted
 
     origin = Coordinates(*(round(value, ORIGIN_DECIMALS) + 0.0 for value in (origin.latitude, origin.longitude)))
     reason, wait = None, None
@@ -115,8 +142,10 @@ def browse_from_place(origin, mode, max_km, address, *, transport=None, **filter
 
     def attempt(lookups, last):
         with snapshot():
+            _check_requester(user_id)
             jobs = filter_active_jobs(**filters)
-            commutes = _FromPlace(origin, mode, _rows([job.id for job in jobs]))
+            commutes = _FromPlace(origin, mode, _rows([job.id for job in jobs]), user_id)
+        jobs = [job for job in jobs if job.id in commutes.rows]
 
         def state(job):
             place = commutes.places.get(job.id)
@@ -132,14 +161,15 @@ def browse_from_place(origin, mode, max_km, address, *, transport=None, **filter
 
 
 class _FromPlace:
-    """What ``ranking.check`` needs, for a place without a person.
+    """What ``ranking.check`` needs, for an entered place.
 
-    Jobs are public, so nothing is locked. They are compared before the request is allowed
-    and at the end.
+    The account that asks and the jobs are checked like those of a worker (commute_service.py):
+    under the same locks when a request is allowed and when a result is accepted, also one
+    from the cache, and once more at the end. Nothing is locked while the request is running.
     """
 
-    def __init__(self, origin, mode, rows):
-        self.origin, self.mode, self.rows = origin, mode, rows
+    def __init__(self, origin, mode, rows, user_id):
+        self.origin, self.mode, self.rows, self.user_id = origin, mode, rows, user_id
         self.places = {pk: _on_grid(row) for pk, row in rows.items()}
 
     def cached(self, job_ids):
@@ -153,22 +183,49 @@ class _FromPlace:
         except Error as error:
             logger.warning("Stored routes could not be read: %s", type(error).__name__)
             return {pk: Commute(None, pk, RouteStatus.UNAVAILABLE) for pk in job_ids}
-        return {pk: self._commute(pk, route) for pk, route in routes.items()}
+        return self._accept({pk: self._commute(pk, route) for pk, route in routes.items()})
 
     def look_up(self, job_ids, transport, sent):
         places = list(dict.fromkeys(self.places[pk] for pk in job_ids))
         result = route_service.guarded_matrix(
             [self.origin], places, self.mode, transport=transport, scope=SCOPE, sent=sent, visitor=True,
-            final_check=lambda: not self._changes(job_ids))
-        return {
+            check=lambda: self._holds(job_ids), final_check=lambda: not _late_jobs(job_ids))
+        return self._accept({
             pk: self._commute(pk, result.routes[0][places.index(self.places[pk])]) if result.routes
             else Commute(None, pk, result.status)
             for pk in job_ids
-        }
+        })
+
+    def _holds(self, job_ids):
+        """Whether all is as it was, and stays so until the transaction ends."""
+
+        lock_subjects(self.user_id, set(), set(job_ids))
+        return _may_search(self.user_id) and not self._changes(job_ids)
+
+    def _accept(self, found):
+        """Without the results of jobs that have changed. A stored measurement stays: it is only
+        between two places."""
+
+        if not found:
+            return found
+        try:
+            with transaction.atomic(durable=True):
+                if connection.vendor == "postgresql":
+                    with connection.cursor() as cursor:
+                        cursor.execute(f"SET LOCAL lock_timeout = {route_service.LOCK_TIMEOUT_MILLISECONDS}")
+                lock_subjects(self.user_id, set(), set(found))
+                changes = self._changes(found)
+                _check_requester(self.user_id)
+        except Error as error:
+            logger.warning("Results could not be accepted: %s", type(error).__name__)
+            return {pk: Commute(None, pk, RouteStatus.UNAVAILABLE) for pk in found}
+        return found | {pk: Commute(None, pk, reason) for pk, reason in changes.items()}
 
     def recheck(self):
         try:
-            return self._changes(self.rows)
+            changes = self._changes(self.rows)
+            _check_requester(self.user_id)
+            return changes
         except Error as error:
             logger.warning("Jobs could not be checked: %s", type(error).__name__)
             return dict.fromkeys(self.rows, RouteStatus.UNAVAILABLE)
@@ -186,11 +243,32 @@ class _FromPlace:
                        route.snapped_metres, route.from_cache)
 
 
-def _rows(job_ids):
-    """Those of these jobs that are active now, with what decides about them and is shown."""
+def _may_search(user_id):
+    """Visitors, and accounts that are active workers now (accounts.permissions.IsWorker)."""
 
-    rows = active_jobs().filter(pk__in=list(job_ids)).values(*_FIELDS, "employer__organization_name")
-    return {row["id"]: row for row in rows}
+    return user_id is None or User.objects.filter(
+        pk=user_id, is_active=True, role=User.Role.WORKER).exists()
+
+
+def _check_requester(user_id):
+    if not _may_search(user_id):
+        raise PermissionDenied
+
+
+def _rows(job_ids):
+    """Those of these jobs that are open now, with what decides about them and is shown.
+
+    A job is closed at the very moment of its deadline, as for applications. Ordinary browsing
+    (``active_jobs``) still shows it then.
+    """
+
+    rows = active_jobs().filter(pk__in=list(job_ids)).exclude(application_deadline__lte=timezone.now())
+    return {row["id"]: row for row in rows.values(*_FIELDS, "employer__organization_name")}
+
+
+def _still_open(jobs):
+    late = _late_jobs([job.id for job in jobs])
+    return [job for job in jobs if job.id not in late]
 
 
 @dataclass(frozen=True, slots=True)
