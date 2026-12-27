@@ -100,6 +100,8 @@ export const commute = {
     listTitle: 'Your travel confirmations',
     listHint: 'Employers see these for the job named here only. You can withdraw them at any time.',
     confirmedAt: 'Confirmed on {{date}}',
+    unavailable:
+      'The current workplace could not be loaded. You can confirm your travel after it has loaded.',
     checkAgain: 'Look at the workplace again',
   },
 } as const

@@ -110,6 +110,77 @@ describe('CommuteConfirmationPanel', () => {
     await waitFor(() => expect(changes).toEqual([['POST', { workplace: moved }]]))
   })
 
+  it('cannot confirm an old workplace while the new one fails to load, and can again afterwards', async () => {
+    mockApi(buildCommuteConfirmationFixture())
+    const moved = { employer: 4, address: 'Thimi, Bhaktapur', latitude: '27.680000', longitude: '85.387000' }
+    let isDown = true
+    server.use(
+      http.post(PATH, () => {
+        // From now on the state cannot be read, until `isDown` changes.
+        current = buildCommuteConfirmationFixture({ workplace: moved })
+        server.use(
+          http.get(PATH, () => {
+            reads += 1
+            return isDown ? new HttpResponse(null, { status: 500 }) : HttpResponse.json(current)
+          }),
+        )
+        return HttpResponse.json(
+          { detail: 'Changed.', localization: [{ path: ['detail'], code: 'commute_confirmation_place_changed', params: {} }] },
+          { status: 409 },
+        )
+      }, { once: true }),
+    )
+    const { container } = renderWithProviders(<CommuteConfirmationPanel jobId={5} />)
+    await userEvent.click(await screen.findByRole('button', { name: CONFIRM }))
+
+    const expectUnavailable = () => {
+      expect(screen.queryByRole('button', { name: CONFIRM })).not.toBeInTheDocument()
+      expect(screen.queryByText('Baneshwor, Kathmandu')).not.toBeInTheDocument()
+      expect(screen.getByText(en.commute.confirmation.unavailable)).toBeInTheDocument()
+    }
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    expectUnavailable()
+    expect(screen.getByText(en.server.commute_confirmation_place_changed)).toBeInTheDocument()
+    expect(await axe(container)).toHaveNoViolations()
+
+    // The message follows the language, without another request.
+    const before = reads
+    await act(() => i18next.changeLanguage('ne'))
+    expect(screen.getByText(ne.commute.confirmation.unavailable)).toBeInTheDocument()
+    await act(() => i18next.changeLanguage('en'))
+    expect(reads).toBe(before)
+
+    // A retry that fails changes nothing.
+    await userEvent.click(retry)
+    await waitFor(() => expect(reads).toBe(before + 1))
+    expectUnavailable()
+
+    isDown = false
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Thimi, Bhaktapur')).toBeInTheDocument()
+    expect(screen.queryByText(en.commute.confirmation.unavailable)).not.toBeInTheDocument()
+    expect(changes).toEqual([])
+
+    await userEvent.click(await screen.findByRole('button', { name: CONFIRM }))
+    await waitFor(() => expect(changes).toEqual([['POST', { workplace: moved }]]))
+  })
+
+  it('can still be withdrawn when the state cannot be read again', async () => {
+    mockApi(buildCommuteConfirmationFixture({ commute: 'confirmed' }))
+    server.use(
+      http.delete(PATH, () => {
+        server.use(http.get(PATH, () => new HttpResponse(null, { status: 500 }), { once: true }))
+        return new HttpResponse(null, { status: 503 })
+      }, { once: true }),
+    )
+    renderWithProviders(<CommuteConfirmationPanel jobId={5} />)
+    await userEvent.click(await screen.findByRole('button', { name: WITHDRAW }))
+    expect(await screen.findByText(en.commute.confirmation.unavailable)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: WITHDRAW }))
+    expect(await screen.findByRole('button', { name: CONFIRM })).toBeInTheDocument()
+    expect(changes).toEqual([['DELETE', null]])
+  })
+
   it('says that an earlier confirmation has ended', async () => {
     mockApi(buildCommuteConfirmationFixture({
       workplace_changed: true, message_code: { code: 'commute_confirmation_workplace_changed', params: {} },

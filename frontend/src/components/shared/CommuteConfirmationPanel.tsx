@@ -25,12 +25,14 @@ export function CommuteConfirmationPanel({ jobId }: { jobId: number }) {
 
   const state = query.data
   const isConfirmed = state?.commute === 'confirmed'
+  // The last state was read, but not read again since. Its workplace may be an old one.
+  const isOutdated = query.isError && state !== undefined
   // Nothing to decide for a job that is closed and was never confirmed.
   if (state && !state.can_confirm && !isConfirmed && !state.workplace_changed && !change.isError) return null
 
   // While the state is read again, an old workplace must not be confirmed.
   const isBusy = change.isPending || query.isFetching
-  const workplace = state?.can_confirm && !isConfirmed ? state.workplace : null
+  const workplace = state?.can_confirm && !isConfirmed && !isOutdated ? state.workplace : null
 
   return (
     <section className="rounded-md border border-text-secondary/10 bg-surface p-4 shadow-card">
@@ -38,19 +40,24 @@ export function CommuteConfirmationPanel({ jobId }: { jobId: number }) {
 
       {query.isError && (
         <div className="mt-2">
-          <ErrorBanner message={failureMessage(query.error, t)} onRetry={() => query.refetch()} />
+          <ErrorBanner
+            message={isOutdated ? t('commute.confirmation.unavailable') : failureMessage(query.error, t)}
+            onRetry={() => query.refetch()}
+          />
         </div>
       )}
 
       {state && (
         <div className="mt-2 flex flex-col gap-3 text-sm text-text-secondary">
-          <p role="status" className="font-medium text-text-primary">
-            {serverText(t, state.message, state.message_code)}
-          </p>
-          {isConfirmed && state.confirmed_at && (
+          {!isOutdated && (
+            <p role="status" className="font-medium text-text-primary">
+              {serverText(t, state.message, state.message_code)}
+            </p>
+          )}
+          {!isOutdated && isConfirmed && state.confirmed_at && (
             <p>{t('commute.confirmation.confirmedAt', { date: format.dateTime(state.confirmed_at) })}</p>
           )}
-          {state.workplace && (
+          {!isOutdated && state.workplace && (
             <div>
               <p>{t('commute.confirmation.workplace')}</p>
               {state.employer_name && (
@@ -70,6 +77,7 @@ export function CommuteConfirmationPanel({ jobId }: { jobId: number }) {
               {t('server.commute_confirm_action')}
             </Button>
           )}
+          {/* Withdrawing needs no workplace, so it stays possible. */}
           {isConfirmed && (
             <Button variant="secondary" isLoading={isBusy} onClick={() => change.mutate(null)}>
               {t('server.commute_withdraw_action')}

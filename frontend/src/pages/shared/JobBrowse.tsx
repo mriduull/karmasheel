@@ -95,6 +95,13 @@ function JobBrowsePage() {
     setSearchParams(next, { replace: true })
   }
 
+  const handleCloseRoadPanel = () => {
+    setIsRoadPanelOpen(false)
+    // Gives up a search that is still running: its answer is ignored when it comes.
+    // A finished result stays until the person asks for all jobs.
+    if (roadSearch.isPending) roadSearch.reset()
+  }
+
   const hasActiveFilters = Boolean(categoryId || subcategoryId || workType)
 
   const handleClearFilters = () => {
@@ -131,7 +138,7 @@ function JobBrowsePage() {
             <section className="rounded-md border border-text-secondary/10 bg-surface p-4 shadow-card">
               <div className="mb-4 flex items-start justify-between gap-3">
                 <h2 className="text-lg font-semibold text-text-primary">{t('commute.browse.title')}</h2>
-                <Button variant="secondary" onClick={() => setIsRoadPanelOpen(false)}>
+                <Button variant="secondary" onClick={handleCloseRoadPanel}>
                   {t('commute.browse.close')}
                 </Button>
               </div>

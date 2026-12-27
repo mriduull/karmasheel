@@ -100,6 +100,7 @@ change every use of it there. How the files work: [LOCALIZATION.md](LOCALIZATION
 | The map comes from an outside company | नक्सा बाहिरी कम्पनीबाट आउँछ | Clear what the company can see? | |
 | Not filtered by distance; road distances failed | दूरी हेरेर छानिएको होइन / बाटोको दूरी निकाल्न सकिएन | Clear that the list below is not the result of the search? | |
 | Travel to this workplace; your travel confirmations | यो ठाउँमा आउजाउ / तपाईंले आउजाउ गर्न सक्छु भनेका काम |  | |
+| Current workplace could not be loaded, confirm after it has (`commute.confirmation.unavailable`) | काम गर्ने ठाउँको अहिलेको विवरण देखाउन सकिएन | Clear that nothing was confirmed yet? | |
 | May change once the road distance is known | बाटोको दूरी थाहा भएपछि यो बदलिन सक्छ |  | |
 | Saved location, for how far jobs are (`profile.worker.locationHint`); of an employer (`profile.employer.locationHint`) | राख्दा काम कति टाढा छ, निकाल्न सजिलो हुन्छ / राख्दा प्रोफाइल पूरा हुन्छ | Changed | |
 | Location not found or not offered by the browser (`jobs.filter`) | नक्सामा ठाउँ छान्नुहोस्, वा सबै काम हेर्नुहोस् | Changed | |

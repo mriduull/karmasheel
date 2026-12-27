@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { axe } from 'jest-axe'
 import { server } from '@/test/msw/server'
 import { API_ROOT } from '@/test/msw/handlers'
-import { renderWithProviders, resetAuthStore, setAuthenticatedUser } from '@/test/utils'
+import { renderWithProviders, resetAuthStore, setAuthenticatedUser, watchForResponse } from '@/test/utils'
 import {
   buildCommuteFixture,
   buildJobFixture,
@@ -286,6 +286,73 @@ describe('a search from another place', () => {
       expect(url.search).toBe('?category=1')
       expect(authorization).toBeNull()
     }
+  })
+
+  describe('that is still running when the panel is closed', () => {
+    /** Answers road searches in any order: `finish[0]('Title')` answers the first one. */
+    async function startSearch() {
+      const finish: ((title: string) => void)[] = []
+      mockApi({
+        road: () =>
+          new Promise<Response>((resolve) => {
+            finish.push((title) =>
+              resolve(HttpResponse.json(answer({ verified: [{ ...near, job: buildJobFixture({ id: 6, title }) }] }))),
+            )
+          }),
+      })
+      atPlace()
+      const { user } = await openPanel()
+      await fillPlace(user)
+      await press(user)
+      await waitFor(() => expect(finish).toHaveLength(1))
+      expect(screen.getByText(/Working out road distances/)).toBeInTheDocument()
+      return { user, finish }
+    }
+    const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+    it('shows all jobs at once and ignores the late answer', async () => {
+      const { user, finish } = await startSearch()
+      await user.click(screen.getByRole('button', { name: 'Close' }))
+
+      expect(screen.queryByText(/Working out road distances/)).not.toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'All jobs' })).toBeInTheDocument()
+      expect(await screen.findByText('Ordinary job')).toBeInTheDocument()
+
+      const answered = watchForResponse('/jobs/browse/road/')
+      finish[0]('Late job')
+      await answered()
+      await settle()
+      expect(screen.queryByText('Late job')).not.toBeInTheDocument()
+      expect(screen.getByText('Ordinary job')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(roadSearches()).toHaveLength(1)
+    })
+
+    it('lets another search start, which the first answer cannot replace', async () => {
+      const { user, finish } = await startSearch()
+      await user.click(screen.getByRole('button', { name: 'Close' }))
+      await user.click(screen.getByRole('button', { name: 'Search by road distance' }))
+      expect(screen.getByRole('button', { name: 'Search' })).toBeEnabled()
+      await fillPlace(user)
+      await press(user)
+      await waitFor(() => expect(finish).toHaveLength(2))
+
+      const answered = watchForResponse('/jobs/browse/road/')
+      finish[0]('First job')
+      await answered()
+      await settle()
+      expect(screen.queryByText('First job')).not.toBeInTheDocument()
+      expect(screen.getByText(/Working out road distances/)).toBeInTheDocument()
+
+      finish[1]('Second job')
+      expect(await screen.findByText('Second job')).toBeInTheDocument()
+      expect(screen.queryByText(/Working out road distances/)).not.toBeInTheDocument()
+      expect(roadSearches()).toHaveLength(2)
+
+      // A finished result is not thrown away with the panel.
+      await user.click(screen.getByRole('button', { name: 'Close' }))
+      expect(screen.getByText('Second job')).toBeInTheDocument()
+    })
   })
 
   it('ends when another filter is chosen, and is not repeated for a new language', async () => {
