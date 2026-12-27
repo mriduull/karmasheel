@@ -9,13 +9,15 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--frontend", default=settings.BASE_DIR.parent / "frontend",
-                            help="Folder with the .env files of the frontend, to compare its public key.")
+                            help="Folder of the frontend with its installed packages: its Vite tells the public key.")
+        parser.add_argument("--built-here", action="store_true",
+                            help="You confirm: the frontend is built in that folder, in this same environment.")
 
-    def handle(self, *args, frontend, **options):
-        results = check(frontend)
+    def handle(self, *args, frontend, built_here, **options):
+        results = check(frontend, built_here)
         for state, text in results:
             self.stdout.write(f"{state:8}{text}")
         missing = sum(state == MISSING for state, _ in results)
         if missing:
             raise CommandError(f"Not ready: {missing} missing. Keep both flags off.")
-        self.stdout.write("The settings are complete. This does not replace the other steps of ROAD_ROUTING_ROLLOUT.md.")
+        self.stdout.write("Nothing is missing. A person has to settle each CONFIRM. This does not replace the other steps of ROAD_ROUTING_ROLLOUT.md.")

@@ -1,10 +1,13 @@
 """What an operator runs: the daily pruning and the check of the settings."""
 
+import os
+import shutil
+import subprocess
 import tempfile
 from datetime import timedelta
 from io import StringIO
 from pathlib import Path
-from unittest import mock
+from unittest import mock, skipUnless
 
 from django.conf import settings
 from django.core.management import CommandError, call_command
@@ -15,7 +18,7 @@ from django.utils import timezone
 from applications.models import CommuteConfirmation
 from profiles.models import CommuteConsent
 
-from . import route_service
+from . import route_service, routing_setup
 from .models import CachedRoute, CommuteUse, RouteClaim, RouteRequest, VisitorSearch
 from .test_commute_service import Fixture
 
@@ -97,34 +100,54 @@ READY = {
 }
 
 
-class SetupTests(TestCase):
-    def run_check(self, env=f"VITE_GEOAPIFY_API_KEY={PUBLIC}\n", outside=None, files=None, **changes):
+NAME = "VITE_GEOAPIFY_API_KEY"
+# The installed packages of the frontend. A worktree without its own can name those of another one.
+MODULES = Path(os.environ.get("FRONTEND_NODE_MODULES") or settings.BASE_DIR.parent / "frontend" / "node_modules")
+HAS_VITE = bool(shutil.which("node")) and (MODULES / "vite").is_dir()
+
+
+class SetupCheck:
+    modules = None
+
+    def run_check(self, files=None, outside=None, built_here=True, **changes):
         text = StringIO()
         with tempfile.TemporaryDirectory() as folder:
-            for name, content in (files or {".env.local": env}).items():
+            for name, content in ({".env": f"{NAME}={PUBLIC}\n"} if files is None else files).items():
                 Path(folder, name).write_text(content)
-            with override_settings(**{**READY, **changes}), mock.patch.dict("os.environ", {"VITE_GEOAPIFY_API_KEY": "", **(outside or {})}):
+            if self.modules:
+                Path(folder, "node_modules").symlink_to(self.modules)
+            with override_settings(**{**READY, **changes}), mock.patch.dict("os.environ", outside or {}):
+                if NAME not in (outside or {}):
+                    os.environ.pop(NAME, None)
                 try:
-                    call_command("check_routing_setup", frontend=folder, stdout=text)
+                    call_command("check_routing_setup", frontend=folder, built_here=built_here, stdout=text, stderr=text)
                     done = True
-                except CommandError:
+                except CommandError as error:
+                    text.write(str(error))
                     done = False
         for secret in (KEY, PUBLIC, SECRET):
             self.assertNotIn(secret, text.getvalue())
         return done, text.getvalue()
 
+    def assertComparison(self, expected, *files, **setup):
+        self.assertRegex(self.run_check(*files, **setup)[1], {
+            "same": "MISSING .*is the public key", "unverified": "CONFIRM .*UNVERIFIED",
+            "different": "ok .*Vite resolves another key"}[expected])
+
+
+class SetupTests(SetupCheck, TestCase):
+    """Without Vite: nothing is ever called different."""
+
     def test_complete_settings_with_the_flags_still_off(self):
         done, text = self.run_check()
         self.assertEqual(done, connection.vendor == "postgresql")
         self.assertIn("GEOAPIFY_ROUTING_ENABLED=False, ROAD_MATCHING_ENABLED=", text)
-        self.assertIn("is not the key in the files of the frontend", text)
         self.assertRegex(text, r"CONFIRM\s+API_NUM_PROXIES")
 
     def test_what_is_missing(self):
         for changes, message in (
             ({"GEOAPIFY_ROUTING": {**READY["GEOAPIFY_ROUTING"], "API_KEY": ""}}, "API_KEY is not set"),
             ({"GEOAPIFY_ROUTING": {**READY["GEOAPIFY_ROUTING"], "API_KEY": KEY + " "}}, "invisible characters"),
-            ({"env": f"VITE_GEOAPIFY_API_KEY={KEY}\n"}, "is the public key"),
             ({"ROUTE_SERVICE": {**READY["ROUTE_SERVICE"], "HMAC_KEY": ""}}, "HMAC_KEY is not set"),
         ):
             with self.subTest(message):
@@ -132,61 +155,106 @@ class SetupTests(TestCase):
                 self.assertFalse(done)
                 self.assertRegex(text, f"MISSING .*{message}")
 
-    def test_without_a_frontend_key_a_person_has_to_compare(self):
-        self.assertRegex(self.run_check(env="")[1], "CONFIRM .*UNVERIFIED")
+    def test_without_vite_node_or_the_folder(self):
+        self.assertComparison("unverified")
+        with mock.patch.object(routing_setup.shutil, "which", return_value=None):
+            self.assertComparison("unverified")
+        self.assertEqual(routing_setup.compare_with_frontend(KEY, "/nowhere/frontend"), (False, False))
 
-    def assertComparison(self, expected, **setup):
-        text = self.run_check(**setup)[1]
-        self.assertRegex(text, {"same": "MISSING .*is the public key", "unverified": "CONFIRM .*UNVERIFIED",
-                                "different": "ok .*is not the key in the files"}[expected])
+    def test_an_answer_that_is_not_clear(self):
+        quoted = f"cannot load {PUBLIC}"
+        for result in (
+            subprocess.TimeoutExpired("node", 60, output=quoted), OSError(quoted),
+            subprocess.CompletedProcess([], 1, '{"same": false, "known": true}', quoted),
+            *(subprocess.CompletedProcess([], 0, text, quoted) for text in (
+                "", quoted, "[]", "null", "{}", '{"same": false}', '{"same": false, "known": "yes"}')),
+        ):
+            with self.subTest(result), mock.patch.object(routing_setup.shutil, "which", return_value="node"), \
+                    mock.patch.object(routing_setup.subprocess, "run", side_effect=[result]) as run:
+                self.assertComparison("unverified")
+                # The key goes in where other users of the computer cannot see it.
+                self.assertNotIn(KEY, str(run.call_args.args) + str(run.call_args.kwargs["env"]))
 
-    def test_references_are_followed_as_vite_does(self):
-        name = "VITE_GEOAPIFY_API_KEY"
+
+@skipUnless(HAS_VITE, "needs Node and the installed packages of the frontend")
+class ViteTests(SetupCheck, TestCase):
+    """The real Vite decides, with made-up files."""
+
+    modules = MODULES
+
+    def test_names_in_quotes(self):
+        # Python would read these as the variable itself, and take the last one.
+        for quote in ("'", '"', "`"):
+            for first, second, expected in ((KEY, PUBLIC, "same"), (PUBLIC, "another", "different")):
+                with self.subTest(quote=quote, expected=expected):
+                    self.assertComparison(expected, {
+                        ".env": f"{NAME}={first}\n", ".env.local": f"{quote}{NAME}{quote}={second}\n"})
+
+    def test_references(self):
         for expected, env in (
-            ("same", f"SHARED={KEY}\n{name}=$SHARED\n"),
-            ("same", f"{name}=${{SHARED}}\nSHARED={KEY}\n"),  # defined later
-            ("same", f"A={KEY}\nB=$A\n{name}='${{B}}'\n"),
-            ("same", f"PART=synthetic\n{name}=${{PART}}-routing-key\n"),
-            ("same", f"{name}=${{NOWHERE:-{KEY}}}\n"),
-            ("different", f"SHARED={PUBLIC}\n{name}=$SHARED\n"),
-            ("unverified", f"{name}=${{NOWHERE:-{PUBLIC}}}\n"),
-            ("unverified", f"{name}=$NOWHERE\n"),
-            ("unverified", f"{name}={PUBLIC}$NOWHERE\n"),
-            ("unverified", f"{name}=$A\nA=$B\nB=$A\n"),
-            ("unverified", f"{name}={PUBLIC}#x\n"),  # a comment for Vite, not for Python
-            ("unverified", f"{name}={PUBLIC}\n{name}='not closed\n"),
+            ("same", f"SHARED={KEY}\n{NAME}=$SHARED\n"),
+            ("same", f"{NAME}=${{SHARED}}\nSHARED={KEY}\n"),  # defined later
+            ("same", f"A={KEY}\nB=$A\n{NAME}='${{B}}'\n"),
+            ("same", f"PART=synthetic\n{NAME}=${{PART}}-routing-key\n"),
+            ("same", f"{NAME}=${{NOWHERE:-{KEY}}}\n"),
+            ("same", f"{NAME}={KEY}#x\n"),  # a comment for Vite
+            ("same", f"{NAME}={PUBLIC}\nVITE_OTHER={KEY}\n"),  # published as well
+            ("different", f"SHARED={PUBLIC}\n{NAME}=$SHARED\n"),
+            ("different", f"{NAME}={PUBLIC}\nOTHER={KEY}\n"),  # not published
+            ("unverified", f"{NAME}=$NOWHERE\n"),
             ("unverified", ""),
         ):
             with self.subTest(env):
-                self.assertComparison(expected, env=env)
+                self.assertComparison(expected, {".env": env})
 
-    def test_the_environment_of_the_build_may_decide(self):
-        env = f"SHARED={PUBLIC}\nVITE_GEOAPIFY_API_KEY=$SHARED\n"
-        self.assertComparison("same", env=env, outside={"SHARED": KEY})
-        self.assertComparison("unverified", env=env, outside={"SHARED": "something-else"})
-        self.assertComparison("same", env="VITE_GEOAPIFY_API_KEY=$GEOAPIFY_ROUTING_API_KEY\n",
-                              outside={"GEOAPIFY_ROUTING_API_KEY": KEY})
-        self.assertComparison("same", outside={"VITE_GEOAPIFY_API_KEY": KEY})
+    def test_the_environment_counts_more_than_the_files(self):
+        env = {".env": f"SHARED={PUBLIC}\n{NAME}=$SHARED\n"}
+        self.assertComparison("same", env, outside={"SHARED": KEY})
+        self.assertComparison("different", env, outside={"SHARED": "something-else"})
+        self.assertComparison("same", outside={NAME: KEY})
+        self.assertComparison("different", {}, outside={NAME: PUBLIC})
+        self.assertComparison("same", {".env": f"{NAME}={KEY}\n"}, outside={NAME: PUBLIC})  # another build shows it
+
+    def test_the_env_file_of_the_backend_may_not_decide(self):
+        env = {".env": f"SHARED={KEY}\n{NAME}=$SHARED\n"}
+        with mock.patch.object(routing_setup, "dotenv_values", return_value={"SHARED": "x"}):
+            self.assertComparison("same", env, outside={"SHARED": "something-else"})
+            self.assertComparison("unverified", {".env": f"SHARED={PUBLIC}\n{NAME}=$SHARED\n"},
+                                  outside={"SHARED": "something-else"})
 
     def test_every_mode_counts(self):
-        key = "VITE_GEOAPIFY_API_KEY={}\n".format
+        key = (NAME + "={}\n").format
         for expected, files in (
             ("same", {".env": key(PUBLIC), ".env.production": key("$SHARED"), ".env.local": f"SHARED={KEY}\n"}),
-            ("different", {".env": key("$SHARED"), ".env.local": f"SHARED={PUBLIC}\n"}),
-            ("different", {".env": key(PUBLIC), ".env.example": key("$NOWHERE")}),
+            ("same", {".env": key(PUBLIC), ".env.development.local": key(KEY)}),
+            ("same", {".env": key(PUBLIC), ".env.staging": key(KEY)}),
+            ("different", {".env": key(KEY), ".env.local": key(PUBLIC)}),
+            ("different", {".env": key(KEY), ".env.local": key("x"), ".env.production": key("y"),
+                           ".env.production.local": key(PUBLIC)}),
+            ("different", {".env": key(PUBLIC), ".env.example": key(KEY)}),
             ("unverified", {".env.development": key(PUBLIC)}),  # nothing for the published one
             ("unverified", {".env": key(PUBLIC), ".env.production.local": key("")}),
         ):
             with self.subTest(files):
-                self.assertComparison(expected, files=files)
+                self.assertComparison(expected, files)
 
-    def test_a_file_that_cannot_be_read(self):
-        with tempfile.TemporaryDirectory() as folder, override_settings(**READY):
-            Path(folder, ".env").write_text(f"VITE_GEOAPIFY_API_KEY={PUBLIC}\n")
-            Path(folder, ".env.local").write_bytes(b"\xff\xfe")
-            text = StringIO()
-            try:
-                call_command("check_routing_setup", frontend=folder, stdout=text)
-            except CommandError:
-                pass
-        self.assertIn("UNVERIFIED", text.getvalue())
+    def test_the_config_of_vite_counts(self):
+        env = {".env": f"{NAME}={PUBLIC}\nOWN_KEY={KEY}\n"}
+        for expected, config in (
+            ("same", "export default { envPrefix: ['VITE_', 'OWN_'] }"),
+            ("same", f"export default {{ define: {{ __KEY__: JSON.stringify('{KEY}') }} }}"),
+            ("unverified", f"export default {{ define: {{ 'import.meta.env.{NAME}': '\"x\"' }} }}"),
+            ("unverified", "export default { envDir: './elsewhere' }"),
+            ("unverified", f"throw new Error('{PUBLIC}')"),
+            ("different", f"console.log('{PUBLIC}'); export default {{}}"),
+        ):
+            with self.subTest(config):
+                self.assertComparison(expected, {**env, "vite.config.mjs": config})
+        self.assertComparison("same", {".env": f"{NAME}={KEY}\n", "vite.config.mjs": "throw new Error('x')"})
+
+    def test_only_a_person_knows_where_the_frontend_is_built(self):
+        self.assertComparison("unverified", built_here=False)
+        self.assertComparison("same", {".env": f"{NAME}={KEY}\n"}, built_here=False)
+
+    def test_a_debugging_environment_shows_nothing(self):
+        self.assertComparison("different", outside={"DEBUG": "vite:*", "NODE_OPTIONS": "--no-such-option"})

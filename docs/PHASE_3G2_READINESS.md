@@ -56,12 +56,16 @@ restored *before* the tool runs, because the tool deletes the photos of deleted 
 `.env.example` lists all of them. Check them with this command, which sends nothing and shows no key:
 
 ```bash
-python manage.py check_routing_setup      # from backend/
+python manage.py check_routing_setup      # from backend/; --frontend <folder> if it is not ../frontend
 ```
 
-It says `MISSING` for what prevents routing and `CONFIRM` for what only a person can know. It also refuses the public key of the frontend,
-and follows `$NAME` and `${NAME}` in its files as Vite does, for every mode. If the key depends on the environment of the build or cannot be
-read with certainty, the comparison is `UNVERIFIED`, and a person has to compare. A
+It says `MISSING` for what prevents routing and `CONFIRM` for what only a person can know. It also refuses the public key of the frontend.
+For this the **installed Vite of the frontend** loads its own configuration, for every mode; nothing in Python interprets those files. The
+comparison is `UNVERIFIED`, and a person has to compare, if Node or Vite is missing, if no key is found for development and for production, or if the
+Vite configuration cannot be loaded (for a build it needs `VITE_API_BASE_URL`).
+
+The command cannot know where the published frontend is built. So it says `ok` only with **`--built-here`**: with it you confirm that the frontend
+is built in that folder, in the same environment as the command. Do not use it if the host builds the frontend, as Render does. A
 complete configuration with made-up values and both flags off passed on PostgreSQL.
 
 | Setting | Primary `.env` now | Needed |
@@ -163,7 +167,8 @@ routing tables. **`git merge --ff-only feature/road-routing` is possible; depend
 **Before**
 
 - [ ] A person confirms that the database has only made-up people. If not, texts and attribution must be approved first.
-- [ ] A person has made the routing key and the secret and put them into the primary `.env`. Flags stay `False`.
+- [ ] A person has made the routing key and the secret and put them into the primary `.env`. Flags stay `False`. The routing key differs
+      from the key of the frontend: `check_routing_setup --built-here` in the shell that starts the frontend, or compared by a person.
 - [ ] Bill compared (section 5), or "not comparable" accepted by a person.
 
 **Steps**
@@ -218,5 +223,8 @@ System checks pass with road matching off and on; no migration is missing and no
 application code was not changed, only new files were added.
 
 **3G.2-R1:** recovery and settings tests again, 52 on PostgreSQL (pass) and 52 on SQLite (pass, 1 skipped); scripts 83; rehearsal 40 checks. On
-`a28da41` the new tests fail. The reading of the frontend files was compared with the real Vite 8.1.7 in 24 made-up cases: never "different"
-where Vite had another value. System checks pass and no migration is missing. The other tests above were not repeated.
+`a28da41` the new tests fail. System checks pass and no migration is missing. The other tests above were not repeated.
+
+**3G.2-R2:** the frontend key is now resolved by Vite itself, because Python read some lines differently (a name in quotes). The tests need the
+installed packages of the frontend, or `FRONTEND_NODE_MODULES` with their folder. **Without them 8 tests are skipped, also in the CI jobs of the
+backend.** Checked with Vite 8.1.7.
