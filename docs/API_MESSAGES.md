@@ -34,6 +34,9 @@ The key is left out when nothing in the body has one.
 | `warnings` | `warning_codes`, same order and length |
 | `reason` of a missing skill in the Opportunity Advisory | `reason_code` |
 
+With `ROAD_MATCHING_ENABLED`, `commute.state` and `ranking` are codes without a text of their own. Their texts
+are the messages `commute_state_<state>` and `commute_ranking_<ranking>`.
+
 ## Values
 
 - A skill is `{"id": 12, "name": "House Wiring"}`; `skills` is a list of them.

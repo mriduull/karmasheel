@@ -497,6 +497,8 @@ ROUTE_SERVICE = {
     "ROUTE_TTL_SECONDS": int(os.getenv("ROUTE_CACHE_TTL_SECONDS", str(7 * 24 * 3600))),
     "NO_ROUTE_TTL_SECONDS": int(os.getenv("ROUTE_CACHE_NO_ROUTE_TTL_SECONDS", "3600")),
     "CREDITS_PER_DAY": int(os.getenv("ROUTE_CREDITS_PER_DAY", "2000")),
+    # The part of these that searches from an entered place may use. Not in addition.
+    "VISITOR_CREDITS_PER_DAY": int(os.getenv("ROUTE_VISITOR_CREDITS_PER_DAY", "200")),
     "REQUESTS_PER_SECOND": int(os.getenv("ROUTE_REQUESTS_PER_SECOND", "2")),
     "MAX_CONCURRENT_REQUESTS": int(os.getenv("ROUTE_MAX_CONCURRENT_REQUESTS", "2")),
 }
@@ -507,9 +509,11 @@ if ROUTE_SERVICE["HMAC_KEY"] and (
     raise ImproperlyConfigured("ROUTE_CACHE_HMAC_KEY must be a separate secret of at least 32 characters.")
 if min(value for name, value in ROUTE_SERVICE.items() if name != "HMAC_KEY") < 1:
     raise ImproperlyConfigured("The ROUTE_* limits and cache times must be at least 1.")
+if ROUTE_SERVICE["VISITOR_CREDITS_PER_DAY"] > 200:
+    raise ImproperlyConfigured("ROUTE_VISITOR_CREDITS_PER_DAY must be at most 200, the approved ceiling.")
 
-# Phase 3E.2: recommendations for workers by road (recommendations/ranking.py, see
-# docs/ROAD_MATCHING_INTEGRATION.md). It changes the format of the response, so it
+# Phase 3E: recommendations, advice and browsing by road (recommendations/ranking.py, see
+# docs/ROAD_MATCHING_INTEGRATION.md). It changes the format of responses, so it
 # stays off until the frontend can read it.
 ROAD_MATCHING_ENABLED = env_bool("ROAD_MATCHING_ENABLED", False)
 

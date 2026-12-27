@@ -61,6 +61,22 @@ class RouteRequest(models.Model):
     # Random, made when the request is authorized. Whoever knows it may finish it.
     permit = models.UUIDField(null=True, unique=True)
     finished_at = models.DateTimeField(null=True)
+    # For a place that somebody entered (browsing.py), not for the home of a worker.
+    for_visitor = models.BooleanField(default=False)
+
+
+class VisitorSearch(models.Model):
+    """One search by road from a place that somebody entered, to limit each address.
+
+    Only a keyed fingerprint of the address, without the place or who it was. Rows are deleted
+    after a day, by the next search or by ``prune_routes``.
+    """
+
+    address_key = models.CharField(max_length=64)
+    searched_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["address_key", "searched_at"], name="visitor_search_by_address")]
 
 
 class RouteClaim(models.Model):

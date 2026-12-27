@@ -1,3 +1,4 @@
+import math
 from functools import cached_property
 
 from django.db import transaction
@@ -7,6 +8,7 @@ from rest_framework import serializers
 from config.api_messages import message, skill_reference
 from profiles.models import WorkerProfile
 from profiles.serializers import SkillTagSummarySerializer
+from recommendations.browsing import MAX_KM
 from taxonomy.serializers import SkillPhraseField
 from taxonomy.services import (
     SkillMatcher,
@@ -458,3 +460,31 @@ class PublicJobPostSerializer(serializers.ModelSerializer):
 
     def get_employer_name(self, instance):
         return instance.employer.organization_name or "Employer"
+
+
+class _Number(serializers.FloatField):
+    """Without NaN, infinity, and ``true`` for 1."""
+
+    def to_internal_value(self, data):
+        if isinstance(data, bool):
+            self.fail("invalid")
+        try:
+            value = super().to_internal_value(data)
+        except OverflowError:
+            self.fail("invalid")
+        if not math.isfinite(value):
+            self.fail("invalid")
+        return value
+
+
+class RoadBrowseRequestSerializer(serializers.Serializer):
+    """One search from an entered place. Nothing of it is stored, and errors never repeat the place."""
+
+    latitude = _Number(min_value=-90, max_value=90)
+    longitude = _Number(min_value=-180, max_value=180)
+    # Every way that a profile can have. Those without routes are answered, not replaced.
+    mode = serializers.ChoiceField(choices=WorkerProfile.TransportPreference.choices)
+    max_distance_km = _Number(min_value=0, max_value=MAX_KM)
+    category = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    subcategory = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    work_type = serializers.ChoiceField(choices=JobPost.WorkType.choices, required=False, allow_null=True)

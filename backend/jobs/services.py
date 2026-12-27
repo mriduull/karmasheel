@@ -45,6 +45,18 @@ def is_accepting_employer(employer_profile):
     )
 
 
+def active_jobs():
+    """The jobs that anybody may see and workers may apply to at this moment."""
+
+    return JobPost.objects.filter(
+        Q(application_deadline__isnull=True) | Q(application_deadline__gte=timezone.now()),
+        status=JobPost.Status.ACTIVE,
+        employer__verification_status=EmployerProfile.VerificationStatus.VERIFIED,
+        employer__user__is_active=True,
+        employer__user__role=User.Role.EMPLOYER,
+    )
+
+
 def filter_active_jobs(
     *,
     category_id=None,
@@ -66,12 +78,7 @@ def filter_active_jobs(
     or whose account is inactive (see ``is_accepting_employer``).
     """
 
-    queryset = JobPost.objects.filter(
-        status=JobPost.Status.ACTIVE,
-        employer__verification_status=EmployerProfile.VerificationStatus.VERIFIED,
-        employer__user__is_active=True,
-        employer__user__role=User.Role.EMPLOYER,
-    ).select_related("category", "subcategory", "employer__user")
+    queryset = active_jobs().select_related("category", "subcategory", "employer__user")
 
     if category_id:
         queryset = queryset.filter(category_id=category_id)
@@ -81,10 +88,6 @@ def filter_active_jobs(
 
     if work_type:
         queryset = queryset.filter(work_type=work_type)
-
-    queryset = queryset.filter(
-        Q(application_deadline__isnull=True) | Q(application_deadline__gte=timezone.now())
-    )
 
     if latitude is None or longitude is None or max_distance_km is None:
         return list(queryset)

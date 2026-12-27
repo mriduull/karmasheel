@@ -1,6 +1,6 @@
 # Road distances in matching: the contract
 
-**Status: approved on 2026-12-27 with the amendments of section 11.** It fixes how
+**Status: approved on 2026-12-27 with the amendments of section 11.** Built up to 3E.4 (section 12). It fixes how
 the routing of `GEOAPIFY_ROUTING.md` enters recommendations, mutual fit, browsing and
 advice. Section 8 says which phase builds what.
 
@@ -489,3 +489,70 @@ sections above already contain them.
   overall match shown to a worker.
 - **3:** Hidden jobs keep their applications and history. Only new applications are refused.
 - **10:** The 200 credits of visitors are a ceiling inside the shared 2000, not a reservation.
+
+## 12. Phase 3E.4 as built, for the frontend of 3F
+
+All of this needs `ROAD_MATCHING_ENABLED`. Without it, browsing and advice are as before, with
+straight lines and coordinates in the URL, because today's frontend uses them.
+
+**Shared parts.** `ranking.check` does the lookups of recommendations, advice and browsing. `commute`
+is `{state, mode, confidence, radius, distance_km, duration_minutes}`; everything but `state` and
+`mode` is null unless `verified`. New states, only in browsing: `not_calculated` (applied to already,
+or the worker is not available) and `visitor_limit`. `ranking` is `complete`, `limited`,
+`interrupted` or `without_commute`.
+
+**`GET /api/recommendations/opportunities/`**
+
+```
+{ranking, not_checked, outside_radius,
+ verified: [...], not_verified: [...],
+ missing_skills: [{skill, missing_frequency, verified_count, not_verified_count, required_frequency,
+                   job_ids, reason, reason_code}]}
+```
+
+- Rows are those of recommendations and `score_certain`: the final score is in the near-miss range
+  however long the way is. Show the row as a near miss, but never as a distance.
+- `not_checked` counts jobs that a lookup could still add or remove. `complete` means that there are none.
+- `outside_radius` is only a number: measured, and too far. `no_route` is in `not_verified`.
+- `missing_frequency` is the sum of both counts. The order and the limit of 3 skills are as before.
+
+**`GET /api/jobs/browse/`** is the same list as before without `max_distance_km`, for everybody, and the
+radius of the profile hides nothing. `latitude` and `longitude` give 400
+`query_not_supported`. With `max_distance_km`, a worker with a profile gets the answer below, by road
+from their saved home, with consent and at most 2 requests. Anybody else gets 400 `query_distance_needs_profile`.
+
+**`POST /api/jobs/browse/road/`**, for visitors and workers (employers: 403). Show `road_browse_notice`
+and send only after a button was pressed.
+
+```
+{latitude, longitude, mode, max_distance_km (0 to 30), category?, subcategory?, work_type?}
+```
+
+`mode` is required and has the values of the profile. `unspecified` and `transit` are answered with
+`mode_unspecified` and `mode_unsupported`; nothing is sent. Both endpoints answer:
+
+```
+{ranking, not_checked, outside_radius, retry_after_seconds,
+ verified: [{job, commute}],       nearest first
+ not_verified: [{job, commute}]}   newest first
+```
+
+- `job` is that of ordinary browsing. The entered place is never in an answer.
+- `not_checked` counts rows of `not_verified` whose way was not measured. Those with `no_route`,
+  `imprecise` and `snap_unknown` were measured.
+- Jobs that are too far on any road are left out and not counted; those that were measured
+  and are too far are counted in `outside_radius`.
+- `radius` is `borderline` within 1.37 km of the limit, because the place was rounded by up to 0.79 km.
+- After too many searches the status is still 200: jobs without distances, `visitor_limit`, and
+  `retry_after_seconds`.
+- 503 `road_browse_off` without the flag.
+
+**Limits by address.** `VisitorSearch` holds a keyed fingerprint of the address and the time, for a day.
+It is in the database because the processes of the server share no memory. IPv6 addresses count by
+their /64 network. Every search that could use routing counts, cached ones too; refused ones, and
+those with a way that has no routes, do not. People behind one address share the limit.
+`API_NUM_PROXIES` must be right, or all visitors share one, or can invent addresses.
+
+**Decisions made while building, to confirm:** a signed-in worker who enters another place counts as a
+visitor (credits and address), and their consent is not asked for, because the notice next to the button
+covers that one search. Signed-in employers are refused.

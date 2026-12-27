@@ -33,7 +33,8 @@ X, Y, Z = Coordinates(27.67111, 85.42999), Coordinates(27.72222, 85.36666), Coor
 SECRET = "synthetic-hmac-secret-of-more-than-32-characters"
 ROUTING = {"ENABLED": True, "API_KEY": "not-a-real-key", "TIMEOUT_SECONDS": 5.0, "MATRIX_MAX_PAIRS": 100}
 POLICY = {"HMAC_KEY": SECRET, "ROUTE_TTL_SECONDS": 604800, "NO_ROUTE_TTL_SECONDS": 3600,
-          "CREDITS_PER_DAY": 2000, "REQUESTS_PER_SECOND": 100, "MAX_CONCURRENT_REQUESTS": 100}
+          "CREDITS_PER_DAY": 2000, "VISITOR_CREDITS_PER_DAY": 200, "REQUESTS_PER_SECOND": 100,
+          "MAX_CONCURRENT_REQUESTS": 100}
 
 
 def metres(origin, destination):
@@ -827,7 +828,8 @@ class ProcessTests(TransactionTestCase):
 
 class RouteServiceSettingsTests(SimpleTestCase):
     NAMES = ("ROUTE_CACHE_HMAC_KEY", "ROUTE_CACHE_TTL_SECONDS", "ROUTE_CACHE_NO_ROUTE_TTL_SECONDS",
-             "ROUTE_CREDITS_PER_DAY", "ROUTE_REQUESTS_PER_SECOND", "ROUTE_MAX_CONCURRENT_REQUESTS")
+             "ROUTE_CREDITS_PER_DAY", "ROUTE_VISITOR_CREDITS_PER_DAY", "ROUTE_REQUESTS_PER_SECOND",
+             "ROUTE_MAX_CONCURRENT_REQUESTS")
 
     def load(self, **environment):
         code = ("import dotenv; dotenv.load_dotenv = lambda *a, **k: None\n"
@@ -839,7 +841,8 @@ class RouteServiceSettingsTests(SimpleTestCase):
     def test_defaults(self):
         self.assertEqual(json.loads(self.load().stdout), {
             "HMAC_KEY": "", "ROUTE_TTL_SECONDS": 604800, "NO_ROUTE_TTL_SECONDS": 3600,
-            "CREDITS_PER_DAY": 2000, "REQUESTS_PER_SECOND": 2, "MAX_CONCURRENT_REQUESTS": 2})
+            "CREDITS_PER_DAY": 2000, "VISITOR_CREDITS_PER_DAY": 200,
+            "REQUESTS_PER_SECOND": 2, "MAX_CONCURRENT_REQUESTS": 2})
 
     def test_refused_values(self):
         shared = "synthetic-shared-secret-" * 3
@@ -847,6 +850,8 @@ class RouteServiceSettingsTests(SimpleTestCase):
             ({"ROUTE_CACHE_HMAC_KEY": "synthetic-short"}, "ROUTE_CACHE_HMAC_KEY must be"),
             ({"ROUTE_CACHE_HMAC_KEY": shared, "DJANGO_SECRET_KEY": shared}, "ROUTE_CACHE_HMAC_KEY must be"),
             ({"ROUTE_CREDITS_PER_DAY": "0"}, "must be at least 1"),
+            ({"ROUTE_VISITOR_CREDITS_PER_DAY": "0"}, "must be at least 1"),
+            ({"ROUTE_VISITOR_CREDITS_PER_DAY": "201"}, "must be at most 200"),
         ):
             with self.subTest(message):
                 result = self.load(**environment)

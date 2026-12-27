@@ -1,8 +1,8 @@
 """Guarded road routing: cache, credit budget and duplicate protection for Geoapify.
 
 The only intended way to the adapters ``geoapify_routing`` and ``geoapify_matrix``.
-Not used by the recommendation engine or by any endpoint yet, and it knows nothing
-about consent: for the homes of workers, call ``commute_service`` instead.
+It knows nothing about consent: for the homes of workers, call ``commute_service`` instead.
+For places that visitors enter, call ``browsing``.
 
 A lookup has four steps. ``_begin`` reads the cache, claims the missing pairs and
 reserves credits in one short transaction. ``_authorize`` allows the request, once,
@@ -114,7 +114,9 @@ def guarded_route(origin, destination, mode, *, transport=None):
     return _look_up([pair], TravelMode(mode), send)[1][pair]
 
 
-def guarded_matrix(sources, destinations, mode, *, transport=None, scope="", check=None, final_check=None, sent=None):
+def guarded_matrix(
+    sources, destinations, mode, *, transport=None, scope="", check=None, final_check=None, sent=None, visitor=False,
+):
     """Return every route between the points, asking Geoapify only for unknown ones.
 
     At most one request is sent: the smallest matrix that covers all unknown pairs.
@@ -125,7 +127,8 @@ def guarded_matrix(sources, destinations, mode, *, transport=None, scope="", che
     transaction that allows the request; if it returns false, nothing is sent. ``final_check``
     is the same for what the time alone can change, see ``_authorize``. ``sent`` is a list that
     gets an entry for a request that was given to the network, whatever becomes of its result:
-    the status, or ``None`` if the call ended with an exception.
+    the status, or ``None`` if the call ended with an exception. ``visitor`` counts the request also
+    towards the part of the credits that visitors may use, see ``_begin``.
     """
 
     sources, destinations = tuple(sources), tuple(destinations)
@@ -146,7 +149,7 @@ def guarded_matrix(sources, destinations, mode, *, transport=None, scope="", che
 
     sources, destinations = list(map(_rounded, sources)), list(map(_rounded, destinations))
     pairs = [(origin, destination) for origin in sources for destination in destinations]
-    status, routes = _look_up(list(dict.fromkeys(pairs)), TravelMode(mode), send, scope, check, final_check)
+    status, routes = _look_up(list(dict.fromkeys(pairs)), TravelMode(mode), send, scope, check, final_check, visitor)
     return GuardedMatrix(status, tuple(
         tuple(routes[origin, destination] for destination in destinations) for origin in sources
     ))
@@ -197,14 +200,14 @@ def prune(limit=1000):
         return tuple(deleted)
 
 
-def _look_up(pairs, mode, send, scope="", check=None, final_check=None):
+def _look_up(pairs, mode, send, scope="", check=None, final_check=None, visitor=False):
     keys = {pair: _pair_key(pair, mode, scope) for pair in pairs}
     known, plan, permit = {}, None, None
     try:
         known = _read(keys, _now())
         if len(known) == len(keys):
             return RouteStatus.OK, known
-        status, known, plan = _begin(keys)
+        status, known, plan = _begin(keys, visitor)
         if plan is not None:
             # Read before the lease begins, so that it never ends later than the lease.
             not_after = time.time() + _lease_seconds()
@@ -232,8 +235,12 @@ def _look_up(pairs, mode, send, scope="", check=None, final_check=None):
     return status, {pair: known.get(pair) or GuardedRoute(status) for pair in keys}
 
 
-def _begin(keys):
-    """Reserve one request for the unknown pairs: ``(status, known routes, plan or None)``."""
+def _begin(keys, visitor=False):
+    """Reserve one request for the unknown pairs: ``(status, known routes, plan or None)``.
+
+    The credits of visitors have a ceiling of their own inside the shared one. Nothing is set
+    aside for them: others may use all credits.
+    """
 
     policy = settings.ROUTE_SERVICE
     with _gate():
@@ -261,13 +268,17 @@ def _begin(keys):
         sent = [(origin, destination) for origin in origins for destination in destinations]
         base = max(len(origins), len(destinations)) * min(len(origins), len(destinations), 10)
         credits = base + sum(map(_surcharge_allowance, sent))
-        used = requests.filter(ended__gt=now - WINDOW).aggregate(total=Sum("credits"))["total"] or 0
-        if used + credits > policy["CREDITS_PER_DAY"]:
-            return RouteStatus.BUDGET_EXHAUSTED, known, None
+        counted = requests.filter(ended__gt=now - WINDOW)
+        ceilings = [(counted, policy["CREDITS_PER_DAY"])]
+        if visitor:
+            ceilings.append((counted.filter(for_visitor=True), policy["VISITOR_CREDITS_PER_DAY"]))
+        for spent, ceiling in ceilings:
+            if (spent.aggregate(total=Sum("credits"))["total"] or 0) + credits > ceiling:
+                return RouteStatus.BUDGET_EXHAUSTED, known, None
 
         request = RouteRequest.objects.create(
             pair_count=len(sent), reserved_credits=credits, credits=credits, reserved_at=now,
-            lease_expires_at=now + timedelta(seconds=_lease_seconds()),
+            lease_expires_at=now + timedelta(seconds=_lease_seconds()), for_visitor=visitor,
         )
         claims.delete()  # left behind by a request whose lease has ended
         claimed = frozenset((keys[pair], _point_key(pair[0]), _point_key(pair[1])) for pair in missing)

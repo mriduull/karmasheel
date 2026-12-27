@@ -142,6 +142,48 @@ export const server = {
   query_coordinates_incomplete: 'latitude and longitude must be supplied together.',
   query_distance_needs_location:
     'max_distance_km requires latitude and longitude query parameters or a worker profile with both coordinates.',
+  query_distance_needs_profile:
+    'max_distance_km needs a worker account with a profile. To search from another place, enter the place in the job search.',
+  road_browse_off:
+    'Searching by road distance is not available now.',
+  road_browse_notice:
+    'To find jobs near a place by road, the place is sent to Geoapify, an outside company. It is first rounded to about 1 kilometre, but it can still show roughly where you are. It is used only for this search: we do not save the place, and it does not change your profile. You can also look at jobs without entering a place.',
+  commute_state_verified:
+    'The distance by road is known.',
+  commute_state_no_route:
+    'The map has no route for this way of travelling. There may still be one.',
+  commute_state_imprecise:
+    'The place is too far from a road on the map, so the distance is not known.',
+  commute_state_snap_unknown:
+    'It is not clear which road leads to this place, so the distance is not known.',
+  commute_state_too_far:
+    'This place is too far away to work out the distance by road.',
+  commute_state_no_consent:
+    'You have not allowed Geoapify to work out distances. You can allow it in your profile.',
+  commute_state_no_location:
+    'Add your location to your profile to see distances.',
+  commute_state_mode_unspecified:
+    'Choose how you travel to see distances.',
+  commute_state_mode_unsupported:
+    'Distances cannot be worked out for public transport.',
+  commute_state_budget_exhausted:
+    'Today\'s limit for working out distances is used up. Try again tomorrow.',
+  commute_state_temporarily_unavailable:
+    'The distance could not be worked out just now. Try again later.',
+  commute_state_not_checked:
+    'The distance has not been worked out yet.',
+  commute_state_not_calculated:
+    'The distance is not worked out for jobs you have applied to, or while you are not available for work.',
+  commute_state_visitor_limit:
+    'Too many searches by distance. Wait a little, or look at jobs without distances.',
+  commute_ranking_complete:
+    'All jobs whose distance could make a difference were checked.',
+  commute_ranking_limited:
+    'Only some jobs were checked. There may be others that suit you better.',
+  commute_ranking_interrupted:
+    'Not all distances could be worked out. There may be others that suit you better.',
+  commute_ranking_without_commute:
+    'These jobs are shown without distances.',
   application_not_found: 'Application not found.',
   application_gone: 'Application no longer exists.',
   application_not_participant: 'You are not a participant in this application.',
@@ -177,6 +219,10 @@ export const server = {
     'Learning {{skill}} could strengthen your match for {{count}} near-miss job that requires it.',
   advisory_learn_skill_other:
     'Learning {{skill}} could strengthen your match for {{count}} near-miss jobs that require it.',
+  advisory_learn_skill_checked_one:
+    'Among the jobs checked, learning {{skill}} could strengthen your match for {{count}} near-miss job that requires it.',
+  advisory_learn_skill_checked_other:
+    'Among the jobs checked, learning {{skill}} could strengthen your match for {{count}} near-miss jobs that require it.',
 } as const
 
 /** Application statuses inside those messages. */

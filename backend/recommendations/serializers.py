@@ -8,6 +8,7 @@ a persisted model - it is computed fresh on each request.
 from rest_framework import serializers
 
 from config.api_messages import reference
+from jobs.serializers import PublicJobPostSerializer
 from profiles.serializers import SkillTagSummarySerializer
 
 
@@ -206,3 +207,45 @@ class MissingSkillAdvisorySerializer(serializers.Serializer):
 class OpportunityAdvisorySerializer(serializers.Serializer):
     near_miss_jobs = NearMissJobSerializer(many=True)
     missing_skills = MissingSkillAdvisorySerializer(many=True)
+
+
+class RoadNearMissSerializer(RoadJobRecommendationSerializer):
+    """The same fields, and ``score_certain``."""
+
+    def to_representation(self, near):
+        return {**super().to_representation(near.road), "score_certain": near.score_certain}
+
+
+class RoadMissingSkillSerializer(serializers.Serializer):
+    """As in ``MissingSkillAdvisorySerializer``. ``missing_frequency`` is the sum of both counts."""
+
+    verified_count = serializers.IntegerField()
+    not_verified_count = serializers.IntegerField()
+
+    def to_representation(self, skill):
+        return {**MissingSkillAdvisorySerializer(skill.advisory).data, **super().to_representation(skill)}
+
+
+class RoadOpportunityAdvisorySerializer(serializers.Serializer):
+    ranking = serializers.CharField()
+    not_checked = serializers.IntegerField()
+    outside_radius = serializers.IntegerField()
+    verified = RoadNearMissSerializer(many=True)
+    not_verified = RoadNearMissSerializer(many=True)
+    missing_skills = RoadMissingSkillSerializer(many=True)
+
+
+class BrowsedJobSerializer(serializers.Serializer):
+    job = PublicJobPostSerializer()
+    commute = CommuteViewSerializer()
+
+
+class RoadBrowseSerializer(serializers.Serializer):
+    """Never repeats the place that was entered."""
+
+    ranking = serializers.CharField()
+    not_checked = serializers.IntegerField()
+    outside_radius = serializers.IntegerField()
+    retry_after_seconds = serializers.IntegerField(allow_null=True)
+    verified = BrowsedJobSerializer(many=True)
+    not_verified = BrowsedJobSerializer(many=True)

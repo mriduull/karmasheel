@@ -1,5 +1,6 @@
 from django.core.management.base import BaseCommand
 
+from recommendations.browsing import prune_searches
 from recommendations.commute_service import prune_uses
 from recommendations.route_service import prune
 
@@ -14,4 +15,5 @@ class Command(BaseCommand):
         limit = max(limit, 0)
         routes, requests = prune(limit)
         prune_uses(limit)
+        prune_searches(limit)
         self.stdout.write(f"Deleted {routes} expired routes and {requests} old requests.")

@@ -76,6 +76,11 @@ change every use of it there. How the files work: [LOCALIZATION.md](LOCALIZATION
 | Workplace or employer changed, confirmation ended | यो कामको ठाउँ वा रोजगारदाता बदलिएको छ, त्यसैले तपाईंले पहिले पक्का गरेको कुरा हट्यो | | |
 | Notice about confirming a commute (`commute_confirmation_notice`) | यो काम गर्ने ठाउँसम्म आउजाउ गर्न सक्नुहुन्छ भने ... | Clear that it is voluntary and separate from Geoapify? Read the whole text in `server.ts` | |
 | Notice about routing (`commute_consent_notice`, changed) | रोजगारदाताले यसबाट केही देख्दैनन् | Read the whole text again | |
+| Notice before searching from a place (`road_browse_notice`) | बाटोको दूरी हेरेर नजिकको काम खोज्दा ... | Clear that an outside company gets the place? Read the whole text in `server.ts` | |
+| Why a distance is unknown (`commute_state_...`, 13 texts) | दूरी थाहा भएन / दूरी निकाल्न सकिएन | Clear that the distance is unknown and not that the job is far away or unsuitable? | |
+| How much was checked (`commute_ranking_...`, 4 texts) | केही काम मात्र हेरियो | | |
+| Distance search refused or off (`query_distance_needs_profile`, `road_browse_off`) | अहिले बाटोको दूरी हेरेर काम खोज्न मिल्दैन | | |
+| Among the jobs checked (`advisory_learn_skill_checked`) | हेरिएका काममध्ये | | |
 
 In the administration (all texts: `backend/locale/ne/LC_MESSAGES/django.po`, about
 480, and `djangojs.po`, about 75; **all are drafts**):

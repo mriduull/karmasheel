@@ -1,17 +1,25 @@
 import math
 
+from django.conf import settings
 from django.db import transaction
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import BaseThrottle
 from rest_framework.views import APIView
 
+from accounts.models import User
 from accounts.permissions import IsEmployer
 from config.api_errors import coded_error
 from profiles.models import EmployerProfile, WorkerProfile
+from recommendations.browsing import browse_from_place, browse_from_profile
+from recommendations.geoapify_routing import Coordinates
+from recommendations.serializers import RoadBrowseSerializer
 
 from .permissions import IsVerifiedEmployer
-from .serializers import JobPostSerializer, PublicJobPostSerializer, WorkerCandidateSerializer
+from .serializers import (
+    JobPostSerializer, PublicJobPostSerializer, RoadBrowseRequestSerializer, WorkerCandidateSerializer,
+)
 from .services import (
     filter_active_jobs, filter_active_jobs_for_worker, filter_candidate_workers_for_job,
     is_accepting_employer,
@@ -199,6 +207,11 @@ class ActiveJobBrowseView(APIView):
     they are signed in and have a profile; anonymous visitors may instead
     supply `latitude`, `longitude`, and `max_distance_km` query
     parameters, or browse without any distance filtering at all.
+
+    With ``ROAD_MATCHING_ENABLED`` there are no straight lines and no coordinates in the URL
+    (docs/ROAD_MATCHING_INTEGRATION.md, section 6): without ``max_distance_km``, all
+    jobs are listed as before. With it, a worker gets another format, by road
+    from their saved home. Other places are entered in ``RoadBrowseView``.
     """
 
     permission_classes = [AllowAny]
@@ -227,6 +240,10 @@ class ActiveJobBrowseView(APIView):
         max_distance_km, error_response = _parse_optional_float(request, "max_distance_km", min_value=0)
         if error_response is not None:
             return error_response
+
+        if settings.ROAD_MATCHING_ENABLED:
+            return self._by_road(
+                request, max_distance_km, category_id=category_id, subcategory_id=subcategory_id, work_type=work_type)
 
         latitude, error_response = _parse_optional_float(request, "latitude", min_value=-90, max_value=90)
         if error_response is not None:
@@ -279,6 +296,57 @@ class ActiveJobBrowseView(APIView):
 
         serializer = PublicJobPostSerializer(jobs, many=True, context={"request": request})
         return Response(serializer.data)
+
+
+    def _by_road(self, request, max_distance_km, **filters):
+        if refused := _refuse_coordinates(request):
+            return refused
+        if max_distance_km is None:
+            jobs = filter_active_jobs(**filters)
+            return Response(PublicJobPostSerializer(jobs, many=True, context={"request": request}).data)
+        worker = (
+            WorkerProfile.objects.filter(user=request.user, user__role=User.Role.WORKER).first()
+            if request.user.is_authenticated else None
+        )
+        if worker is None:
+            return coded_error("query_distance_needs_profile", status.HTTP_400_BAD_REQUEST)
+        return Response(RoadBrowseSerializer(
+            browse_from_profile(worker, max_distance_km, **filters), context={"request": request}).data)
+
+
+def _refuse_coordinates(request):
+    for name in ("latitude", "longitude"):
+        if name in request.query_params:
+            return coded_error("query_not_supported", status.HTTP_400_BAD_REQUEST, name=name)
+    return None
+
+
+class RoadBrowseView(APIView):
+    """POST /api/jobs/browse/road/
+
+    Jobs within a road distance of a place that is entered for this one search, for visitors and workers.
+    The place is in the body, because servers log URLs. It is rounded, used once and not kept;
+    the profile and the permission of a signed-in worker have nothing to do with it.
+    Employers get no routing. Show ``road_browse_notice`` before sending a place here.
+    """
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        if not settings.ROAD_MATCHING_ENABLED:
+            return coded_error("road_browse_off", status.HTTP_503_SERVICE_UNAVAILABLE)
+        if request.user.is_authenticated and request.user.role != User.Role.WORKER:
+            return coded_error("workers_only", status.HTTP_403_FORBIDDEN)
+        if refused := _refuse_coordinates(request):
+            return refused
+        serializer = RoadBrowseRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        result = browse_from_place(
+            Coordinates(values["latitude"], values["longitude"]), values["mode"], values["max_distance_km"],
+            BaseThrottle().get_ident(request), category_id=values.get("category"),
+            subcategory_id=values.get("subcategory"), work_type=values.get("work_type"))
+        return Response(RoadBrowseSerializer(result, context={"request": request}).data)
 
 
 class JobCandidatesView(APIView):

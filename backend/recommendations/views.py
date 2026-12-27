@@ -11,13 +11,14 @@ from jobs.models import JobPost
 from jobs.permissions import IsVerifiedEmployer
 from profiles.models import WorkerProfile
 
-from .advisory import build_opportunity_advisory
+from .advisory import build_opportunity_advisory, build_road_advisory
 from .candidates import recommend_candidates
 from .ranking import recommend_jobs
 from .serializers import (
     CandidateRecommendationSerializer,
     JobRecommendationSerializer,
     OpportunityAdvisorySerializer,
+    RoadOpportunityAdvisorySerializer,
     RoadRecommendationsSerializer,
 )
 from .services import evaluate_match, filter_candidate_jobs_for_worker
@@ -137,7 +138,7 @@ class OpportunityAdvisoryView(APIView):
     profile: jobs that are a "near miss" (final_match_score in the
     configurable inclusive range), and the required skills missing
     across those jobs, ranked by how many opportunities learning each
-    one would unlock.
+    one would unlock. Another format with ``ROAD_MATCHING_ENABLED``.
     """
 
     permission_classes = [IsAuthenticated, IsWorker]
@@ -147,6 +148,9 @@ class OpportunityAdvisoryView(APIView):
 
         if worker_profile is None:
             return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
+
+        if settings.ROAD_MATCHING_ENABLED:
+            return Response(RoadOpportunityAdvisorySerializer(build_road_advisory(worker_profile)).data)
 
         advisory = build_opportunity_advisory(worker_profile)
         serializer = OpportunityAdvisorySerializer(advisory)

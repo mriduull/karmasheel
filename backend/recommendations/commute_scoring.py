@@ -39,6 +39,9 @@ class CommuteState(StrEnum):
     BUDGET_EXHAUSTED = "budget_exhausted"
     TEMPORARILY_UNAVAILABLE = "temporarily_unavailable"
     NOT_CHECKED = "not_checked"
+    # Only in browsing.
+    NOT_CALCULATED = "not_calculated"  # applied to already, or a worker who is not available
+    VISITOR_LIMIT = "visitor_limit"  # too many searches from this address
 
 
 _STATES = {
@@ -71,7 +74,7 @@ def state_of(status):
 
 
 def view(commute, mode, radius_km):
-    """Judge an answer of ``worker_commutes``."""
+    """Judge an answer for a worker or, in browsing.py, for a place that somebody entered."""
 
     if commute.status is not RouteStatus.OK:
         return CommuteView(state_of(commute.status), mode)

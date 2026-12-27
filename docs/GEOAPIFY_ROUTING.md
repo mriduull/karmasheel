@@ -2,8 +2,8 @@
 
 Two backend adapters return road distance and travel time, and a guarded service in
 front of them adds a cache, a credit budget and protection against duplicate
-requests. All of it is disabled by default (`GEOAPIFY_ROUTING_ENABLED`). Only the
-recommendations use it, and only with `ROAD_MATCHING_ENABLED`, which is off
+requests. All of it is disabled by default (`GEOAPIFY_ROUTING_ENABLED`). Only
+recommendations, advice and browsing use it, and only with `ROAD_MATCHING_ENABLED`, which is off
 by default as well (`ROAD_MATCHING_INTEGRATION.md`).
 
 **For the home of a worker, use only `recommendations/commute_service.py`**, which
@@ -116,6 +116,13 @@ together. In practice this gives fewer than 2 requests a second.
 **The frontend is not included.** Map tiles and address search use another key from
 the browser, and this ledger cannot see them. If both keys belong to one Geoapify
 account, they share its credits.
+
+**Searches from an entered place** (`recommendations/browsing.py`) are marked `for_visitor` in the
+ledger. Their requests of the last 24 hours, reservations included, may use
+`ROUTE_VISITOR_CREDITS_PER_DAY` (200, and never more) of the shared credits. Both ceilings are checked
+at the gate, so also for requests at the same time. Nothing is set aside for visitors.
+A reservation is higher than the usual final cost (25 near jobs: 50, then 25), so a search can be refused
+when fewer than 200 are spent.
 
 ### Duplicates and crashes
 
