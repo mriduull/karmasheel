@@ -24,13 +24,13 @@ const EMPLOYER_USER = {
   is_contact_verified: true,
 }
 
-function renderPublicLayout(route = '/jobs') {
+function renderPublicLayout(route = '/jobs', layout = <PublicLayout />) {
   return render(
     <QueryClientProvider client={createTestQueryClient()}>
       <MemoryRouter initialEntries={[route]}>
         <Routes>
           <Route
-            element={<PublicLayout />}
+            element={layout}
           >
             <Route path="/" element={<p>landing-page-content</p>} />
             <Route path="/jobs" element={<p>browse-jobs-content</p>} />
@@ -57,6 +57,20 @@ describe('PublicLayout navigation', () => {
 
     expect(screen.queryByRole('link', { name: /log in/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /register/i })).not.toBeInTheDocument()
+  })
+
+  it('offers no logout where the route turns the account controls off', () => {
+    setAuthenticatedUser(WORKER_USER)
+    renderPublicLayout('/jobs', <PublicLayout showAccount={false} />)
+
+    expect(screen.queryByRole('button', { name: /log out/i })).not.toBeInTheDocument()
+  })
+
+  it.each(['/', '/jobs', '/jobs/'])('keeps logout for a signed-in user on %s', (route) => {
+    setAuthenticatedUser(WORKER_USER)
+    renderPublicLayout(route)
+
+    expect(screen.getByRole('button', { name: /log out/i })).toBeInTheDocument()
   })
 
   it('shows the full Worker navigation for an authenticated Worker instead', () => {

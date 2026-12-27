@@ -792,12 +792,14 @@ class JobWorkerRecommendationEndpointTests(RecommendationEndpointTestsBase):
 
         item = response.data[0]
         self.assertEqual(item["worker"]["id"], self.worker.id)
-        self.assertIn("final_score", item)
+        self.assertIn("non_commute_compatibility", item)
+        self.assertNotIn("final_score", item)
         self.assertIn("reasons", item)
 
     def test_sensitive_worker_information_is_not_exposed(self):
         self.worker.address = "Exact private home address"
-        self.worker.save(update_fields=["address"])
+        self.worker.latitude, self.worker.longitude = "27.712345", "85.323456"
+        self.worker.save(update_fields=["address", "latitude", "longitude"])
         self.authenticate_as(self.employer_user, "EmployerPassword123!")
         response = self.client.get(
             reverse("recommendations:job_worker_recommendations", kwargs={"job_id": self.job.id})
@@ -807,8 +809,9 @@ class JobWorkerRecommendationEndpointTests(RecommendationEndpointTestsBase):
         self.assertNotIn("address", worker_payload)
         self.assertNotIn("latitude", worker_payload)
         self.assertNotIn("longitude", worker_payload)
-        self.assertNotIn("Exact private home address", str(worker_payload))
-        self.assertIn("distance_km", response.data[0])
+        for private in ("Exact private home address", "27.712345", "85.323456"):
+            self.assertNotIn(private, response.content.decode())
+        self.assertNotIn("distance_km", response.data[0])
 
     def test_unauthenticated_request_is_rejected(self):
         response = self.client.get(

@@ -41,6 +41,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
+from accounts.demo_rows import lock_demo_rows
 from jobs.models import JobPost
 from jobs.serializers import JobPostSerializer
 from profiles.models import EmployerProfile
@@ -1607,6 +1608,7 @@ class Command(BaseCommand):
         with transaction.atomic():
             self.stdout.write("Ensuring taxonomy is seeded...")
             call_command("seed_taxonomy")
+            lock_demo_rows(User.objects.filter(username__startswith=USERNAME_PREFIX))
 
             for category_block in DEMO_MARKETPLACE:
                 category_name = category_block["category"]

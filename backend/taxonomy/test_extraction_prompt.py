@@ -20,7 +20,7 @@ from taxonomy.extraction_prompt import DISAMBIGUATION_INSTRUCTION, EXTRACTION_EX
 from taxonomy.gemini_provider import GeminiProvider
 from taxonomy.groq_provider import GroqProvider
 from taxonomy.nlp_schemas import MultilingualExtraction
-from taxonomy.nlp_services import MAX_DISAMBIGUATION_CHARS, analyze_occupational_text
+from taxonomy.nlp_services import MAX_ALL_DEFINITION_CHARS, MAX_DISAMBIGUATION_CHARS, analyze_occupational_text
 from taxonomy.semantic_candidates import SkillCandidates
 from taxonomy.services import preprocess_skill_phrase
 from taxonomy.test_groq_provider import CONFIG as GROQ_CONFIG
@@ -29,10 +29,11 @@ from taxonomy.test_nlp import ENABLED_CONFIG
 DATA = Path(__file__).parent / "data"
 DECISIONS = json.loads((DATA / "nlp_disambiguation_v1.json").read_text(encoding="utf-8"))
 SMOKE = json.loads((DATA / "nlp_smoke_v1.json").read_text(encoding="utf-8"))
+FIDELITY = json.loads((DATA / "nlp_fidelity_v1.json").read_text(encoding="utf-8"))
 EVALUATION = json.loads((DATA / "nlp_evaluation_v1.json").read_text(encoding="utf-8"))
 # Recorded in docs/EXTRACTION_PROMPT.md. A prompt change needs a new version, hash and evaluation.
-EXTRACTION_SHA256 = "91add08afaa7fe35876aed14fb4199e2b533ce46e952d70cb752d236e2c3226a"
-DISAMBIGUATION_SHA256 = "48d4fc4446fa4929d637b1b39811c31281ee7acd3f54b36cbe3231a443dcb427"
+EXTRACTION_SHA256 = "c2ff3ca2806396152fc2394cae26b210a0efccfe8209f4ddaab7b65de86b0474"
+DISAMBIGUATION_SHA256 = "92e3c0c83172d19e73fa73ddff49fd8048cea78746e81bce929cbdc63aa2b777"
 
 
 def words(text):
@@ -64,7 +65,7 @@ class InstructionTests(SimpleTestCase):
         examples = {words(text) for _, text, _ in EXTRACTION_EXAMPLES}
         tasks = {words(value) for _, _, e in EXTRACTION_EXAMPLES for item in (*e.skills, *e.occupations)
                  for value in (item.phrase, item.normalized_english)}
-        for sample in (*EVALUATION, *SMOKE):
+        for sample in (*EVALUATION, *SMOKE, *FIDELITY):
             expected = sample["expected"]
             labels = {words(v) for key in ("skills", "occupations", "negated_skills") for v in expected.get(key, [])}
             with self.subTest(sample=sample["id"]):
@@ -89,7 +90,7 @@ class InstructionTests(SimpleTestCase):
 
     def test_groq_reservation_leaves_room_for_disambiguation_in_the_same_minute(self):
         extraction = len(EXTRACTION_INSTRUCTION) // 4 + 200 + GROQ_CONFIG["EXTRACTION_MAX_COMPLETION_TOKENS"]
-        disambiguation = (len(DISAMBIGUATION_INSTRUCTION) + 2800) // 4 + GROQ_CONFIG["DISAMBIGUATION_MAX_COMPLETION_TOKENS"]
+        disambiguation = (len(DISAMBIGUATION_INSTRUCTION) + 2800 + MAX_ALL_DEFINITION_CHARS) // 4 + GROQ_CONFIG["DISAMBIGUATION_MAX_COMPLETION_TOKENS"]
         self.assertLess(extraction + disambiguation, GROQ_CONFIG["TOKENS_PER_MINUTE"])
 
 

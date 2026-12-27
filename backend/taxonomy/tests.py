@@ -20,7 +20,7 @@ from .management.commands.seed_taxonomy import (
     validate_taxonomy_data,
 )
 from .models import Category, SkillAlias, SkillTag, Subcategory, UnmatchedSkillTerm
-from .services import normalize_skill_phrase, normalize_skill_phrases, preprocess_skill_phrase
+from .services import SkillMatcher, normalize_skill_phrase, normalize_skill_phrases, preprocess_skill_phrase
 
 
 User = get_user_model()
@@ -130,26 +130,25 @@ class NormalizeSkillPhraseTests(TestCase):
         self.assertEqual(result.method, "exact_name")
         self.assertEqual(result.confidence, 100.0)
 
-    def test_preprocessed_canonical_name_collision_uses_canonical_preference(self):
+    def test_preprocessed_canonical_name_collision_is_left_to_a_person(self):
         other_subcategory = Subcategory.objects.create(
             category=self.category,
             name="Delivery",
         )
-        less_established = SkillTag.objects.create(
+        SkillTag.objects.create(
             subcategory=other_subcategory,
             name="Cash On Delivery Handling",
         )
-        preferred = SkillTag.objects.create(
+        more_aliases = SkillTag.objects.create(
             subcategory=self.subcategory,
             name="Cash-On-Delivery Handling",
         )
-        SkillAlias.objects.create(skill=preferred, phrase="cod handling")
+        SkillAlias.objects.create(skill=more_aliases, phrase="cod handling")
 
         result = normalize_skill_phrase("Cash On Delivery Handling")
 
-        self.assertEqual(result.skill, preferred)
-        self.assertNotEqual(result.skill, less_established)
-        self.assertEqual(result.method, "exact_name")
+        self.assertEqual((result.skill, result.candidate, result.method), (None, None, "unmatched"))
+        self.assertEqual(len(SkillMatcher().suggestions("Cash On Delivery Handling")), 2)
 
     def test_exact_alias_match_romanized_nepali(self):
         """'ghar wiring' must resolve to 'House Wiring' (Week 2 demo requirement)."""
@@ -502,7 +501,7 @@ class TaxonomyPublicAPITests(APITestCase):
     def test_category_fields_are_minimal(self):
         response = self.client.get(reverse("taxonomy:categories"))
 
-        self.assertEqual(set(response.data[0].keys()), {"id", "name"})
+        self.assertEqual(set(response.data[0].keys()), {"id", "name", "name_ne"})
 
     # --- subcategories/ ---
 
@@ -1337,26 +1336,28 @@ class SeedTaxonomyV1CommandTests(TestCase):
 
         categories_response = client.get(reverse("taxonomy:categories"))
         self.assertEqual(categories_response.status_code, status.HTTP_200_OK)
-        self.assertEqual(set(categories_response.data[0].keys()), {"id", "name"})
+        self.assertEqual(set(categories_response.data[0].keys()), {"id", "name", "name_ne"})
 
         subcategories_response = client.get(reverse("taxonomy:subcategories"))
         self.assertEqual(subcategories_response.status_code, status.HTTP_200_OK)
         self.assertEqual(
-            set(subcategories_response.data[0].keys()), {"id", "name", "category"}
+            set(subcategories_response.data[0].keys()), {"id", "name", "name_ne", "category"}
         )
 
         skills_response = client.get(reverse("taxonomy:skills"))
         self.assertEqual(skills_response.status_code, status.HTTP_200_OK)
-        self.assertEqual(set(skills_response.data[0].keys()), {"id", "name", "subcategory"})
+        self.assertEqual(
+            set(skills_response.data[0].keys()), {"id", "name", "name_ne", "subcategory"}
+        )
 
         tree_response = client.get(reverse("taxonomy:tree"))
         self.assertEqual(tree_response.status_code, status.HTTP_200_OK)
         first_category = tree_response.data[0]
-        self.assertEqual(set(first_category.keys()), {"id", "name", "subcategories"})
+        self.assertEqual(set(first_category.keys()), {"id", "name", "name_ne", "subcategories"})
         first_subcategory = first_category["subcategories"][0]
-        self.assertEqual(set(first_subcategory.keys()), {"id", "name", "skills"})
+        self.assertEqual(set(first_subcategory.keys()), {"id", "name", "name_ne", "skills"})
         if first_subcategory["skills"]:
-            self.assertEqual(set(first_subcategory["skills"][0].keys()), {"id", "name"})
+            self.assertEqual(set(first_subcategory["skills"][0].keys()), {"id", "name", "name_ne"})
 
 
 class SeedTaxonomyPreservesExistingRelationshipsTests(TestCase):

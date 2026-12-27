@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { Star } from 'lucide-react'
 
 interface StarRatingDisplayProps {
@@ -8,12 +9,13 @@ interface StarRatingDisplayProps {
 /** Read-only 1–5 star visual — color is never the only signal (paired with
  * an accessible label stating the numeric score). */
 export function StarRatingDisplay({ score }: StarRatingDisplayProps) {
+  const { t } = useTranslation()
   const rounded = Math.round(score)
 
   return (
     <div
       role="img"
-      aria-label={`${score.toFixed(1)} out of 5 stars`}
+      aria-label={t('ratings.outOfFive', { score: score.toFixed(1) })}
       className="flex items-center gap-0.5 text-warning-text"
     >
       {[1, 2, 3, 4, 5].map((value) => (

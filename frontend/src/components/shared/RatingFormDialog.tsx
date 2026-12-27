@@ -1,12 +1,14 @@
 import { useCallback, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Star } from 'lucide-react'
 import { submitApplicationRating } from '@/api/endpoints/applications'
-import { ApiError, toBannerMessage } from '@/api/errors'
+import { failureMessage } from '@/api/errors'
 import { applicationRatingQueryKey } from '@/hooks/useApplicationRating'
 import { RATING_SUMMARY_QUERY_KEY } from '@/hooks/useRatingSummary'
 import { ConfirmDialog } from '@/components/primitives/ConfirmDialog'
 import type { Application } from '@/types/application'
+import type { LocalizedText } from '@/i18n/messages'
 
 interface RatingFormDialogProps {
   isOpen: boolean
@@ -25,10 +27,11 @@ interface RatingFormDialogProps {
  * (applications/services.py:submit_rating).
  */
 export function RatingFormDialog({ isOpen, application, viewerRole, onClose }: RatingFormDialogProps) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [score, setScore] = useState(5)
   const [reviewText, setReviewText] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<LocalizedText | null>(null)
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -45,7 +48,7 @@ export function RatingFormDialog({ isOpen, application, viewerRole, onClose }: R
       onClose()
     },
     onError: (err: unknown) => {
-      setError(err instanceof ApiError ? toBannerMessage(err) : 'Something went wrong — please try again.')
+      setError({ text: (t) => failureMessage(err, t) })
     },
   })
 
@@ -72,17 +75,17 @@ export function RatingFormDialog({ isOpen, application, viewerRole, onClose }: R
   return (
     <ConfirmDialog
       isOpen={isOpen}
-      title={viewerRole === 'WORKER' ? 'Rate this employer' : 'Rate this worker'}
+      title={viewerRole === 'WORKER' ? t('ratings.rateEmployer') : t('ratings.rateWorker')}
       description={
         <div className="flex flex-col gap-3 text-left">
           <div>
-            <span className="mb-1 block text-sm font-semibold text-text-primary">Score</span>
+            <span className="mb-1 block text-sm font-semibold text-text-primary">{t('ratings.score')}</span>
             <div className="flex gap-1">
               {[1, 2, 3, 4, 5].map((value) => (
                 <button
                   key={value}
                   type="button"
-                  aria-label={`${value} star${value === 1 ? '' : 's'}`}
+                  aria-label={t('ratings.stars', { count: value })}
                   aria-pressed={score === value}
                   onClick={() => setScore(value)}
                   className={`flex min-h-touch min-w-touch items-center justify-center rounded-sm border ${
@@ -103,7 +106,7 @@ export function RatingFormDialog({ isOpen, application, viewerRole, onClose }: R
           </div>
           <div>
             <label htmlFor="rating-review-text" className="mb-1 block text-sm font-semibold text-text-primary">
-              Review (optional)
+              {t('ratings.review')}
             </label>
             <textarea
               id="rating-review-text"
@@ -116,11 +119,10 @@ export function RatingFormDialog({ isOpen, application, viewerRole, onClose }: R
           </div>
         </div>
       }
-      confirmLabel="Submit rating"
-      cancelLabel="Cancel"
+      confirmLabel={t('ratings.submit')}
       confirmVariant="primary"
       isConfirming={mutation.isPending}
-      error={error}
+      error={error?.text(t)}
       onConfirm={handleConfirm}
       onCancel={handleCancel}
     />

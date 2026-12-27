@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuthStore } from '@/state/authStore'
 import { useEmployerVerificationStatus } from '@/hooks/useEmployerVerificationStatus'
 import { LoadingIndicator } from '@/components/primitives/LoadingIndicator'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { PageContainer } from '@/components/primitives/PageContainer'
-import { toBannerMessage } from '@/api/errors'
+import { failureMessage } from '@/api/errors'
 import type { ApiError } from '@/api/errors'
 import type { Role } from '@/types/user'
 
@@ -90,10 +91,12 @@ function VerifiedGate({
   refetch: () => void
   children: ReactNode
 }) {
+  const { t } = useTranslation()
+
   if (isLoading) {
     return (
       <div className="flex justify-center py-16">
-        <LoadingIndicator label="Checking verification status" />
+        <LoadingIndicator label={t('unauthorized.checkingVerification')} />
       </div>
     )
   }
@@ -106,9 +109,7 @@ function VerifiedGate({
     return (
       <PageContainer>
         <ErrorBanner
-          message={
-            error ? toBannerMessage(error) : "We couldn't check your verification status."
-          }
+          message={error ? failureMessage(error, t) : t('unauthorized.verificationCheckFailed')}
           onRetry={refetch}
         />
       </PageContainer>

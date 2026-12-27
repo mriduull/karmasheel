@@ -9,7 +9,7 @@ KeyError, a CORS failure, or a "Cannot reach the server" banner in the
 browser.
 
 Stdlib only - no third-party imports, so it runs with nothing installed
-yet (before `pip install -r requirements.txt` / `npm ci`).
+yet (before `pip install -r requirements.txt -c constraints.txt` / `npm ci`).
 
 This script:
   - never prints the *value* of any environment variable (only whether a

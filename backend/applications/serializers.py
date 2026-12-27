@@ -1,10 +1,10 @@
-from django.db import IntegrityError, transaction
-from django.utils import timezone
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
-from jobs.models import JobPost
+from config.api_messages import message, reference
 
 from .models import Application, Rating
+from .services import check_open_for_applications, create_application
 
 
 class ApplicationSerializer(serializers.ModelSerializer):
@@ -105,6 +105,22 @@ class ApplicationSerializer(serializers.ModelSerializer):
         )
 
 
+class EmployerApplicationSerializer(ApplicationSerializer):
+    """An application for the employer of its job, with ``commute``: whether this worker has
+    confirmed that they can travel to this job. The same word as in recommendations, and
+    information only. The context needs ``confirmed``, from ``confirmed_workers``, and
+    this serializer must not be used if that is ``None``."""
+
+    commute = serializers.SerializerMethodField()
+
+    def get_commute(self, application):
+        return "confirmed" if application.worker_id in self.context["confirmed"] else "not_confirmed"
+
+    class Meta(ApplicationSerializer.Meta):
+        fields = (*ApplicationSerializer.Meta.fields, "commute")
+        read_only_fields = (*ApplicationSerializer.Meta.read_only_fields, "commute")
+
+
 class ApplicationCreateSerializer(serializers.ModelSerializer):
     """Serializer used by a worker to apply to a job. `worker` is taken
     from the request context, never from client input."""
@@ -115,11 +131,10 @@ class ApplicationCreateSerializer(serializers.ModelSerializer):
         read_only_fields = ("id", "status", "created_at")
 
     def validate_job(self, job):
-        if job.status != JobPost.Status.ACTIVE:
-            raise serializers.ValidationError("This job is not currently accepting applications.")
-
-        if job.application_deadline is not None and job.application_deadline <= timezone.now():
-            raise serializers.ValidationError("The application deadline for this job has passed.")
+        try:
+            check_open_for_applications(job)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(error.error_list[0].message)
 
         return job
 
@@ -128,23 +143,54 @@ class ApplicationCreateSerializer(serializers.ModelSerializer):
         job = attrs["job"]
 
         if Application.objects.filter(worker=worker_profile, job=job).exists():
-            raise serializers.ValidationError({"job": "You have already applied to this job."})
+            raise serializers.ValidationError({"job": message("application_duplicate")})
 
         return attrs
 
     def create(self, validated_data):
-        validated_data["worker"] = self.context["worker_profile"]
+        job = validated_data.pop("job")
 
         try:
-            with transaction.atomic():
-                return super().create(validated_data)
-        except IntegrityError:
-            # The database constraint is authoritative under concurrent
-            # requests; convert its race-path failure into the same stable API
-            # error as the friendly pre-check above.
-            raise serializers.ValidationError(
-                {"job": "You have already applied to this job."}
-            )
+            # Checks everything again: it may have changed since the validation.
+            return create_application(self.context["worker_profile"].pk, job.pk, **validated_data)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError({"job": error.error_list[0].message})
+
+
+class WorkplaceSerializer(serializers.Serializer):
+    """The place and the employer of a job as the worker was shown them."""
+
+    employer = serializers.IntegerField(source="employer_id", min_value=1)
+    address = serializers.CharField(max_length=255, trim_whitespace=False)
+    latitude = serializers.DecimalField(max_digits=9, decimal_places=6)
+    longitude = serializers.DecimalField(max_digits=9, decimal_places=6)
+
+
+class CommuteConfirmSerializer(serializers.Serializer):
+    workplace = WorkplaceSerializer()
+
+
+class CommuteConfirmationSerializer(serializers.Serializer):
+    """The worker's own view of ``commute_confirmations``. Never for an employer."""
+
+    job = serializers.IntegerField()
+    job_title = serializers.CharField()
+    employer_name = serializers.CharField(allow_null=True)
+    commute = serializers.CharField()  # confirmed or not_confirmed
+    confirmed_at = serializers.DateTimeField(allow_null=True)
+    workplace_changed = serializers.BooleanField()
+    can_confirm = serializers.BooleanField()
+    workplace = WorkplaceSerializer(allow_null=True)
+    message = serializers.CharField()
+    message_code = serializers.SerializerMethodField()
+    notice = serializers.CharField()
+    notice_code = serializers.SerializerMethodField()
+
+    def get_message_code(self, state):
+        return reference(state["message"])
+
+    def get_notice_code(self, state):
+        return reference(state["notice"])
 
 
 class ApplicationStatusUpdateSerializer(serializers.Serializer):

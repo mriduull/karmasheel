@@ -69,7 +69,7 @@ def build_local_skill_corpus() -> list[CorpusDocument]:
     """Build passages for every active local SkillTag.
 
     Reads :class:`~taxonomy.models.SkillTag`, its subcategory/category, and
-    its :class:`~taxonomy.models.SkillAlias` rows (English and Romanized
+    its :class:`~taxonomy.models.SkillAlias` rows (English, Romanized Nepali and
     Nepali) exactly as already stored - no new aliases are added.
     """
 

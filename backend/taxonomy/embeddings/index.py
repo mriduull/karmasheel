@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import time
 import zipfile
 from dataclasses import asdict, dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +36,8 @@ PREFIX_STRATEGY = "passage"  # every indexed document is embedded with the offic
 VECTORS_FILENAME = "vectors.npy"
 METADATA_FILENAME = "metadata.json"
 DOCUMENTS_FILENAME = "documents.json"
+
+DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
 
 
 @dataclass(frozen=True)
@@ -209,6 +213,14 @@ class LoadedIndex:
         self.group_ends = np.cumsum(counts)
         self.group_starts = self.group_ends - counts
 
+    @cached_property
+    def without_devanagari(self) -> LoadedIndex:
+        """The same index with only the passages in Latin letters."""
+        kept = [row for row, doc in enumerate(self.documents) if not DEVANAGARI_RE.search(doc["text"])]
+        if len(kept) == len(self.documents):
+            return self
+        return LoadedIndex(self.metadata, [self.documents[row] for row in kept], self.vectors[kept])
+
 
 _REQUIRED_TEXT_FIELDS = ("concept_id", "concept_type", "passage_kind", "text", "display_name")
 _OPTIONAL_TEXT_FIELDS = ("source_uri", "context")
@@ -369,6 +381,23 @@ class RetrievalCandidate:
     best_passage_text: str
     source_pk: int
     source_uri: str
+
+
+def search_by_script(
+    loaded: LoadedIndex, texts: list[str], query_vectors: np.ndarray, *, top_k: int = 10,
+) -> list[list[RetrievalCandidate]]:
+    """``search()``, where a query without Devanagari ignores the passages in Devanagari.
+
+    In the evaluation, hundreds of Nepali passages pushed the right skill down for
+    English queries. Those queries see exactly the passages they saw before.
+    """
+    results: list = [None] * len(texts)
+    for nepali, index in ((True, loaded), (False, loaded.without_devanagari)):
+        rows = [row for row, text in enumerate(texts) if bool(DEVANAGARI_RE.search(text)) == nepali]
+        if rows:
+            for row, found in zip(rows, search(index, query_vectors[rows], top_k=top_k)):
+                results[row] = found
+    return results
 
 
 def search(

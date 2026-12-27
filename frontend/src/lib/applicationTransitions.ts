@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next'
 import type { ApplicationStatus } from '@/types/application'
 
 /** Mirrors `applications/services.py:WORKER_ALLOWED_TRANSITIONS` exactly
@@ -29,46 +30,46 @@ export function isTerminalStatus(status: ApplicationStatus): boolean {
 
 type Tone = 'success' | 'warning' | 'danger' | 'neutral'
 
-/** Plain-language status labels + semantic tone — color is never the
- * only signal (paired with text in ApplicationStatusChip). */
-export const APPLICATION_STATUS_CONFIG: Record<ApplicationStatus, { tone: Tone; label: string }> = {
-  APPLIED: { tone: 'neutral', label: 'Applied' },
-  SHORTLISTED: { tone: 'warning', label: 'Shortlisted' },
-  CONTACTED: { tone: 'warning', label: 'Contacted' },
-  HIRED: { tone: 'success', label: 'Hired' },
-  COMPLETED: { tone: 'success', label: 'Completed' },
-  REJECTED: { tone: 'danger', label: 'Not selected' },
-  WITHDRAWN: { tone: 'neutral', label: 'Withdrawn by you' },
-  CANCELLED: { tone: 'neutral', label: 'Cancelled by employer' },
+/** Semantic tone — color is never the only signal (paired with text in
+ * ApplicationStatusChip). */
+export const APPLICATION_STATUS_TONE: Record<ApplicationStatus, Tone> = {
+  APPLIED: 'neutral',
+  SHORTLISTED: 'warning',
+  CONTACTED: 'warning',
+  HIRED: 'success',
+  COMPLETED: 'success',
+  REJECTED: 'danger',
+  WITHDRAWN: 'neutral',
+  CANCELLED: 'neutral',
 }
 
 /**
  * `WITHDRAWN` and `CANCELLED` are each initiated by exactly one side
  * (`applications/services.py`: only a Worker can reach `WITHDRAWN`, only
- * an Employer can reach `CANCELLED`) — the shared "by you"/"by the other
- * side" phrasing in `APPLICATION_STATUS_CONFIG` is only correct from the
- * Worker's own viewpoint. Every other status is actor-neutral phrasing
- * ("Not selected", "Hired", etc.) and needs no adjustment.
+ * an Employer can reach `CANCELLED`), so their wording depends on who is
+ * looking. Every other status is actor-neutral ("Not selected", "Hired",
+ * etc.).
  */
 export function applicationStatusLabel(
+  t: TFunction,
   status: ApplicationStatus,
   viewerRole: 'WORKER' | 'EMPLOYER' = 'WORKER',
 ): string {
-  if (status === 'WITHDRAWN') {
-    return viewerRole === 'WORKER' ? 'Withdrawn by you' : 'Withdrawn by worker'
-  }
-  if (status === 'CANCELLED') {
-    return viewerRole === 'EMPLOYER' ? 'Cancelled by you' : 'Cancelled by employer'
-  }
-  return APPLICATION_STATUS_CONFIG[status].label
+  if (status === 'WITHDRAWN') return t(`applications.withdrawn.${viewerRole}`)
+  if (status === 'CANCELLED') return t(`applications.cancelled.${viewerRole}`)
+  return t(`applications.status.${status}`)
 }
+
+/** Statuses an Employer can request. Their buttons are worded as actions
+ * (`applications.action`): "Shortlist", not "Shortlisted". */
+export type EmployerTransitionTarget = Exclude<ApplicationStatus, 'APPLIED' | 'WITHDRAWN'>
 
 /** Mirrors `applications/services.py:EMPLOYER_ALLOWED_TRANSITIONS`
  * exactly — a direct, testable copy of the backend's own table, not an
  * independently-invented one. Every status not listed (REJECTED,
  * WITHDRAWN, COMPLETED, CANCELLED) has no legal Employer transition —
  * terminal for both sides. */
-export const EMPLOYER_ALLOWED_TRANSITIONS: Record<ApplicationStatus, ApplicationStatus[]> = {
+export const EMPLOYER_ALLOWED_TRANSITIONS: Record<ApplicationStatus, EmployerTransitionTarget[]> = {
   APPLIED: ['SHORTLISTED', 'CONTACTED', 'REJECTED'],
   SHORTLISTED: ['CONTACTED', 'HIRED', 'REJECTED'],
   CONTACTED: ['HIRED', 'REJECTED'],
@@ -79,25 +80,15 @@ export const EMPLOYER_ALLOWED_TRANSITIONS: Record<ApplicationStatus, Application
   CANCELLED: [],
 }
 
-export function employerAllowedTransitions(status: ApplicationStatus): ApplicationStatus[] {
+export function employerAllowedTransitions(status: ApplicationStatus): EmployerTransitionTarget[] {
   return EMPLOYER_ALLOWED_TRANSITIONS[status]
 }
 
 /** Consequential/hard-to-reverse targets that require an explicit
  * confirmation before submitting; every other legal target is
  * forward-progress and may submit directly. */
-export function transitionRequiresConfirmation(target: ApplicationStatus): boolean {
+export function transitionRequiresConfirmation(
+  target: EmployerTransitionTarget,
+): target is 'REJECTED' | 'CANCELLED' {
   return target === 'REJECTED' || target === 'CANCELLED'
-}
-
-/** Plain-language label for the ACTION button that requests a given
- * target status (distinct from the status label itself, e.g. the button
- * that requests `SHORTLISTED` reads "Shortlist", not "Shortlisted"). */
-export const TRANSITION_ACTION_LABELS: Partial<Record<ApplicationStatus, string>> = {
-  SHORTLISTED: 'Shortlist',
-  CONTACTED: 'Mark as Contacted',
-  HIRED: 'Hire',
-  REJECTED: 'Reject',
-  COMPLETED: 'Mark Completed',
-  CANCELLED: 'Cancel',
 }

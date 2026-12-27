@@ -2,7 +2,8 @@
 
 Builds a coherent, idempotent demonstration dataset on top of the
 standardized taxonomy (reusing `seed_taxonomy` rather than duplicating
-it): a superuser, three verified employers and one pending employer, ten
+it): a superuser, three verified employers and one pending employer, one
+worker without a profile (first-time onboarding), ten
 workers with deliberately different skills/experience/location/
 availability/wage/reliability profiles, more than a dozen active jobs spanning
 electrical, plumbing, masonry, painting, cleaning, cooking, hospitality,
@@ -23,6 +24,8 @@ them. Application status changes go through
 `submit_rating` - the same state machine and rules the API enforces -
 never by writing `status` directly, and reruns skip transitions already
 applied so an already-COMPLETED demo application is never re-transitioned.
+Vacancies are created ACTIVE; a rerun renews the dates of those still active
+and never reopens one that has been closed.
 
 Refuses to run when `settings.DEBUG` is `False` (the local/production
 signal already used elsewhere in this project), unless `--force` is
@@ -30,7 +33,6 @@ passed - this is synthetic local-development data and must never land in
 a production database by accident.
 """
 
-from datetime import datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -39,8 +41,10 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
+from accounts.demo_rows import lock_demo_rows
 from applications.models import Application, Rating
 from applications.services import submit_rating, transition_application_status
 from jobs.models import JobPost
@@ -68,6 +72,14 @@ class Command(BaseCommand):
             action="store_true",
             help="Allow the command to run even when settings.DEBUG is False.",
         )
+        parser.add_argument(
+            "--skip-taxonomy",
+            action="store_true",
+            help=(
+                "Repair or refresh the demo records without running seed_taxonomy, "
+                "for a database whose taxonomy must stay as it is."
+            ),
+        )
 
     def handle(self, *args, **options):
         if not settings.DEBUG and not options["force"]:
@@ -80,9 +92,15 @@ class Command(BaseCommand):
         with transaction.atomic():
             self.summary = {}
 
-            self.stdout.write("Seeding taxonomy...")
-            call_command("seed_taxonomy")
+            if not options["skip_taxonomy"]:
+                self.stdout.write("Seeding taxonomy...")
+                call_command("seed_taxonomy")
 
+            lock_demo_rows(User.objects.filter(
+                Q(username="demo_admin")
+                | Q(username__startswith="demo_employer_")
+                | Q(username__startswith="demo_worker_")
+            ))
             self._seed_superuser()
             self._seed_employers()
             self._seed_workers()
@@ -236,6 +254,18 @@ class Command(BaseCommand):
     def _seed_workers(self):
         construction = "Construction & Repair"
         domestic = "Domestic & Local Services"
+
+        # Ramesh: a registered worker with no profile, for demonstrating
+        # first-time onboarding. Seeded before the electrician because older
+        # datasets gave this account the electrician's phone number, which is
+        # unique. A profile created during a demo is never removed.
+        onboarding_user, onboarding_created = self._get_or_update_user(
+            "demo_worker_ramesh",
+            phone_number="9811100021",
+            email="demo_worker_ramesh@workforce-matching.local",
+            role=User.Role.WORKER,
+            is_contact_verified=True,
+        )
 
         # Lead electrician: strong all-round match for the electrical job below -
         # every required/preferred skill, plenty of experience, close by,
@@ -521,6 +551,7 @@ class Command(BaseCommand):
             (sunita_user.username, sunita_created),
             (deepak_user.username, deepak_created),
             (suresh_user.username, suresh_created),
+            (onboarding_user.username, onboarding_created),
         ]
 
     # ------------------------------------------------------------------
@@ -552,30 +583,43 @@ class Command(BaseCommand):
         category = Category.objects.get(name=category_name)
         subcategory = Subcategory.objects.get(category=category, name=subcategory_name)
 
+        employer = employer or self.verified_employer
+
+        details = {
+            "category": category,
+            "subcategory": subcategory,
+            "description": description,
+            "address": address,
+            "latitude": Decimal(latitude),
+            "longitude": Decimal(longitude),
+            "required_experience_years": required_experience_years,
+            "wage_type": wage_type,
+            "wage_amount": Decimal(wage_amount),
+            "work_type": work_type,
+            "duration_days": duration_days,
+            "number_of_workers_required": number_of_workers_required,
+        }
+        dates = {
+            "scheduled_datetime": scheduled_datetime,
+            "application_deadline": (
+                application_deadline
+                if application_deadline is not None
+                else timezone.now() + timezone.timedelta(days=30)
+            ),
+        }
+
+        # The status is only set on creation, so a rerun never reopens a
+        # vacancy that was closed since. A closed vacancy also keeps its own
+        # dates; only vacancies that are still active are renewed.
+        is_closed = JobPost.objects.filter(
+            employer=employer, title=title, status=JobPost.Status.CLOSED
+        ).exists()
+
         job, created = JobPost.objects.update_or_create(
-            employer=employer or self.verified_employer,
+            employer=employer,
             title=title,
-            defaults={
-                "category": category,
-                "subcategory": subcategory,
-                "description": description,
-                "address": address,
-                "latitude": Decimal(latitude),
-                "longitude": Decimal(longitude),
-                "required_experience_years": required_experience_years,
-                "wage_type": wage_type,
-                "wage_amount": Decimal(wage_amount),
-                "work_type": work_type,
-                "scheduled_datetime": scheduled_datetime,
-                "duration_days": duration_days,
-                "number_of_workers_required": number_of_workers_required,
-                "application_deadline": (
-                    application_deadline
-                    if application_deadline is not None
-                    else timezone.now() + timezone.timedelta(days=30)
-                ),
-                "status": JobPost.Status.ACTIVE,
-            },
+            defaults=details if is_closed else {**details, **dates},
+            create_defaults={**details, **dates, "status": JobPost.Status.ACTIVE},
         )
 
         job.required_skills.set([
@@ -656,6 +700,25 @@ class Command(BaseCommand):
             work_type=JobPost.WorkType.ONE_TIME,
         )
 
+        # Gita withdrew from the family-event job, which is then correctly
+        # excluded from new results. This second cooking job keeps one
+        # actionable near miss for the opportunity advisory.
+        self.job_cooking2, cooking2_created = self._job(
+            title="Cook and Kitchen Helper for Community Lunch",
+            category_name=domestic,
+            subcategory_name="Cooking",
+            required=["Home Cooking", "Kitchen Helper"],
+            preferred=["Meal Preparation"],
+            description="Cook and help in the kitchen for a one-day community lunch.",
+            address="New Baneshwor, Kathmandu",
+            latitude="27.688000",
+            longitude="85.340000",
+            required_experience_years=0,
+            wage_type=JobPost.WageType.DAILY,
+            wage_amount="900.00",
+            work_type=JobPost.WorkType.ONE_TIME,
+        )
+
         self.job_plumbing, plumbing_created = self._job(
             title="Water Tank Installation & Pipe Fitting",
             category_name=construction,
@@ -720,9 +783,13 @@ class Command(BaseCommand):
         )
 
         # A deterministic copy of the electrician posting used while
-        # exercising the employer job form. Keeping the exact local Nepal
-        # schedule makes the record useful for repeatable manual checks of
-        # date/time rendering as well as skill and taxonomy mapping.
+        # exercising the employer job form. Its schedule is always 15:00 Nepal
+        # time, which keeps the record useful for manual checks of date/time
+        # rendering as well as skill and taxonomy mapping, but the day follows
+        # the current date so that the job does not expire.
+        electrician_start = (
+            timezone.now().astimezone(NEPAL_TIME_ZONE) + timezone.timedelta(days=30)
+        ).replace(hour=15, minute=0, second=0, microsecond=0)
         self.job_user_electrician, user_electrician_created = self._job(
             title="Electrician Needed for House Wiring",
             category_name=construction,
@@ -737,14 +804,10 @@ class Command(BaseCommand):
             wage_type=JobPost.WageType.DAILY,
             wage_amount="1800.00",
             work_type=JobPost.WorkType.ONE_TIME,
-            scheduled_datetime=datetime(
-                2026, 8, 27, 15, 0, tzinfo=NEPAL_TIME_ZONE
-            ),
+            scheduled_datetime=electrician_start,
             duration_days=1,
             number_of_workers_required=1,
-            application_deadline=datetime(
-                2026, 8, 26, 15, 0, tzinfo=NEPAL_TIME_ZONE
-            ),
+            application_deadline=electrician_start - timezone.timedelta(days=1),
             employer=self.employer_retail,
         )
 
@@ -871,8 +934,10 @@ class Command(BaseCommand):
             latitude="27.701000",
             longitude="85.339000",
             required_experience_years=2,
-            wage_type=JobPost.WageType.MONTHLY,
-            wage_amount="22000.00",
+            # Workers' expected wages are compared as plain amounts, and every
+            # demo expectation is a daily one, so this wage is daily too.
+            wage_type=JobPost.WageType.DAILY,
+            wage_amount="1200.00",
             work_type=JobPost.WorkType.PART_TIME,
             employer=self.employer_retail,
         )
@@ -882,6 +947,7 @@ class Command(BaseCommand):
             (self.job_cleaning.title, cleaning_created),
             (self.job_masonry.title, masonry_created),
             (self.job_cooking.title, cooking_created),
+            (self.job_cooking2.title, cooking2_created),
             (self.job_plumbing.title, plumbing_created),
             (self.job_wiring2.title, wiring2_created),
             (self.job_switchboard.title, switchboard_created),

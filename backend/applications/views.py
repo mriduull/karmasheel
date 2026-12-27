@@ -5,19 +5,38 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsEmployer, IsWorker
+from config.api_errors import coded_error, message_response
 from jobs.models import JobPost
 from profiles.models import WorkerProfile
 
+from . import commute_confirmations
 from .models import Application, Rating
 from .serializers import (
     ApplicationCreateSerializer,
     ApplicationSerializer,
     ApplicationStatusUpdateSerializer,
+    CommuteConfirmationSerializer,
+    CommuteConfirmSerializer,
+    EmployerApplicationSerializer,
     RatingCreateSerializer,
     RatingSerializer,
     RatingSummarySerializer,
 )
 from .services import get_rating_summary, submit_rating, transition_application_status
+
+
+def _for_employer(request, job, applications):
+    """Applications for this job as its employer sees them. The caller has checked the owner.
+
+    Without ``commute`` if they may not know it, such as after losing the verification or role.
+    """
+
+    applications = list(applications)
+    confirmed = commute_confirmations.confirmed_workers(job, [row.worker_id for row in applications], request.user)
+    if confirmed is None:
+        return ApplicationSerializer(applications, many=True, context={"request": request}).data
+    return EmployerApplicationSerializer(
+        applications, many=True, context={"request": request, "confirmed": confirmed}).data
 
 
 class ApplicationListCreateView(APIView):
@@ -30,10 +49,7 @@ class ApplicationListCreateView(APIView):
         worker_profile = WorkerProfile.objects.filter(user=request.user).first()
 
         if worker_profile is None:
-            return Response(
-                {"detail": "Worker profile not found. Create your worker profile first."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
 
         applications = (
             Application.objects.filter(worker=worker_profile)
@@ -51,10 +67,7 @@ class ApplicationListCreateView(APIView):
         worker_profile = WorkerProfile.objects.filter(user=request.user).first()
 
         if worker_profile is None:
-            return Response(
-                {"detail": "Worker profile not found. Create your worker profile first."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
 
         serializer = ApplicationCreateSerializer(
             data=request.data, context={"worker_profile": worker_profile}
@@ -85,16 +98,13 @@ class ApplicationStatusUpdateView(APIView):
         ).first()
 
         if application is None:
-            return Response({"detail": "Application not found."}, status=status.HTTP_404_NOT_FOUND)
+            return coded_error("application_not_found", status.HTTP_404_NOT_FOUND)
 
         is_worker_party = application.worker.user_id == request.user.id
         is_employer_party = application.job.employer.user_id == request.user.id
 
         if not (is_worker_party or is_employer_party):
-            return Response(
-                {"detail": "You are not a participant in this application."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+            return coded_error("application_not_participant", status.HTTP_403_FORBIDDEN)
 
         serializer = ApplicationStatusUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -103,8 +113,7 @@ class ApplicationStatusUpdateView(APIView):
         try:
             transition_application_status(application, new_status, actor=request.user)
         except DjangoValidationError as exc:
-            message = exc.messages[0] if hasattr(exc, "messages") else str(exc)
-            return Response({"detail": message}, status=status.HTTP_400_BAD_REQUEST)
+            return message_response(exc.error_list[0].message, status.HTTP_400_BAD_REQUEST)
 
         note_field = "worker_note" if is_worker_party else "employer_note"
         note = request.data.get(note_field)
@@ -113,12 +122,70 @@ class ApplicationStatusUpdateView(APIView):
             setattr(application, note_field, note)
             application.save(update_fields=[note_field])
 
+        if not is_worker_party:
+            return Response(_for_employer(request, application.job, [application])[0])
+
         return Response(
             ApplicationSerializer(
                 application,
                 context={"request": request},
             ).data
         )
+
+
+class CommuteConfirmationView(APIView):
+    """The authenticated worker's own commute confirmation for one job.
+
+    GET tells its state and the workplace to show, POST confirms the workplace that is
+    sent back, and DELETE withdraws. Scoped to `request.user`: nobody can see or change
+    that of another worker here. Employers only see `commute`, for their own jobs.
+    """
+
+    permission_classes = [IsAuthenticated, IsWorker]
+
+    def get(self, request, job_id):
+        return self._respond(request, job_id)
+
+    def post(self, request, job_id):
+        serializer = CommuteConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return self._respond(request, job_id, lambda worker: commute_confirmations.confirm(
+            worker.pk, job_id, serializer.validated_data["workplace"]))
+
+    def delete(self, request, job_id):
+        worker = WorkerProfile.objects.filter(user=request.user).first()
+        if worker is None:
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
+        commute_confirmations.withdraw(worker.pk, job_id)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    def _respond(self, request, job_id, change=None):
+        worker = WorkerProfile.objects.filter(user=request.user).first()
+        if worker is None:
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
+        try:
+            if change is not None:
+                change(worker)
+        except commute_confirmations.WorkplaceChanged:
+            return coded_error("commute_confirmation_place_changed", status.HTTP_409_CONFLICT)
+        except DjangoValidationError as error:
+            return message_response(error.error_list[0].message, status.HTTP_400_BAD_REQUEST)
+        state = commute_confirmations.describe(worker, job_id)
+        if state is None:
+            return coded_error("job_not_found", status.HTTP_404_NOT_FOUND)
+        return Response(CommuteConfirmationSerializer(state).data)
+
+
+class CommuteConfirmationListView(APIView):
+    """All confirmations of the authenticated worker, so that each can be withdrawn."""
+
+    permission_classes = [IsAuthenticated, IsWorker]
+
+    def get(self, request):
+        worker = WorkerProfile.objects.filter(user=request.user).first()
+        if worker is None:
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
+        return Response(CommuteConfirmationSerializer(commute_confirmations.describe_all(worker), many=True).data)
 
 
 class JobApplicationsView(APIView):
@@ -130,25 +197,17 @@ class JobApplicationsView(APIView):
         job = JobPost.objects.filter(pk=job_id).select_related("employer").first()
 
         if job is None:
-            return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
+            return coded_error("job_not_found", status.HTTP_404_NOT_FOUND)
 
         if job.employer.user_id != request.user.id:
-            return Response(
-                {"detail": "Only the owning employer can view applications for this job."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+            return coded_error("job_applications_owner_only", status.HTTP_403_FORBIDDEN)
 
         applications = (
             Application.objects.filter(job=job)
             .select_related("worker__user", "job__employer__user")
             .prefetch_related("ratings")
         )
-        serializer = ApplicationSerializer(
-            applications,
-            many=True,
-            context={"request": request},
-        )
-        return Response(serializer.data)
+        return Response(_for_employer(request, job, applications))
 
 
 class ApplicationRatingView(APIView):
@@ -168,16 +227,13 @@ class ApplicationRatingView(APIView):
         ).first()
 
         if application is None:
-            return None, Response({"detail": "Application not found."}, status=status.HTTP_404_NOT_FOUND)
+            return None, coded_error("application_not_found", status.HTTP_404_NOT_FOUND)
 
         is_worker_party = application.worker.user_id == request.user.id
         is_employer_party = application.job.employer.user_id == request.user.id
 
         if not (is_worker_party or is_employer_party):
-            return None, Response(
-                {"detail": "You are not a participant in this application."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+            return None, coded_error("application_not_participant", status.HTTP_403_FORBIDDEN)
 
         return application, None
 
@@ -207,8 +263,7 @@ class ApplicationRatingView(APIView):
                 review_text=serializer.validated_data.get("review_text", ""),
             )
         except DjangoValidationError as exc:
-            message = exc.messages[0] if hasattr(exc, "messages") else str(exc)
-            return Response({"detail": message}, status=status.HTTP_400_BAD_REQUEST)
+            return message_response(exc.error_list[0].message, status.HTTP_400_BAD_REQUEST)
 
         return Response(RatingSerializer(rating).data, status=status.HTTP_201_CREATED)
 

@@ -1,9 +1,11 @@
 """Clause-scope regression tests: negated identity and qualification scope."""
 
+import time
+
 from django.test import SimpleTestCase
 
 from taxonomy.contextual_validation import (
-    classify_occupation, classify_skill, validate_qualification,
+    classify_occupation, classify_skill, predicate_scope, validate_qualification,
 )
 from taxonomy.nlp_schemas import ExtractedOccupation, ExtractedSkill, QualificationStatement
 from taxonomy.nlp_services import _claim_status
@@ -94,6 +96,40 @@ class NegatedOccupationScopeTests(SimpleTestCase):
         text = "ma plumber hoina ra pipe fitting garchu"
         self.assertEqual(status(text, "plumber"), "negated")
         self.assertEqual(status(text, "pipe fitting"), "positive")
+
+
+class LongConjunctionListTests(SimpleTestCase):
+    """Every conjunction once rescanned the whole text: 5,000 characters took seconds."""
+
+    def test_long_lists_are_scoped_quickly(self):
+        for start, unit, end in (
+            ("", "a ra ", "lock repair garchu"), ("", "wiring, ", "lock repair garchu"),
+            ("", "wiring and ", "lock repair required"), ("You must not do ", "wiring and ", "lock repair preferred"),
+            ("na welding na tiling garchu ra ", "a ra ", "lock repair garchu"),
+        ):
+            text = start + unit * ((4900 - len(start)) // len(unit)) + end
+            position = text.index("lock repair")
+            with self.subTest(start=start, unit=unit):
+                started = time.perf_counter()
+                predicate_scope(text, position, position + len("lock repair"))
+                self.assertLess(time.perf_counter() - started, 1)
+
+    def test_scopes_at_requirement_markers(self):
+        for text, phrase, scope in (
+            ("wiring required and tiling preferred", "tiling", " tiling preferred"),
+            ("wiring required, tiling, painting preferred", "painting", " tiling, painting preferred"),
+            ("must not do wiring, tiling preferred", "tiling", "must not do wiring, tiling preferred"),
+            ("wiring and tiling and painting required", "tiling", "wiring and tiling and painting required"),
+            ("wiring bhaye ramro ra tiling chahincha", "tiling", " tiling chahincha"),
+            # The marker begins exactly where the text is cut
+            ("wiring required,preferred tiling", "tiling", "preferred tiling"),
+            ("wiring required रpreferred tiling", "tiling", "preferred tiling"),
+            ("na wiring na tiling garchu ra painting garchu", "painting", " ra painting garchu"),
+        ):
+            with self.subTest(text=text):
+                position = text.index(phrase)
+                low, high = predicate_scope(text, position, position + len(phrase))
+                self.assertEqual(text[low:high], scope)
 
 
 class QualificationScopeTests(SimpleTestCase):

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { refreshAccessToken } from '@/api/client'
 import { tokenStorage } from '@/api/tokenStorage'
 import { useAuthStore } from '@/state/authStore'
@@ -13,6 +14,7 @@ import { LoadingIndicator } from '@/components/primitives/LoadingIndicator'
  * its own once settled — `children` (the router) always follows.
  */
 export function AuthBootstrap({ children }: { children: ReactNode }) {
+  const { t } = useTranslation()
   const isBootstrapping = useAuthStore((state) => state.isBootstrapping)
   const accessToken = useAuthStore((state) => state.accessToken)
   const setBootstrapped = useAuthStore((state) => state.setBootstrapped)
@@ -62,7 +64,7 @@ export function AuthBootstrap({ children }: { children: ReactNode }) {
   if (isBootstrapping) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg">
-        <LoadingIndicator label="Loading Workforce Matching" />
+        <LoadingIndicator label={t('common.loadingApp')} />
       </div>
     )
   }

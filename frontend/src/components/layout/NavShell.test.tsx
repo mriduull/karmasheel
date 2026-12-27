@@ -149,6 +149,16 @@ describe('NavShell — current-user display and logout', () => {
     expect(screen.getByText(/Worker/)).toBeInTheDocument()
   })
 
+  it('keeps logout available at every width, also where the name is hidden', () => {
+    setAuthenticatedUser(WORKER_USER)
+    renderNavShell()
+
+    expect(screen.getByText(/demo_worker_electrician/)).toHaveClass('hidden', 'md:inline')
+    for (let node = screen.getByRole('button', { name: /log out/i }) as HTMLElement | null; node; node = node.parentElement) {
+      expect(node).not.toHaveClass('hidden')
+    }
+  })
+
   it('logs out: calls the backend logout endpoint, clears local auth state and cached data, and requests the public landing page', async () => {
     setAuthenticatedUser(WORKER_USER)
     appQueryClient.setQueryData(['me'], WORKER_USER)

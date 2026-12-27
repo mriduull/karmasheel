@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 from django.db.models.functions import Lower, Trim
+from django.utils import timezone
 
 
 class TaxonomyLabelField(models.CharField):
@@ -11,10 +12,24 @@ class TaxonomyLabelField(models.CharField):
         return " ".join(value.split()) if value is not None else None
 
 
+def nepali_name_field():
+    """A display name only: people can search by it, but it never assigns a skill or is embedded."""
+    return TaxonomyLabelField(
+        "Nepali name",
+        max_length=150,
+        blank=True,
+        default="",
+        help_text="Shown in the Nepali interface. If empty, the English name is shown. "
+        "It does not affect skill matching.",
+    )
+
+
 class Category(models.Model):
     """Broad work category, such as Construction and Repair."""
 
     name = TaxonomyLabelField(max_length=100)
+
+    name_ne = nepali_name_field()
 
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -40,6 +55,8 @@ class Subcategory(models.Model):
     )
 
     name = TaxonomyLabelField(max_length=100)
+
+    name_ne = nepali_name_field()
 
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -67,6 +84,8 @@ class SkillTag(models.Model):
 
     name = TaxonomyLabelField(max_length=100)
 
+    name_ne = nepali_name_field()
+
     is_active = models.BooleanField(default=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -85,12 +104,13 @@ class SkillTag(models.Model):
 
 
 class SkillAlias(models.Model):
-    """Alternative English or Romanized Nepali phrase for a skill."""
+    """Alternative English, Romanized Nepali or Nepali phrase that means the same skill."""
 
     class Language(models.TextChoices):
         UNSPECIFIED = "UNSPECIFIED", "Unspecified"
         ENGLISH = "EN", "English"
         NE_ROMANIZED = "NE_ROMANIZED", "Romanized Nepali"
+        NEPALI = "NE", "Nepali (Devanagari)"
 
     skill = models.ForeignKey(
         SkillTag,
@@ -118,6 +138,55 @@ class SkillAlias(models.Model):
 
     def __str__(self) -> str:
         return f"{self.phrase} → {self.skill.name}"
+
+
+class DatasetAlias(models.Model):
+    """What became of one entry of a curated alias file.
+
+    The entry's ID in the file identifies it, never its text. Only a CREATED record
+    may point to an alias, so an alias that existed before is never owned. Whether
+    an administrator changed the alias is read by comparing it with this record; a
+    CREATED record without an alias means that somebody deleted it.
+    """
+
+    class Status(models.TextChoices):
+        CREATED = "CREATED", "Alias created by the loader"
+        EXISTING = "EXISTING", "An equal alias already existed"
+        DECLINED = "DECLINED", "Not loaded: administrator decision"
+        ROLLED_BACK = "ROLLED_BACK", "Alias removed by a rollback"
+
+    dataset = models.CharField(max_length=60)
+    entry_id = models.CharField(max_length=60)
+    status = models.CharField(max_length=20, choices=Status.choices)
+    reason = models.CharField(max_length=200, blank=True, default="")
+
+    # As loaded. Never updated when somebody edits the alias.
+    phrase = TaxonomyLabelField(max_length=150)
+    skill = models.ForeignKey(SkillTag, null=True, on_delete=models.SET_NULL, related_name="+")
+    load_id = models.UUIDField(null=True)
+
+    alias = models.OneToOneField(SkillAlias, null=True, on_delete=models.SET_NULL, related_name="dataset_entry")
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["dataset", "entry_id"]
+        verbose_name_plural = "dataset aliases"
+        constraints = [
+            models.UniqueConstraint(fields=["dataset", "entry_id"], name="unique_dataset_alias_entry"),
+            models.CheckConstraint(
+                condition=models.Q(status="CREATED") | models.Q(alias__isnull=True),
+                name="dataset_alias_owns_only_created",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(status="CREATED") | models.Q(load_id__isnull=False),
+                name="dataset_alias_created_has_load",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.dataset} {self.entry_id}: {self.phrase}"
 
 
 class UnmatchedSkillTerm(models.Model):
@@ -178,6 +247,10 @@ class UnmatchedSkillTerm(models.Model):
         related_name="resolved_unmatched_terms",
     )
 
+    # Set by a rejection and kept when a user reopens the term. Only an
+    # administrator who resolves the term to a skill clears it.
+    rejected_at = models.DateTimeField(null=True, blank=True, editable=False)
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     updated_at = models.DateTimeField(auto_now=True)
@@ -185,6 +258,17 @@ class UnmatchedSkillTerm(models.Model):
     class Meta:
         ordering = ["-occurrence_count", "-updated_at"]
         indexes = [models.Index(fields=["status"])]
+
+    def save(self, *args, update_fields=None, **kwargs):
+        """Keep the decision consistent, whichever way an administrator makes it."""
+        if self.status == self.Status.REJECTED:
+            self.resolved_skill = None
+            self.rejected_at = self.rejected_at or timezone.now()
+        elif self.status == self.Status.RESOLVED and self.resolved_skill_id:
+            self.rejected_at = None
+        if update_fields is not None and "status" in update_fields:
+            update_fields = {*update_fields, "resolved_skill", "rejected_at"}
+        super().save(*args, update_fields=update_fields, **kwargs)
 
     def __str__(self) -> str:
         return self.normalized_term

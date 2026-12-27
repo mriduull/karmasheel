@@ -5,6 +5,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from config.api_messages import message
+
 from .models import Category, SkillTag, Subcategory
 from .serializers import (
     CategorySerializer,
@@ -20,6 +22,7 @@ from .services import (
     normalize_skill_phrase,
     preprocess_skill_phrase,
 )
+from .translations import with_nepali_names
 
 
 def _parse_int_query_param(request, name):
@@ -37,7 +40,7 @@ def _parse_int_query_param(request, name):
             raise ValueError
         return parsed
     except (TypeError, ValueError):
-        raise ValidationError({name: "Must be a positive 64-bit integer."})
+        raise ValidationError({name: message("filter_id_invalid")})
 
 
 class CategoryListView(generics.ListAPIView):
@@ -82,7 +85,7 @@ class SkillTagListView(generics.ListAPIView):
         search = self.request.query_params.get("search")
         if search:
             if len(search) > 150:
-                raise ValidationError({"search": "Enter no more than 150 characters."})
+                raise ValidationError({"search": message("search_too_long")})
             return SkillMatcher().search(search, subcategory_id=subcategory_id)
 
         return queryset
@@ -145,18 +148,24 @@ class JobTaxonomyInferenceView(APIView):
                 "source": source,
                 "skill_id": skill.id,
                 "skill_name": skill.name,
+                "skill_name_ne": skill.name_ne,
                 "subcategory": subcategory.id,
                 "subcategory_name": subcategory.name,
+                "subcategory_name_ne": subcategory.name_ne,
                 "category": subcategory.category_id,
                 "category_name": subcategory.category.name,
+                "category_name_ne": subcategory.category.name_ne,
                 "confidence": round(confidence, 2),
                 "method": method,
                 "suggestions": [
                     {
                         "id": candidate.id,
                         "name": candidate.name,
+                        "name_ne": candidate.name_ne,
                         "subcategory": candidate.subcategory.name,
+                        "subcategory_ne": candidate.subcategory.name_ne,
                         "category": candidate.subcategory.category.name,
+                        "category_ne": candidate.subcategory.category.name_ne,
                         "confidence": round(score, 2),
                     }
                     for candidate, score in suggestions
@@ -193,14 +202,22 @@ class JobTaxonomyInferenceView(APIView):
                 matched_terms.append(serialize_term(
                     skill, label, "job_text", method, 100, [], confident=True,
                 ))
+            for label in matcher.shared_labels_in(normalized_text):
+                choices = matcher.suggestions(label)
+                if choices:
+                    suggested_terms.append(serialize_term(
+                        choices[0][0], label, "job_text", "unmatched", choices[0][1], choices, confident=False,
+                    ))
 
         if not scores:
             return Response(
                 {
                     "category": None,
                     "category_name": None,
+                    "category_name_ne": None,
                     "subcategory": None,
                     "subcategory_name": None,
+                    "subcategory_name_ne": None,
                     "matched_terms": [],
                     "suggested_terms": suggested_terms,
                     "confidence": 0,
@@ -214,8 +231,10 @@ class JobTaxonomyInferenceView(APIView):
             {
                 "category": best_subcategory.category_id,
                 "category_name": best_subcategory.category.name,
+                "category_name_ne": best_subcategory.category.name_ne,
                 "subcategory": best_subcategory.id,
                 "subcategory_name": best_subcategory.name,
+                "subcategory_name_ne": best_subcategory.name_ne,
                 "matched_terms": matched_terms,
                 "suggested_terms": suggested_terms,
                 "confidence": round((scores[best_subcategory] / total_score) * 100, 2),
@@ -237,7 +256,7 @@ class OccupationalTextAnalysisView(APIView):
             values.pop("privacy_confirmed")
             result = analyze_occupational_text(**values)
         except UnsafePersonalDataError as exc:
-            raise ValidationError({"text": str(exc)}) from exc
+            raise ValidationError({"text": message("analysis_personal_details")}) from exc
         except ValueError as exc:
             raise ValidationError({"text": str(exc)}) from exc
-        return Response(result)
+        return Response(with_nepali_names(result))

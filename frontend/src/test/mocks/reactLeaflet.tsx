@@ -20,6 +20,7 @@ interface MapContainerProps {
   children?: ReactNode
   ref?: (map: MockMap | null) => void
   zoom?: number
+  center?: [number, number]
   [key: string]: unknown
 }
 
@@ -34,7 +35,7 @@ interface MockMap {
   getContainer: () => HTMLElement | null
 }
 
-export function MapContainer({ children, ref: mapRef, zoom }: MapContainerProps) {
+export function MapContainer({ children, ref: mapRef, zoom, center = [27.7172, 85.324] }: MapContainerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const clickHandlers = useRef(new Set<ClickHandler>())
 
@@ -50,7 +51,7 @@ export function MapContainer({ children, ref: mapRef, zoom }: MapContainerProps)
       setView: () => {},
       invalidateSize: () => {},
       getZoom: () => 13,
-      getCenter: () => ({ lat: 27.7172, lng: 85.324 }),
+      getCenter: () => ({ lat: center[0], lng: center[1] }),
       getContainer: () => containerRef.current,
     }
     mapRef?.(map)
@@ -95,15 +96,20 @@ export function TileLayer(props: {
   )
 }
 
+export function ZoomControl({ zoomInTitle, zoomOutTitle }: { zoomInTitle?: string; zoomOutTitle?: string }) {
+  return <div data-testid="zoom-control" title={`${zoomInTitle} / ${zoomOutTitle}`} />
+}
+
 interface MarkerProps {
+  title?: string
   position?: [number, number]
   draggable?: boolean
   eventHandlers?: { dragend?: (event: { target: { getLatLng: () => { lat: number; lng: number } } }) => void }
 }
 
-export function Marker({ position, draggable, eventHandlers }: MarkerProps) {
+export function Marker({ title, position, draggable, eventHandlers }: MarkerProps) {
   return (
-    <div data-testid="location-marker" data-lat={position?.[0]} data-lng={position?.[1]}>
+    <div data-testid="location-marker" title={title} data-lat={position?.[0]} data-lng={position?.[1]}>
       {draggable && (
         <button
           type="button"

@@ -321,8 +321,11 @@ class WorkerProfileAPITests(APITestCase):
             {
                 "id": self.skill.id,
                 "name": "House Wiring",
+                "name_ne": "",
                 "category": "Construction & Repair",
+                "category_ne": "",
                 "subcategory": "Electrical",
+                "subcategory_ne": "",
             },
         )
         self.assertFalse(match["matched_skill_was_selected"])
@@ -663,6 +666,31 @@ class WorkerProfileAPITests(APITestCase):
         self.assertGreaterEqual(review_term.best_candidate_score, 85)
         self.assertEqual(review_term.submitted_by, self.worker)
 
+    def test_confirmed_assistant_skills_survive_a_reload_without_silent_additions(self):
+        pipes = SkillTag.objects.create(subcategory=self.skill.subcategory, name="Pipe Fitting")
+        self.worker_profile.skills.set([self.skill])
+        before = SkillTag.objects.count()
+
+        self.authenticate_as(self.worker, "WorkerPassword123!")
+        # What the form sends: new and repeated local skills, the saved one, and an
+        # ESCO-only label that resembles a local skill.
+        for _ in range(2):
+            response = self.client.patch(
+                self.worker_url,
+                {
+                    "skill_input": ["Pipe Fitting", "pipe fitting"],
+                    "skill_ids": [self.skill.id],
+                    "skill_review_input": ["Pipe Fiting"],
+                },
+                format="json",
+            )
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        reloaded = self.client.get(self.worker_url).data["skills"]
+        self.assertCountEqual([skill["id"] for skill in reloaded], [self.skill.id, pipes.id])
+        self.assertEqual(SkillTag.objects.count(), before)
+        self.assertEqual(UnmatchedSkillTerm.objects.get().raw_term, "Pipe Fiting")
+
     def test_review_only_patch_preserves_existing_confirmed_skills(self):
         retained_skill = SkillTag.objects.create(
             subcategory=self.skill.subcategory,
@@ -758,10 +786,12 @@ class WorkerProfileAPITests(APITestCase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        for review_term in terminal_terms:
+        # A rejection ends the earlier approval, and reopening keeps the rejection.
+        for review_term, skill, rejected in zip(terminal_terms, (self.skill, None), (False, True)):
             review_term.refresh_from_db()
             self.assertEqual(review_term.status, UnmatchedSkillTerm.Status.PENDING)
-            self.assertEqual(review_term.resolved_skill, self.skill)
+            self.assertEqual(review_term.resolved_skill, skill)
+            self.assertEqual(review_term.rejected_at is not None, rejected)
             self.assertEqual(review_term.resolved_by, self.employer)
             self.assertEqual(review_term.submitted_by, self.employer)
             self.assertEqual(review_term.occurrence_count, 2)
@@ -1380,6 +1410,18 @@ class WorkerCVAPITests(APITestCase):
 
         self.assertGreater(len(chip[1]), 1)
         self.assertLessEqual(chip[3], available_width)
+
+    def test_downloaded_cv_of_a_nepali_name_has_a_plain_filename(self):
+        self.worker.first_name = "\u0938\u0940\u0924\u093e"
+        self.worker.save(update_fields=["first_name"])
+        self.authenticate_as(self.worker, "WorkerPassword123!")
+
+        with patch("profiles.views.render_worker_cv_pdf", return_value=b"%PDF-1.4"):
+            response = self.client.get(self.pdf_url)
+
+        self.assertEqual(
+            response["Content-Disposition"], f'attachment; filename="cv-{self.worker.id}.pdf"'
+        )
 
     def test_downloaded_cv_uses_full_name_without_a_separate_username_field(self):
         self.worker.first_name = "Ramesh"

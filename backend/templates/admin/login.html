@@ -1,0 +1,4 @@
+{% extends "admin/login.html" %}
+
+{# Django leaves this part of the header empty before the login. #}
+{% block usertools %}{% include "admin/language_form.html" %}{% endblock %}

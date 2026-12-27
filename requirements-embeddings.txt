@@ -1,6 +1,10 @@
 # Optional: only needed to embed text or build indexes with the local E5 model.
-# Install after requirements.txt; the application runs without it. The extra
-# index supplies the CPU-only PyTorch wheel. See docs/E5_SEMANTIC_RETRIEVAL.md.
+# Install together with requirements.txt and constraints.txt; the application runs
+# without it. The extra index supplies the CPU-only PyTorch wheel. Before changing
+# a version, see "Library compatibility" in docs/E5_SEMANTIC_RETRIEVAL.md.
 --extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.9.1+cpu
-sentence-transformers==5.1.2
+torch==2.15.0+cpu
+transformers==5.27.1
+sentence-transformers==6.3.0
+# Required by transformers.
+kernels==0.19.3

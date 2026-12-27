@@ -1,11 +1,14 @@
+import math
 from functools import cached_property
 
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
+from config.api_messages import message, skill_reference
 from profiles.models import WorkerProfile
 from profiles.serializers import SkillTagSummarySerializer
+from recommendations.browsing import MAX_KM
 from taxonomy.serializers import SkillPhraseField
 from taxonomy.services import (
     SkillMatcher,
@@ -16,6 +19,19 @@ from taxonomy.services import (
 )
 
 from .models import JobPost
+
+
+def _skills_by_name(skills):
+    return [skill_reference(skill) for skill in sorted(skills, key=lambda skill: skill.name)]
+
+
+def _unique_skill_names(skills):
+    """One reference per name. A name that several skills share has no id,
+    because it does not stand for one of them."""
+    by_name = {}
+    for skill in _skills_by_name(set(skills)):
+        by_name.setdefault(skill["name"], []).append(skill)
+    return [same[0] if len(same) == 1 else {"name": name} for name, same in by_name.items()]
 
 
 class JobPostSerializer(serializers.ModelSerializer):
@@ -66,7 +82,14 @@ class JobPostSerializer(serializers.ModelSerializer):
 
     category_name = serializers.CharField(source="category.name", read_only=True)
     subcategory_name = serializers.CharField(source="subcategory.name", read_only=True)
+    category_name_ne = serializers.CharField(source="category.name_ne", read_only=True)
+    subcategory_name_ne = serializers.CharField(source="subcategory.name_ne", read_only=True)
     employer_name = serializers.SerializerMethodField()
+    # The public job page also shows this response to the owner, so it must keep
+    # every field of PublicJobPostSerializer.
+    employer_verification_status = serializers.CharField(
+        source="employer.verification_status", read_only=True
+    )
 
     class Meta:
         model = JobPost
@@ -75,9 +98,12 @@ class JobPostSerializer(serializers.ModelSerializer):
             "title",
             "category",
             "category_name",
+            "category_name_ne",
             "subcategory",
             "subcategory_name",
+            "subcategory_name_ne",
             "employer_name",
+            "employer_verification_status",
             "required_skills",
             "preferred_skills",
             "required_skills_input",
@@ -175,14 +201,14 @@ class JobPostSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {
                     "application_deadline": (
-                        "Application deadline must be earlier than the scheduled start."
+                        message("job_deadline_after_start")
                     )
                 }
             )
 
         if category and subcategory and subcategory.category_id != category.id:
             raise serializers.ValidationError(
-                {"subcategory": "This subcategory does not belong to the selected category."}
+                {"subcategory": message("job_subcategory_mismatch")}
             )
 
         skill_input_fields = (
@@ -190,26 +216,31 @@ class JobPostSerializer(serializers.ModelSerializer):
             ("preferred_skills_input", "preferred_skills"),
         )
         skill_errors = {}
+        final_skills = {}
 
         for input_field, relation_name in skill_input_fields:
             if input_field in attrs:
                 # Serializer validation must remain free of database side
                 # effects. Unmatched terms are recorded only after every
                 # field has validated and the job is actually being saved.
+                # Phrases sent for review are never assigned to the job.
+                reviewed = {
+                    preprocess_skill_phrase(phrase)
+                    for phrase in attrs.get(f"{relation_name}_review_input", [])
+                }
                 matched, _ = normalize_skill_phrases(
-                    attrs[input_field],
+                    [p for p in attrs[input_field] if preprocess_skill_phrase(p) not in reviewed],
                     record_unmatched=False,
                     matcher=self.skill_matcher,
                 )
+                final_skills[relation_name] = set(matched)
                 invalid_skills = [
                     skill for skill in matched if subcategory and skill.subcategory_id != subcategory.id
                 ]
 
                 if invalid_skills:
-                    invalid_names = ", ".join(sorted({skill.name for skill in invalid_skills}))
-                    skill_errors[input_field] = (
-                        "Every job skill must belong to the selected subcategory. "
-                        f"Invalid skill(s): {invalid_names}."
+                    skill_errors[input_field] = message(
+                        "job_skills_outside_subcategory", skills=_unique_skill_names(invalid_skills)
                     )
                     continue
             elif self.instance is not None and subcategory is not None:
@@ -219,10 +250,20 @@ class JobPostSerializer(serializers.ModelSerializer):
                 if getattr(self.instance, relation_name).exclude(
                     subcategory_id=subcategory.id
                 ).exists():
-                    skill_errors[input_field] = (
-                        "Supply a replacement skill list when changing the "
-                        "subcategory because existing skills belong elsewhere."
+                    skill_errors[input_field] = message("job_skills_need_replacing")
+
+        if final_skills and not skill_errors:
+            for _, relation_name in skill_input_fields:
+                if relation_name not in final_skills:
+                    final_skills[relation_name] = (
+                        set(getattr(self.instance, relation_name).all()) if self.instance else set()
                     )
+            conflicts = final_skills["required_skills"] & final_skills["preferred_skills"]
+            if conflicts:
+                field = next(f for f in ("preferred_skills_input", "required_skills_input") if f in attrs)
+                skill_errors[field] = message(
+                    "job_skills_in_both_lists", skills=_skills_by_name(conflicts)
+                )
 
         if skill_errors:
             raise serializers.ValidationError(skill_errors)
@@ -231,13 +272,13 @@ class JobPostSerializer(serializers.ModelSerializer):
 
     def validate_application_deadline(self, value):
         if value is not None and value <= timezone.now():
-            raise serializers.ValidationError("Application deadline cannot be in the past.")
+            raise serializers.ValidationError(message("job_deadline_past"))
 
         return value
 
     def validate_status(self, value):
         if self.instance is not None and self.instance.status == JobPost.Status.CLOSED and value == JobPost.Status.ACTIVE:
-            raise serializers.ValidationError("A closed job cannot be reopened.")
+            raise serializers.ValidationError(message("job_reopen_not_allowed"))
 
         return value
 
@@ -344,7 +385,8 @@ class WorkerCandidateSerializer(serializers.ModelSerializer):
 
     Exact worker address and coordinates are matching inputs, not candidate
     directory fields. They are deliberately omitted so browsing candidates
-    cannot be used to collect workers' precise locations.
+    cannot be used to collect workers' precise locations. The travel radius is
+    left out as well, because it tells something about them.
     """
 
     username = serializers.CharField(source="user.get_public_username", read_only=True)
@@ -360,7 +402,6 @@ class WorkerCandidateSerializer(serializers.ModelSerializer):
             "experience_years",
             "is_available",
             "expected_wage",
-            "preferred_travel_radius_km",
             "skills",
         )
         read_only_fields = fields
@@ -377,6 +418,8 @@ class PublicJobPostSerializer(serializers.ModelSerializer):
     preferred_skills = SkillTagSummarySerializer(many=True, read_only=True)
     category_name = serializers.CharField(source="category.name", read_only=True)
     subcategory_name = serializers.CharField(source="subcategory.name", read_only=True)
+    category_name_ne = serializers.CharField(source="category.name_ne", read_only=True)
+    subcategory_name_ne = serializers.CharField(source="subcategory.name_ne", read_only=True)
     employer_name = serializers.SerializerMethodField()
     employer_verification_status = serializers.CharField(
         source="employer.verification_status", read_only=True
@@ -390,8 +433,10 @@ class PublicJobPostSerializer(serializers.ModelSerializer):
             "description",
             "category",
             "category_name",
+            "category_name_ne",
             "subcategory",
             "subcategory_name",
+            "subcategory_name_ne",
             "employer_name",
             "employer_verification_status",
             "required_skills",
@@ -415,3 +460,31 @@ class PublicJobPostSerializer(serializers.ModelSerializer):
 
     def get_employer_name(self, instance):
         return instance.employer.organization_name or "Employer"
+
+
+class _Number(serializers.FloatField):
+    """Without NaN, infinity, and ``true`` for 1."""
+
+    def to_internal_value(self, data):
+        if isinstance(data, bool):
+            self.fail("invalid")
+        try:
+            value = super().to_internal_value(data)
+        except OverflowError:
+            self.fail("invalid")
+        if not math.isfinite(value):
+            self.fail("invalid")
+        return value
+
+
+class RoadBrowseRequestSerializer(serializers.Serializer):
+    """One search from an entered place. Nothing of it is stored, and errors never repeat the place."""
+
+    latitude = _Number(min_value=-90, max_value=90)
+    longitude = _Number(min_value=-180, max_value=180)
+    # Every way that a profile can have. Those without routes are answered, not replaced.
+    mode = serializers.ChoiceField(choices=WorkerProfile.TransportPreference.choices)
+    max_distance_km = _Number(min_value=0, max_value=MAX_KM)
+    category = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    subcategory = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    work_type = serializers.ChoiceField(choices=JobPost.WorkType.choices, required=False, allow_null=True)

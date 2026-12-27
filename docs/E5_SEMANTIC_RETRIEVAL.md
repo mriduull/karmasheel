@@ -55,12 +55,15 @@ is its only switch.
    then offered local candidates only; phrases with no match at all take priority.
 2. All queries are encoded in one batch. The provider's normalized English ranks first, then the
    original phrase, then lexical matches: at most 6 local and 5 ESCO candidates per skill.
+   A query without Devanagari ignores local passages in Devanagari, so Nepali aliases do not change
+   the results of English and Romanized queries (see `NEPALI_SKILL_SEARCH.md`).
 3. The candidates join the existing single disambiguation call, capped at 20 requests and 9,000
    characters. Semantic additions are dropped first. An analysis still makes at most two provider
    requests, and answers outside the offered identifiers are ignored.
 4. Only `equivalent` local choices enter `local_skill_suggestions`. Other relations go to
    `local_skill_review_suggestions` and stay unresolved. An `equivalent` that is more specific than
-   the source text under the existing specificity rules is downgraded to `narrower`.
+   the source text under the existing specificity rules is downgraded to `narrower`; one that leaves
+   out a stated detail or names another task is downgraded too (see `EXTRACTION_PROMPT.md`).
 
 Occupations still use lexical candidates only. The response field `semantic_retrieval` is
 `disabled`, `not_needed`, `used` or `unavailable`.
@@ -70,8 +73,35 @@ charge. Requests never download the model. A failed model load is retried after 
 an index is reloaded when its files change. Staleness is checked per request: by content hash for
 local skills, and by release and concept count for ESCO.
 
-**Before enabling:** the first request in each worker loads the model and indexes, which took about
-30 seconds here. Warm it first, or it may exceed the request timeout.
+**Before enabling:** loading the model and indexes takes about 40 seconds of CPU time per process
+here. Without the warm-up below, the first analysis in each process waits for it.
+
+### Warm-up and readiness
+
+`EMBEDDINGS_PRELOAD=True` loads the ESCO labels, both indexes and the model in a background thread
+when a server process starts, then runs one synthetic query (`taxonomy/semantic_warmup.py`). It is
+off by default and does nothing while `EMBEDDINGS_ENABLED` is false. Requests that need E5 before it
+finishes wait for the same load. A failure is logged and leaves the lexical path in charge.
+
+`/api/readiness/` reports `semantic` for the process that answers. It never changes the HTTP status:
+
+| Value | Meaning |
+|---|---|
+| `disabled` | `EMBEDDINGS_ENABLED` is false |
+| `loading` | No attempt has finished. Without the warm-up, it stays so until an analysis first needs E5 |
+| `ready` | The latest attempt worked. One usable index is enough; the log names a skipped one |
+| `failed` | The latest attempt did not work. It changes once a later analysis succeeds |
+
+| Server | Where the warm-up starts |
+|---|---|
+| `runserver` | The serving process, from `config/wsgi.py`. Every code change restarts it and loads again |
+| Gunicorn, started in the repository root | Each worker, from `post_worker_init` in `gunicorn.conf.py` |
+| Gunicorn started elsewhere | Not started, unless you pass `--config` with the path of `gunicorn.conf.py` |
+
+Tests and other management commands never start it. Each Gunicorn worker holds its own copy, about
+1.4 GiB, so use one worker unless memory allows more. **Never load or run the model in Gunicorn's
+master process:** PyTorch's threads do not survive a fork, and the workers hang. The hook avoids this
+even with `--preload`, but `--preload` saves no model memory and is not a supported configuration.
 
 ### Optional installation
 
@@ -79,12 +109,52 @@ PyTorch and sentence-transformers are not in `requirements.txt`, and the applica
 them. Install them only to embed text or build indexes, from the repository root:
 
 ```bash
-python -m pip install -r requirements.txt -r requirements-embeddings.txt
+python -m pip install -r requirements.txt -r requirements-embeddings.txt -c constraints.txt
 ```
 
 This installs the CPU build of PyTorch from an extra package index. NumPy stays in
 `requirements.txt` because index loading, search and their tests use it without a model. The Render
-build installs only `requirements.txt`.
+build installs only `requirements.txt`. `constraints.txt` fixes the indirect dependencies at tested
+versions; it does not install anything.
+
+### Library compatibility
+
+Tested on 2026-12-22 against the versions that built the indexes (torch 2.9.1, transformers 4.57.6,
+sentence-transformers 5.1.2):
+
+| | Result with torch 2.15.0, transformers 5.27.1, sentence-transformers 6.3.0, kernels 0.19.3 |
+|---|---|
+| Token IDs of all 152,982 indexed passages | Identical |
+| Vector difference (L2), 194 queries and 1,190 sampled passages | At most 0.00000055; the limit was 0.0001 |
+| Retrieval metrics and pipeline candidate sets | Identical |
+| Top-10 lists | 6 of 582 differ, all between candidates tied within 0.00000012 |
+
+**The existing indexes are kept.** Rebuilding would give the same vectors apart from rounding.
+`metadata.json` does not record library versions, so repeat this comparison before changing one of
+these packages or `tokenizers`. Rebuild if passage tokens change or the limit is exceeded. The unit
+tests use a fake model and cannot detect either.
+
+Transformers 5 tokenizes two kinds of query differently. Neither occurs in an indexed passage:
+
+- **Invisible characters at the end**, such as a zero-width space, which trimming does not remove. They
+  no longer change the result: 28 of 28 Nepali phrases kept the top 4 local skills of the clean text,
+  against 12 before.
+- **Literal special tokens** surrounded by spaces, such as `</s>` or `<mask>`. Candidates can differ.
+
+**Accepted for local development only (2026-12-22).** Production memory is still a
+[deployment blocker](DEPLOYMENT.md#open-deployment-blockers).
+
+| Per process | Before | Now | Change |
+|---|---|---|---|
+| Import and load the model | 14.8 s | 20.5 s | +39% |
+| Memory with the model | 717 MiB | 820 MiB | +14% |
+| Memory after queries, without indexes | 838 MiB | 937 MiB | +12% |
+| Memory with all three indexes | 1,417 MiB | 1,505 MiB | +6% |
+
+Query and search times did not change measurably.
+
+**To go back**, restore the earlier `requirements-embeddings.txt` from Git and install it in a new
+virtual environment without `constraints.txt`. The indexes work with both sets.
 
 ## Corpora and indexes
 
@@ -92,7 +162,7 @@ Each concept yields one passage per label, alias and distinct description field.
 
 | Corpus | Concepts | Passages | On disk |
 |---|---|---|---|
-| `local_skill` (active skills, names and aliases) | 330 | 766 | 1.4 MB |
+| `local_skill` (active skills, names and aliases) | 376 | 912 | 1.6 MB |
 | `esco_skill` (ESCO 1.2.1) | 13,939 | 115,537 | 206 MB |
 | `esco_occupation` (ESCO 1.2.1) | 3,039 | 36,679 | 67 MB |
 
@@ -135,7 +205,8 @@ passage order, display names or vectors; finite but altered vectors are not dete
 
 ## Measurements
 
-Intel i5-8265U laptop, four CPU threads, with other work running. Treat as indicative.
+Intel i5-8265U laptop, four CPU threads, with other work running, with the earlier library versions.
+Treat as indicative.
 
 | Operation | Median | p95 |
 |---|---|---|
@@ -166,8 +237,8 @@ The totals include reading the database, loading the model and writing the index
 ## Deployment considerations
 
 - **Build memory.** Plan for 2 GiB free to build `esco_skill`; see the measured peaks above.
-- **Serving memory.** Process RSS was 60 MB for Django alone, 794 MB with the model and 1,380 MB with all
-  three indexes. This is **per worker process**.
+- **Serving memory.** About 820 MiB with the model and 1.5 GiB with all three indexes, against 73 MiB
+  for Django alone. This is **per worker process**.
 - **Cold start.** The first query took 25.7 s in one run and 32.9 s in an earlier one, including imports
   and model load. Loading indexes
   took a further 6.5 s for ESCO skills, 1.9 s for occupations and 0.02 s for local skills. Neither

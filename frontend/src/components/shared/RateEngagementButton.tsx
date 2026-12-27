@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useApplicationRating } from '@/hooks/useApplicationRating'
 import { Button } from '@/components/primitives/Button'
 import { SkeletonBlock } from '@/components/primitives/SkeletonBlock'
 import { StarRatingDisplay } from './StarRatingDisplay'
 import { RatingFormDialog } from './RatingFormDialog'
 import type { Application } from '@/types/application'
+import { textLanguage } from '@/i18n/language'
 
 interface RateEngagementButtonProps {
   application: Application
@@ -24,6 +26,7 @@ interface RateEngagementButtonProps {
  * client-side (the backend rejects it either way).
  */
 export function RateEngagementButton({ application, viewerRole }: RateEngagementButtonProps) {
+  const { t } = useTranslation()
   const enabled = application.status === 'COMPLETED'
   const ratingsQuery = useApplicationRating(application.id, { enabled })
   const [isDialogOpen, setDialogOpen] = useState(false)
@@ -42,7 +45,9 @@ export function RateEngagementButton({ application, viewerRole }: RateEngagement
       <div className="flex flex-col items-start gap-1 sm:items-end">
         <StarRatingDisplay score={existing.score} />
         {existing.review_text && (
-          <p className="max-w-xs text-sm italic text-text-secondary">"{existing.review_text}"</p>
+          <p className="max-w-xs text-sm italic text-text-secondary" lang={textLanguage(existing.review_text)}>
+            "{existing.review_text}"
+          </p>
         )}
       </div>
     )
@@ -51,7 +56,7 @@ export function RateEngagementButton({ application, viewerRole }: RateEngagement
   return (
     <>
       <Button variant="secondary" onClick={() => setDialogOpen(true)}>
-        {viewerRole === 'WORKER' ? 'Rate this employer' : 'Rate this worker'}
+        {viewerRole === 'WORKER' ? t('ratings.rateEmployer') : t('ratings.rateWorker')}
       </Button>
       <RatingFormDialog
         isOpen={isDialogOpen}

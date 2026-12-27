@@ -59,6 +59,30 @@ class Application(models.Model):
         return f"{self.worker.user.username} -> {self.job.title} ({self.status})"
 
 
+class CommuteConfirmation(models.Model):
+    """A worker says that they can travel to this job. Use commute_confirmations.py.
+
+    With the workplace that they confirmed, copied from the job, which is public. If the
+    job moves, ``invalidated_at`` is set for good; only the worker can confirm again. A
+    withdrawal deletes the row. Nothing here comes from routing.
+    """
+
+    worker = models.ForeignKey("profiles.WorkerProfile", on_delete=models.CASCADE, related_name="+")
+    job = models.ForeignKey("jobs.JobPost", on_delete=models.CASCADE, related_name="commute_confirmations")
+    # Who was told. A job can be given to another employer in the admin.
+    employer = models.ForeignKey("profiles.EmployerProfile", on_delete=models.CASCADE, related_name="+")
+    address = models.CharField(max_length=255)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6)
+    confirmed_at = models.DateTimeField()
+    invalidated_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["worker", "job"], name="one_commute_confirmation_per_worker_job"),
+        ]
+
+
 class Rating(models.Model):
     """A rating one participant of a COMPLETED application leaves for the
     other. Exactly two directions are possible per application - the
@@ -120,4 +144,7 @@ class Rating(models.Model):
         indexes = [models.Index(fields=["reviewed_user"])]
 
     def __str__(self) -> str:
-        return f"{self.get_direction_display()}: {self.score}/5 (application #{self.application_id})"
+        # Not get_direction_display(): deleting a rating in the administration stores
+        # this text in the history, which must not depend on the language chosen there.
+        direction = dict(self.Direction.choices).get(self.direction, self.direction)
+        return f"{direction}: {self.score}/5 (application #{self.application_id})"

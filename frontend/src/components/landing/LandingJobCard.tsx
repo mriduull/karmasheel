@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom'
 import { MapPin } from 'lucide-react'
 import type { PublicJobPost } from '@/types/job'
-import { formatPostedRelativeTime, formatWage, formatWorkType } from '@/lib/formatters'
+import { textLanguage } from '@/i18n/language'
+import { useFormatters } from '@/lib/useFormatters'
 import { EmployerVerificationBadge } from '@/components/shared/EmployerVerificationBadge'
 
 interface LandingJobCardProps {
@@ -17,6 +18,8 @@ interface LandingJobCardProps {
  * for either to be honest about.
  */
 export function LandingJobCard({ job }: LandingJobCardProps) {
+  const format = useFormatters()
+
   return (
     <Link
       to={`/jobs/${job.id}`}
@@ -24,26 +27,30 @@ export function LandingJobCard({ job }: LandingJobCardProps) {
     >
       <div className="flex items-start justify-between gap-2">
         <span className="rounded-full bg-surface-muted px-3 py-1 text-xs font-semibold text-text-primary">
-          {formatWorkType(job.work_type)}
+          {format.workType(job.work_type)}
         </span>
         <EmployerVerificationBadge status={job.employer_verification_status} />
       </div>
 
       <div>
-        <h3 className="text-lg font-semibold text-text-primary">{job.title}</h3>
-        <p className="text-sm text-text-secondary">{job.employer_name}</p>
+        <h3 className="text-lg font-semibold text-text-primary" lang={textLanguage(job.title)}>
+          {job.title}
+        </h3>
+        <p className="text-sm text-text-secondary" lang={textLanguage(job.employer_name)}>
+          {job.employer_name}
+        </p>
       </div>
 
       <p className="flex items-center gap-1 text-sm text-text-secondary">
         <MapPin size={16} aria-hidden="true" />
-        {job.address}
+        <span lang={textLanguage(job.address)}>{job.address}</span>
       </p>
 
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-semibold text-text-primary">
-          {formatWage(job.wage_type, job.wage_amount)}
+          {format.wage(job.wage_type, job.wage_amount)}
         </span>
-        <span className="text-xs text-text-secondary">{formatPostedRelativeTime(job.created_at)}</span>
+        <span className="text-xs text-text-secondary">{format.postedRelativeTime(job.created_at)}</span>
       </div>
     </Link>
   )

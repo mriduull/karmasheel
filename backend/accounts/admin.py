@@ -1,19 +1,24 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
+from django.utils.translation import gettext as _, gettext_lazy
 
 from .models import User
 
 
-@admin.action(description="Mark selected users as contact verified")
+@admin.action(description=gettext_lazy("Mark selected users as contact verified"))
 def mark_contact_verified(modeladmin, request, queryset):
     updated = queryset.update(is_contact_verified=True)
-    modeladmin.message_user(request, f"Marked {updated} user(s) as contact verified.")
+    modeladmin.message_user(
+        request, _("Marked %(count)d user(s) as contact verified.") % {"count": updated}
+    )
 
 
-@admin.action(description="Mark selected users as contact unverified")
+@admin.action(description=gettext_lazy("Mark selected users as contact unverified"))
 def mark_contact_unverified(modeladmin, request, queryset):
     updated = queryset.update(is_contact_verified=False)
-    modeladmin.message_user(request, f"Marked {updated} user(s) as contact unverified.")
+    modeladmin.message_user(
+        request, _("Marked %(count)d user(s) as contact unverified.") % {"count": updated}
+    )
 
 
 @admin.register(User)
@@ -22,7 +27,7 @@ class CustomUserAdmin(UserAdmin):
 
     fieldsets = UserAdmin.fieldsets + (
         (
-            "Workforce Matching fields",
+            gettext_lazy("Workforce Matching fields"),
             {
                 "fields": (
                     "phone_number",
@@ -35,7 +40,7 @@ class CustomUserAdmin(UserAdmin):
 
     add_fieldsets = UserAdmin.add_fieldsets + (
         (
-            "Workforce Matching fields",
+            gettext_lazy("Workforce Matching fields"),
             {
                 "fields": (
                     "phone_number",

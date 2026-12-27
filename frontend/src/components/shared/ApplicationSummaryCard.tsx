@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { isTerminalStatus } from '@/lib/applicationTransitions'
 import type { Application } from '@/types/application'
@@ -7,15 +8,16 @@ import type { Application } from '@/types/application'
  * summary endpoint exists, and no count is invented beyond what's
  * directly derivable from that response. */
 export function ApplicationSummaryCard({ applications }: { applications: Application[] }) {
+  const { t } = useTranslation()
   if (applications.length === 0) {
     return (
       <div className="rounded-md border border-text-secondary/10 bg-surface p-4 shadow-card">
-        <p className="text-base text-text-secondary">You haven't applied to any jobs yet.</p>
+        <p className="text-base text-text-secondary">{t('applications.summary.none')}</p>
         <Link
           to="/jobs"
           className="mt-2 inline-block font-semibold text-brand-primary hover:underline"
         >
-          Browse jobs to get started
+          {t('applications.summary.browse')}
         </Link>
       </div>
     )
@@ -27,14 +29,14 @@ export function ApplicationSummaryCard({ applications }: { applications: Applica
     <div className="rounded-md border border-text-secondary/10 bg-surface p-4 shadow-card">
       <p className="text-2xl font-semibold text-text-primary">{applications.length}</p>
       <p className="text-base text-text-secondary">
-        {applications.length === 1 ? 'application' : 'applications'} total
-        {activeCount > 0 ? ` · ${activeCount} in progress` : ''}
+        {t('applications.summary.total', { count: applications.length })}
+        {activeCount > 0 && ` · ${t('applications.summary.inProgress', { count: activeCount })}`}
       </p>
       <Link
         to="/worker/applications"
         className="mt-2 inline-block font-semibold text-brand-primary hover:underline"
       >
-        View all applications
+        {t('applications.summary.viewAll')}
       </Link>
     </div>
   )

@@ -94,7 +94,7 @@ describe('Register', () => {
     expect(screen.getByText('Password is required.')).toBeInTheDocument()
   })
 
-  it('rejects full names with anything besides letters and spaces before submitting', async () => {
+  it('rejects full names with digits before submitting', async () => {
     const user = userEvent.setup()
     renderRegister()
 
@@ -104,14 +104,40 @@ describe('Register', () => {
     await user.type(screen.getByLabelText('Password'), 'SecurePassword123!')
     await user.click(screen.getByRole('button', { name: 'Create account' }))
 
-    expect(await screen.findByText('Name should only contain letters and spaces.')).toBeInTheDocument()
+    expect(await screen.findByText('Name can only contain letters, spaces, hyphens, apostrophes and full stops.')).toBeInTheDocument()
 
     await user.clear(fullNameInput)
     await user.type(fullNameInput, 'Ram 123')
     await user.click(screen.getByRole('button', { name: 'Create account' }))
 
-    expect(await screen.findByText('Name should only contain letters and spaces.')).toBeInTheDocument()
+    expect(await screen.findByText('Name can only contain letters, spaces, hyphens, apostrophes and full stops.')).toBeInTheDocument()
   })
+
+  it.each(['सीता श्रेष्ठ', 'Anne-Marie O\'Neil', 'Ram B. Thapa'])(
+    'accepts the name %s',
+    async (fullName) => {
+      let submitted: unknown
+      server.use(
+        http.post(`${API_ROOT}/auth/register/`, async ({ request }) => {
+          submitted = await request.json()
+          return HttpResponse.json(
+            { id: 1, username: 'account-1', full_name: fullName, email: '', phone_number: '9811111111', role: 'WORKER' },
+            { status: 201 },
+          )
+        }),
+      )
+      const user = userEvent.setup()
+      renderRegister()
+
+      await user.type(screen.getByLabelText('Full name'), fullName)
+      await user.type(screen.getByLabelText('Phone number'), '9811111111')
+      await user.type(screen.getByLabelText('Password'), 'SecurePassword123!')
+      await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+      expect(await screen.findByText('Account created')).toBeInTheDocument()
+      expect(submitted).toMatchObject({ full_name: fullName })
+    },
+  )
 
   it('shows a minimum-length error for a too-short (but non-empty) password', async () => {
     const user = userEvent.setup()

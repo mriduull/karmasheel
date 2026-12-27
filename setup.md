@@ -10,7 +10,7 @@ For the PostgreSQL, ESCO, and optional Gemini team workflow, use
 ```powershell
 py -3.12 -m venv venv
 .\venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -c constraints.txt
 Copy-Item .env.example .env
 Set-Location frontend
 npm ci

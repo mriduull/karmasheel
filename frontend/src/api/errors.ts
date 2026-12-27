@@ -1,3 +1,11 @@
+import type { TFunction } from 'i18next'
+import {
+  isMessageReference,
+  joinFieldMessages,
+  serverText,
+  type MessageReference,
+  type ServerMessage,
+} from '@/i18n/messages'
 import type { ApiErrorKind, ApiErrorShape } from '@/types/api'
 
 /**
@@ -10,6 +18,8 @@ export class ApiError extends Error implements ApiErrorShape {
   status: number | null
   detail: string | null
   fieldErrors: Record<string, string[]> | null
+  detailReference?: MessageReference
+  fieldMessages: Record<string, ServerMessage[]> | null
 
   constructor(shape: ApiErrorShape) {
     super(shape.detail ?? `Request failed${shape.status ? ` (${shape.status})` : ''}`)
@@ -18,6 +28,13 @@ export class ApiError extends Error implements ApiErrorShape {
     this.status = shape.status
     this.detail = shape.detail
     this.fieldErrors = shape.fieldErrors
+    this.detailReference = shape.detailReference
+    this.fieldMessages =
+      shape.fieldMessages ??
+      (shape.fieldErrors &&
+        Object.fromEntries(
+          Object.entries(shape.fieldErrors).map(([field, texts]) => [field, texts.map((text) => ({ text }))]),
+        ))
   }
 }
 
@@ -41,31 +58,71 @@ export function networkError(): ApiError {
   return new ApiError({ kind, status: null, detail: null, fieldErrors: null })
 }
 
-function splitErrorBody(body: unknown): {
-  detail: string | null
-  fieldErrors: Record<string, string[]> | null
-} {
-  if (!body || typeof body !== 'object') {
+/** Message codes by the path of their text in the body (docs/API_MESSAGES.md). */
+function readReferences(localization: unknown): Map<string, MessageReference> {
+  const references = new Map<string, MessageReference>()
+  if (!Array.isArray(localization)) return references
+  for (const entry of localization) {
+    if (isMessageReference(entry)) {
+      const { code, params } = entry
+      references.set(JSON.stringify((entry as { path?: unknown }).path), { code, params })
+    }
+  }
+  return references
+}
+
+/** Every text below `node`. Errors of a list are nested by position, and a few
+ * endpoints send a text without a list around it. */
+function collectMessages(
+  node: unknown,
+  path: (string | number)[],
+  references: Map<string, MessageReference>,
+): ServerMessage[] {
+  if (typeof node === 'string') {
+    return [{ text: node, reference: references.get(JSON.stringify(path)) }]
+  }
+  if (Array.isArray(node)) {
+    return node.flatMap((item, index) => collectMessages(item, [...path, index], references))
+  }
+  if (node && typeof node === 'object') {
+    return Object.entries(node).flatMap(([key, value]) => collectMessages(value, [...path, key], references))
+  }
+  return []
+}
+
+function splitErrorBody(
+  body: unknown,
+): Pick<ApiErrorShape, 'detail' | 'fieldErrors' | 'detailReference' | 'fieldMessages'> {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return { detail: null, fieldErrors: null }
   }
 
-  const record = body as Record<string, unknown>
+  const { localization, ...record } = body as Record<string, unknown>
+  const references = readReferences(localization)
 
   if (typeof record.detail === 'string') {
-    return { detail: record.detail, fieldErrors: null }
-  }
-
-  const fieldErrors: Record<string, string[]> = {}
-  let hasFieldErrors = false
-
-  for (const [key, value] of Object.entries(record)) {
-    if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
-      fieldErrors[key] = value as string[]
-      hasFieldErrors = true
+    return {
+      detail: record.detail,
+      detailReference: references.get(JSON.stringify(['detail'])),
+      fieldErrors: null,
     }
   }
 
-  return { detail: null, fieldErrors: hasFieldErrors ? fieldErrors : null }
+  const fieldErrors: Record<string, string[]> = {}
+  const fieldMessages: Record<string, ServerMessage[]> = {}
+  for (const [field, value] of Object.entries(record)) {
+    const messages = collectMessages(value, [field], references)
+    if (messages.length === 0) continue
+    // Several items of a list can have the same problem. Say it once.
+    fieldMessages[field] = messages.filter(
+      ({ text }, index) => messages.findIndex((other) => other.text === text) === index,
+    )
+    fieldErrors[field] = fieldMessages[field].map(({ text }) => text)
+  }
+
+  return Object.keys(fieldErrors).length > 0
+    ? { detail: null, fieldErrors, fieldMessages }
+    : { detail: null, fieldErrors: null }
 }
 
 export async function parseErrorResponse(response: Response): Promise<ApiError> {
@@ -77,7 +134,7 @@ export async function parseErrorResponse(response: Response): Promise<ApiError> 
     body = null
   }
 
-  const { detail, fieldErrors } = splitErrorBody(body)
+  const messages = splitErrorBody(body)
 
   let kind: ApiErrorKind
   if (response.status === 401) kind = 'unauthorized'
@@ -85,47 +142,65 @@ export async function parseErrorResponse(response: Response): Promise<ApiError> 
   else if (response.status === 400) kind = 'validation'
   else kind = 'server'
 
-  return new ApiError({ kind, status: response.status, detail, fieldErrors })
+  return new ApiError({ kind, status: response.status, ...messages })
 }
 
 /**
- * Backend `detail`/field-error text is already plain English (per
- * FRONTEND_CONTEXT.md §12's examples) and is shown verbatim wherever it
- * exists — this only supplies wrapper copy for cases the backend can't
- * describe itself (network failure) and a last-resort generic fallback.
- * Page-specific components MAY still choose friendlier copy for a
- * particular known case (e.g. Login's own "that username or password
- * isn't right" message in Phase F1) instead of this generic banner text.
+ * Banner text for a failed request. Backend `detail` text is shown wherever it
+ * exists; the rest covers what the backend can't describe itself.
+ *
+ * Keep the error, not this text, in state and call this while rendering, so an
+ * open banner follows the language.
  */
-export function toBannerMessage(error: ApiError): string {
+export function toBannerMessage(error: ApiError, t: TFunction): string {
   switch (error.kind) {
     case 'network':
-      return "You appear to be offline — some actions won't work until you're back online."
+      return t('errors.offline')
     case 'unreachable':
-      return "Cannot reach the server. It may be down, or this address may be blocked — please try again in a moment."
+      return t('errors.unreachable')
+  }
+
+  if (error.detail) return serverText(t, error.detail, error.detailReference)
+
+  switch (error.kind) {
     case 'unauthorized':
-      return error.detail ?? 'Your session ended — please log in again.'
+      return t('errors.sessionEnded')
     case 'forbidden':
-      return error.detail ?? "You don't have permission to do that."
-    case 'validation':
-      return error.detail ?? 'Please check the highlighted fields and try again.'
-    case 'server':
+      return t('errors.forbidden')
+    case 'validation': {
+      // Screens that can show errors on their fields use toFieldErrors() first.
+      const messages = Object.values(error.fieldMessages ?? {}).flat()
+      const texts = messages.map(({ text, reference }) => serverText(t, text, reference))
+      return texts.length > 0 ? [...new Set(texts)].join(' ') : t('errors.invalidForm')
+    }
     default:
-      return error.detail ?? 'Something went wrong — please try again.'
+      return t('errors.generic')
   }
 }
 
-/** Flattens `fieldErrors` to one message per field, for `setError` in a
- * form. Django's `validate_password` (used by registration) commonly
- * raises several messages at once (e.g. "too short" AND "too common") —
- * all of them are joined, not just the first, so nothing is silently
- * dropped. */
+/** Banner text for anything a request can throw, not only an `ApiError`. */
+export function failureMessage(error: unknown, t: TFunction): string {
+  return error instanceof ApiError ? toBannerMessage(error, t) : t('errors.generic')
+}
+
+/** The messages of one field as text, or null if it has none. */
+export function fieldMessage(error: ApiError, field: string, t: TFunction): string | null {
+  const messages = error.fieldMessages?.[field]
+  return messages?.length
+    ? messages.map(({ text, reference }) => serverText(t, text, reference)).join(' ')
+    : null
+}
+
+/** One string per field, for `setError` in a form; show it with
+ * `fieldErrorText`. A field often has several messages at once (a password can
+ * be "too short" AND "too common") — all of them are kept, not just the first,
+ * so nothing is silently dropped. */
 export function toFieldErrors(error: ApiError): Record<string, string> | null {
-  if (!error.fieldErrors) return null
+  if (!error.fieldMessages) return null
 
   const flat: Record<string, string> = {}
-  for (const [field, messages] of Object.entries(error.fieldErrors)) {
-    if (messages.length > 0) flat[field] = messages.join(' ')
+  for (const [field, messages] of Object.entries(error.fieldMessages)) {
+    if (messages.length > 0) flat[field] = joinFieldMessages(messages)
   }
   return flat
 }

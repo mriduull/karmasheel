@@ -1,16 +1,23 @@
 """Worker skill preview, confirmation and taxonomy integrity."""
 
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.urls import reverse
+from rapidfuzz import fuzz
 from rest_framework.test import APITestCase
 
 from profiles.models import WorkerProfile
 
+from .contextual_validation import is_unsupported_specialization
 from .models import Category, SkillAlias, SkillTag, Subcategory, UnmatchedSkillTerm
-from .services import SkillMatcher, normalize_skill_phrase, preprocess_skill_phrase
+from .nlp_provider import NLPProviderError
+from .nlp_schemas import ExtractedSkill, MultilingualExtraction
+from .nlp_services import analyze_occupational_text
+from .services import (
+    SkillMatcher, get_similar_skill_suggestions, normalize_skill_phrase, preprocess_skill_phrase,
+)
 
 
 class SkillDiscoveryTests(APITestCase):
@@ -152,7 +159,7 @@ class SkillDiscoveryTests(APITestCase):
 
     def test_standalone_reordered_phrase_works_in_local_description_fallback(self):
         from .nlp_services import _deterministic_phrases
-        for phrase in ("wiring ghar", "wiring at house"):
+        for phrase in ("wiring ghar", "wiring house"):
             matches, suppressed = _deterministic_phrases(phrase, SkillMatcher())
             self.assertEqual([row["id"] for row in matches], [self.skill.id])
             self.assertEqual(suppressed, [])
@@ -173,3 +180,99 @@ class SkillDiscoveryTests(APITestCase):
         skill = SkillTag.objects.create(subcategory=trade, name=" house   wiring ")
         skill.refresh_from_db()
         self.assertEqual(skill.name, "house wiring")
+
+    def analyze(self, text, *skills):
+        provider = Mock(spec=["extract", "disambiguate_batch"])
+        provider.extract.return_value = MultilingualExtraction(language="en", skills=[
+            ExtractedSkill(phrase=phrase, normalized_english=english, requirement="claimed",
+                           evidence="explicit", negated=negated)
+            for phrase, english, negated in skills
+        ])
+        provider.disambiguate_batch.return_value = Mock(selections=[])
+        result = analyze_occupational_text(text, provider=provider)
+        provider.extract.assert_called_once()
+        return result
+
+    def test_a_denial_kept_in_the_skill_name_still_blocks_that_skill(self):
+        # The matcher refuses negated phrases, but the denied skill must stay known.
+        denied = ("house wiring", "no house wiring", True)
+        self.assertIsNone(normalize_skill_phrase("no house wiring", record_unmatched=False).skill)
+        self.assertEqual(
+            normalize_skill_phrase("no house wiring", record_unmatched=False, for_denial=True).skill, self.skill)
+        with patch("taxonomy.nlp_services._deterministic_phrases", return_value=([{"id": self.skill.pk}], [])):
+            result = self.analyze("I cannot do house wiring", denied)
+        self.assertEqual(result["local_skill_suggestions"], [])
+
+    def test_a_negated_ranking_is_not_reused_for_an_ordinary_lookup(self):
+        matcher = SkillMatcher()
+        self.assertEqual(matcher.match("no house wiring", for_denial=True).skill, self.skill)
+        self.assertIsNone(matcher.match("no house wiring").skill)
+
+    def test_a_reordered_match_from_the_provider_passes_the_equivalence_check(self):
+        claim = ("Wiring house", "wiring house", False)
+        with patch("taxonomy.nlp_services._deterministic_phrases", return_value=([], [])):
+            accepted = self.analyze("Wiring house", claim)
+            with patch("taxonomy.nlp_services._is_equivalent_name", return_value=False) as check:
+                refused = self.analyze("Wiring house", claim)
+        self.assertEqual([(s["id"], s["method"]) for s in accepted["local_skill_suggestions"]],
+                         [(self.skill.pk, "token_match")])
+        check.assert_called_once()
+        self.assertEqual(refused["local_skill_suggestions"], [])
+
+    def test_lexical_ranking_for_semantic_retrieval_ignores_the_assignment_rules(self):
+        labels = {self.skill: ("house wiring", "ghar wiring", "home wiring"),
+                  self.other: ("electrical panel wiring", "panel wiring")}
+        for phrase in ("wiring house", "no house wiring", "electrical wiring"):
+            with self.subTest(phrase=phrase):
+                expected = {skill: max(fuzz.ratio(phrase, label) for label in names) for skill, names in labels.items()}
+                self.assertEqual(dict(get_similar_skill_suggestions(phrase)), expected)
+
+    def analyze_offline(self, text):
+        """What the standalone fallback offers when no provider answers."""
+        provider = Mock(spec=["extract", "disambiguate_batch"])
+        provider.extract.side_effect = NLPProviderError("offline")
+        return analyze_occupational_text(text, provider=provider)
+
+    def test_a_reordered_alias_needs_the_same_evidence_as_the_alias(self):
+        # Shipped alias: "connecting electricity" does not state the house in House Wiring.
+        SkillAlias.objects.create(skill=self.skill, phrase="bijuli jodan", language="NE_ROMANIZED")
+        for phrase in ("bijuli jodan", "jodan bijuli", "Jodan Bijuli!"):
+            with self.subTest(phrase=phrase):
+                self.assertTrue(is_unsupported_specialization(phrase, phrase, self.skill.name))
+                result = self.analyze_offline(phrase)
+                self.assertEqual(result["local_skill_suggestions"], [])
+                self.assertEqual([term.casefold().rstrip("!") for term in result["unresolved_terms"]], [phrase.casefold().rstrip("!")])
+        # A provider answer that adds the house does not bring it back.
+        result = self.analyze("jodan bijuli", ("jodan bijuli", "house wiring", False))
+        self.assertEqual(result["local_skill_suggestions"], [])
+
+    def test_supported_reordered_phrases_are_still_offered(self):
+        SkillAlias.objects.create(skill=self.other, phrase="switchboard fitting")
+        for phrase, skill in (
+            ("wiring ghar", self.skill), ("wiring of house", self.skill), ("fitting switchboard", self.other),
+        ):
+            with self.subTest(phrase=phrase):
+                result = self.analyze_offline(phrase)
+                self.assertEqual([(s["id"], s["method"]) for s in result["local_skill_suggestions"]], [(skill.pk, "token_match")])
+
+    def test_a_reordered_place_is_not_a_specialization(self):
+        # "At house" says where the work is. A worker can still pick the skill in the skill box.
+        phrase = "wiring at house"
+        self.assertTrue(is_unsupported_specialization(phrase, phrase, self.skill.name))
+        self.assertEqual(self.analyze_offline(phrase)["local_skill_suggestions"], [])
+        self.assertEqual(self.preview(phrase)["matched_terms"][0]["skill_id"], self.skill.pk)
+
+    def test_the_fallback_refuses_a_match_that_fails_the_equivalence_check(self):
+        with patch("taxonomy.nlp_services._is_equivalent_name", return_value=False):
+            self.assertEqual(self.analyze_offline("wiring ghar")["local_skill_suggestions"], [])
+
+    def test_negated_reordered_phrases_are_not_offered(self):
+        for phrase in ("not wiring at house", "wiring ghar aaudaina", "no wiring ghar"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(self.analyze_offline(phrase)["local_skill_suggestions"], [])
+
+    def test_exact_names_and_aliases_are_still_offered_as_exact_text(self):
+        for phrase in ("House Wiring", "ghar wiring", "home wiring"):
+            with self.subTest(phrase=phrase):
+                result = self.analyze_offline(phrase)
+                self.assertEqual([(s["id"], s["method"]) for s in result["local_skill_suggestions"]], [(self.skill.pk, "exact_text")])

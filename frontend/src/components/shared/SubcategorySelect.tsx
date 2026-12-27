@@ -1,5 +1,8 @@
+import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { fetchSubcategories } from '@/api/endpoints/taxonomy'
+import { textLanguage } from '@/i18n/language'
+import { taxonomyName } from '@/i18n/taxonomy'
 
 interface SubcategorySelectProps {
   categoryId: number | null
@@ -10,6 +13,7 @@ interface SubcategorySelectProps {
 /** Disabled until a category is chosen — a subcategory only makes sense
  * scoped to one category (`GET /api/taxonomy/subcategories/?category=`). */
 export function SubcategorySelect({ categoryId, value, onChange }: SubcategorySelectProps) {
+  const { t } = useTranslation()
   const { data, isLoading } = useQuery({
     queryKey: ['taxonomy', 'subcategories', categoryId],
     queryFn: () => fetchSubcategories(categoryId ?? undefined),
@@ -21,7 +25,7 @@ export function SubcategorySelect({ categoryId, value, onChange }: SubcategorySe
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor="job-filter-subcategory" className="text-base font-semibold text-text-primary">
-        Subcategory
+        {t('jobs.filter.subcategory')}
       </label>
       <select
         id="job-filter-subcategory"
@@ -31,11 +35,11 @@ export function SubcategorySelect({ categoryId, value, onChange }: SubcategorySe
         disabled={isDisabled}
       >
         <option value="">
-          {categoryId === null ? 'Select a category first' : 'All subcategories'}
+          {categoryId === null ? t('jobs.filter.categoryFirst') : t('jobs.filter.allSubcategories')}
         </option>
         {data?.map((subcategory) => (
-          <option key={subcategory.id} value={subcategory.id}>
-            {subcategory.name}
+          <option key={subcategory.id} value={subcategory.id} lang={textLanguage(taxonomyName(t, subcategory))}>
+            {taxonomyName(t, subcategory)}
           </option>
         ))}
       </select>

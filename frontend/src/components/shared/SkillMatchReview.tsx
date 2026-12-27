@@ -1,8 +1,12 @@
 import { useId, useRef, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import type { WorkerSkillMatch } from '@/types/profile'
 import type { SkillTagSummary } from '@/types/skill'
 import { Button } from '@/components/primitives/Button'
 import { ManualSkillPicker } from './ManualSkillPicker'
+import { StoredText } from '@/components/primitives/StoredText'
+import { TransText } from '@/components/primitives/TransText'
+import { taxonomyName } from '@/i18n/taxonomy'
 
 interface SkillMatchReviewProps {
   match: WorkerSkillMatch
@@ -17,8 +21,9 @@ export function SkillMatchReview({
   onAccept,
   onChoose,
   onRequestReview,
-  reviewLabel = 'Remove this match and send original for review',
+  reviewLabel,
 }: SkillMatchReviewProps) {
+  const { t } = useTranslation()
   const [showManualPicker, setShowManualPicker] = useState(false)
   const manualPickerId = useId()
   const manualPickerToggleRef = useRef<HTMLButtonElement>(null)
@@ -31,21 +36,30 @@ export function SkillMatchReview({
 
   return (
     <section
-      aria-label={`Review match for ${match.input_term}`}
+      aria-label={t('skills.review.label', { term: match.input_term })}
       className="flex flex-col gap-3 rounded-md bg-neutral-status-bg p-4 text-neutral-status-text"
     >
       <div>
-        <h3 className="text-base font-semibold">Check this automatic match</h3>
+        <h3 className="text-base font-semibold">{t('skills.review.title')}</h3>
         <p className="mt-1 text-sm">
-          &ldquo;{match.input_term}&rdquo; was matched to{' '}
-          <strong>{matchedSkill.name}</strong>
-          {match.method === 'fuzzy' || match.method === 'token_match' ? ` (${confidence}% match)` : ''}.
+          <Trans
+            i18nKey={
+              match.method === 'fuzzy' || match.method === 'token_match'
+                ? 'skills.review.matchedPercent'
+                : 'skills.review.matched'
+            }
+            values={{ percent: confidence }}
+            components={{
+              term: <TransText text={match.input_term} />,
+              skill: <TransText as="strong" text={taxonomyName(t, matchedSkill)} />,
+            }}
+          />
         </p>
       </div>
 
       {alternatives.length > 0 && (
         <div>
-          <p className="text-sm font-semibold">Similar skills</p>
+          <p className="text-sm font-semibold">{t('skills.review.similar')}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {alternatives.map((skill) => (
               <Button
@@ -54,7 +68,7 @@ export function SkillMatchReview({
                 variant="secondary"
                 onClick={() => onChoose(skill)}
               >
-                {skill.name} ({Math.round(skill.confidence)}%)
+                <StoredText>{`${taxonomyName(t, skill)} (${Math.round(skill.confidence)}%)`}</StoredText>
               </Button>
             ))}
           </div>
@@ -63,7 +77,7 @@ export function SkillMatchReview({
 
       <div className="flex flex-wrap gap-2">
         <Button type="button" onClick={onAccept}>
-          Keep this match
+          {t('skills.review.keep')}
         </Button>
         <Button
           ref={manualPickerToggleRef}
@@ -73,10 +87,10 @@ export function SkillMatchReview({
           aria-controls={manualPickerId}
           onClick={() => setShowManualPicker((current) => !current)}
         >
-          Choose another skill
+          {t('skills.review.chooseAnother')}
         </Button>
         <Button type="button" variant="secondary" onClick={onRequestReview}>
-          {reviewLabel}
+          {reviewLabel ?? t('skills.review.sendForReview')}
         </Button>
       </div>
 

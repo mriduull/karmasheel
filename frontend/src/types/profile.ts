@@ -1,3 +1,4 @@
+import type { TransportPreference } from './commute'
 import type { SkillMatchMethod, SkillMatchSuggestion, SkillTagSummary } from './skill'
 
 export interface SkillMatch {
@@ -28,6 +29,7 @@ export interface WorkerProfile {
   is_available: boolean
   expected_wage: string | null
   preferred_travel_radius_km: number | null
+  transport_preference: TransportPreference
   skills: SkillTagSummary[]
   /**
    * Transient details for the phrases submitted in the current request.
@@ -61,6 +63,7 @@ export interface WorkerProfileUpdatePayload {
   is_available?: boolean
   expected_wage?: number | null
   preferred_travel_radius_km?: number | null
+  transport_preference?: TransportPreference
   skill_input?: string[]
   /** Explicit active taxonomy choices, used by the category picker. */
   skill_ids?: number[]

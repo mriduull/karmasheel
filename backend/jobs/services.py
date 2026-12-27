@@ -10,7 +10,8 @@ import math
 from django.db.models import Q
 from django.utils import timezone
 
-from profiles.models import WorkerProfile
+from accounts.models import User
+from profiles.models import EmployerProfile, WorkerProfile
 
 from .models import JobPost
 
@@ -34,6 +35,31 @@ def haversine_distance_km(lat1, lon1, lat2, lon2):
     return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(a))
 
 
+def is_accepting_employer(employer_profile):
+    """Whether the jobs of this employer may be shown and applied to."""
+
+    return (
+        employer_profile.verification_status == EmployerProfile.VerificationStatus.VERIFIED
+        and employer_profile.user.is_active
+        and employer_profile.user.role == User.Role.EMPLOYER
+    )
+
+
+def active_jobs():
+    """The jobs that anybody may see and workers may apply to at this moment.
+
+    As in ``applications.services``, a job is closed at the very moment of its deadline.
+    """
+
+    return JobPost.objects.filter(
+        Q(application_deadline__isnull=True) | Q(application_deadline__gt=timezone.now()),
+        status=JobPost.Status.ACTIVE,
+        employer__verification_status=EmployerProfile.VerificationStatus.VERIFIED,
+        employer__user__is_active=True,
+        employer__user__role=User.Role.EMPLOYER,
+    )
+
+
 def filter_active_jobs(
     *,
     category_id=None,
@@ -51,12 +77,11 @@ def filter_active_jobs(
     when an origin (`latitude` and `longitude`) and `max_distance_km` are
     all supplied; otherwise jobs are not excluded by distance. Jobs whose
     application deadline has already passed are excluded ("job schedule
-    where practical").
+    where practical"), and so are the jobs of employers who are not verified
+    or whose account is inactive (see ``is_accepting_employer``).
     """
 
-    queryset = JobPost.objects.filter(status=JobPost.Status.ACTIVE).select_related(
-        "category", "subcategory", "employer"
-    )
+    queryset = active_jobs().select_related("category", "subcategory", "employer__user")
 
     if category_id:
         queryset = queryset.filter(category_id=category_id)
@@ -66,10 +91,6 @@ def filter_active_jobs(
 
     if work_type:
         queryset = queryset.filter(work_type=work_type)
-
-    queryset = queryset.filter(
-        Q(application_deadline__isnull=True) | Q(application_deadline__gte=timezone.now())
-    )
 
     if latitude is None or longitude is None or max_distance_km is None:
         return list(queryset)
@@ -102,41 +123,19 @@ def filter_active_jobs_for_worker(worker_profile, *, category_id=None, subcatego
     )
 
 
-def filter_candidate_workers_for_job(job, *, max_distance_km=None):
-    """Available workers who plausibly match a job's category/subcategory.
+def filter_candidate_workers_for_job(job):
+    """Available workers with a skill in the subcategory of a job, whose account is active.
 
-    Distance filtering uses `max_distance_km` if given (an employer-chosen
-    search radius), otherwise each worker's own
-    `preferred_travel_radius_km`. Workers without coordinates, or without
-    any applicable radius, are not excluded by distance.
+    No place, radius or distance has any influence: an employer could otherwise find
+    out where somebody lives from who is listed (docs/ROAD_MATCHING_INTEGRATION.md).
     """
 
-    queryset = (
-        WorkerProfile.objects.filter(is_available=True, skills__subcategory=job.subcategory)
+    return list(
+        WorkerProfile.objects.filter(
+            is_available=True, user__is_active=True, user__role=User.Role.WORKER,
+            skills__subcategory=job.subcategory,
+        )
         .select_related("user")
+        .order_by("pk")
         .distinct()
     )
-
-    candidates = []
-
-    for worker in queryset:
-        if worker.latitude is None or worker.longitude is None:
-            # When the caller explicitly asks for a distance filter, workers
-            # with no usable coordinates cannot be established to be inside
-            # that radius and must not leak into the filtered result.
-            if max_distance_km is None:
-                candidates.append(worker)
-            continue
-
-        radius = max_distance_km if max_distance_km is not None else worker.preferred_travel_radius_km
-
-        if radius is None:
-            candidates.append(worker)
-            continue
-
-        distance = haversine_distance_km(job.latitude, job.longitude, worker.latitude, worker.longitude)
-
-        if distance <= radius:
-            candidates.append(worker)
-
-    return candidates

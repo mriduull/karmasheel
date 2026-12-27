@@ -1,30 +1,34 @@
+import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { useWorkerJobRecommendations } from '@/hooks/useWorkerJobRecommendations'
-import { ApiError, toBannerMessage } from '@/api/errors'
-import { formatWage, formatWorkType } from '@/lib/formatters'
+import { ApiError, failureMessage } from '@/api/errors'
 import { PageContainer } from '@/components/primitives/PageContainer'
 import { SkeletonCard } from '@/components/primitives/SkeletonCard'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { EmptyState } from '@/components/primitives/EmptyState'
 import { Button } from '@/components/primitives/Button'
-import { StatusBadge } from '@/components/primitives/StatusBadge'
-import { RecommendationCard } from '@/components/shared/RecommendationCard'
+import { JobRecommendationCard, RecommendedJobHeader } from '@/components/shared/JobRecommendationCard'
 import { RecommendationApplyAction } from '@/components/shared/RecommendationApplyAction'
+import { RoadGroups } from '@/components/shared/RoadGroups'
+import { hasRoadCoverage } from '@/lib/commute'
+import type { JobRecommendation, RoadJobRecommendation, RoadRecommendations } from '@/types/recommendation'
 
 /**
  * `GET /api/recommendations/jobs/` — ranked, explained job recommendations
  * for the authenticated worker's own profile
  * (recommendations/views.py:WorkerJobRecommendationsView). Only fields the
- * API actually returns are rendered; nothing is reconstructed.
+ * API actually returns are rendered; nothing is reconstructed. The backend sends a
+ * list with straight-line distances, or two groups with road distances.
  */
 export function WorkerRecommendations() {
+  const { t } = useTranslation()
   const recommendationsQuery = useWorkerJobRecommendations()
 
   return (
     <PageContainer>
-      <h1 className="text-2xl font-semibold text-text-primary">Recommended Jobs</h1>
+      <h1 className="text-2xl font-semibold text-text-primary">{t('recommendations.jobs.title')}</h1>
       <p className="mt-1 text-base text-text-secondary">
-        Jobs matched to your profile, with the reasons why.
+        {t('recommendations.jobs.intro')}
       </p>
 
       <div className="mt-6">
@@ -40,78 +44,83 @@ export function WorkerRecommendations() {
           <RecommendationsError error={recommendationsQuery.error} onRetry={() => recommendationsQuery.refetch()} />
         )}
 
-        {recommendationsQuery.isSuccess && recommendationsQuery.data.length === 0 && (
-          <EmptyState
-            title="No recommended jobs right now"
-            description="We couldn't find an active job matching your skills, availability, and travel preferences. Browse all jobs or check back later."
-            action={
-              <Link to="/jobs">
-                <Button variant="primary">Browse Jobs</Button>
-              </Link>
-            }
-          />
-        )}
-
-        {recommendationsQuery.isSuccess && recommendationsQuery.data.length > 0 && (
-          <div className="flex flex-col gap-4">
-            {recommendationsQuery.data.map((recommendation, index) => (
-              <RecommendationCard
-                key={recommendation.job.id}
-                rank={index + 1}
-                result={recommendation}
-                header={
-                  <div>
-                    <Link
-                      to={`/jobs/${recommendation.job.id}`}
-                      className="text-lg font-semibold text-text-primary hover:underline"
-                    >
-                      {recommendation.job.title}
-                    </Link>
-                    <p className="text-sm text-text-secondary">
-                      {recommendation.job.employer_name} · {recommendation.job.category_name} /{' '}
-                      {recommendation.job.subcategory_name}
-                    </p>
-                    <p className="text-sm text-text-secondary">{recommendation.job.address}</p>
-                    <p className="text-sm text-text-secondary">
-                      {formatWage(recommendation.job.wage_type, recommendation.job.wage_amount)} ·{' '}
-                      {formatWorkType(recommendation.job.work_type)}
-                    </p>
-                    <div className="mt-1">
-                      <StatusBadge tone={recommendation.job.status === 'ACTIVE' ? 'success' : 'neutral'}>
-                        {recommendation.job.status === 'ACTIVE' ? 'Active' : 'Closed'}
-                      </StatusBadge>
-                    </div>
-                  </div>
-                }
-                footer={
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Link
-                      to={`/jobs/${recommendation.job.id}`}
-                      className="text-sm font-semibold text-brand-primary hover:underline"
-                    >
-                      View job
-                    </Link>
-                    <RecommendationApplyAction job={recommendation.job} />
-                  </div>
-                }
-              />
-            ))}
-          </div>
-        )}
+        {recommendationsQuery.isSuccess && <Matches answer={recommendationsQuery.data} />}
       </div>
     </PageContainer>
   )
 }
 
+function Matches({ answer }: { answer: JobRecommendation[] | RoadRecommendations }) {
+  const { t } = useTranslation()
+
+  const renderCard = (
+    recommendation: JobRecommendation | RoadJobRecommendation,
+    rank: number | undefined,
+    hideReason?: boolean,
+  ) => (
+    <JobRecommendationCard
+      key={recommendation.job.id}
+      rank={rank}
+      recommendation={recommendation}
+      hideReason={hideReason}
+      header={<RecommendedJobHeader job={recommendation.job} showAddress />}
+      footer={
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            to={`/jobs/${recommendation.job.id}`}
+            className="text-sm font-semibold text-brand-primary hover:underline"
+          >
+            {t('jobs.viewJob')}
+          </Link>
+          <RecommendationApplyAction job={recommendation.job} />
+        </div>
+      }
+    />
+  )
+
+  const isRoad = hasRoadCoverage<RoadRecommendations>(answer)
+  const count = isRoad ? answer.verified.length + answer.not_verified.length : answer.length
+
+  return (
+    <div className="flex flex-col gap-4">
+      {isRoad ? (
+        // With no jobs at all, it still says if not everything was checked.
+        <RoadGroups
+          answer={answer}
+          className="flex flex-col gap-4"
+          usesProfile
+          renderRow={(row, index, { isVerified, hideReason }) =>
+            renderCard(row, isVerified ? index + 1 : undefined, hideReason)
+          }
+        />
+      ) : (
+        answer.map((recommendation, index) => renderCard(recommendation, index + 1))
+      )}
+      {count === 0 && (
+        <EmptyState
+          title={t('recommendations.jobs.emptyTitle')}
+          description={t('recommendations.jobs.emptyBody')}
+          action={
+            <Link to="/jobs">
+              <Button variant="primary">{t('recommendations.jobs.browse')}</Button>
+            </Link>
+          }
+        />
+      )}
+    </div>
+  )
+}
+
 function RecommendationsError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const { t } = useTranslation()
   if (error instanceof ApiError && error.status === 404) {
     return (
       <EmptyState
-        title="Complete your profile to see matches"
-        description="We need your skills and location to recommend jobs."
+        title={t('recommendations.jobs.noProfileTitle')}
+        description={t('recommendations.jobs.noProfileBody')}
         action={
           <Link to="/worker/profile">
-            <Button variant="primary">Complete your profile</Button>
+            <Button variant="primary">{t('recommendations.jobs.completeProfile')}</Button>
           </Link>
         }
       />
@@ -120,7 +129,7 @@ function RecommendationsError({ error, onRetry }: { error: unknown; onRetry: () 
 
   return (
     <ErrorBanner
-      message={error instanceof ApiError ? toBannerMessage(error) : 'Something went wrong — please try again.'}
+      message={failureMessage(error, t)}
       onRetry={onRetry}
     />
   )

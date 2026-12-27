@@ -1,0 +1,36 @@
+/* The language switch in the header of the administration. */
+#language-form {
+    margin-inline-start: auto;
+    padding: 0 16px;
+}
+
+#language-form button {
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--header-link-color);
+    font: inherit;
+    font-size: 0.8125rem;
+    cursor: pointer;
+}
+
+#language-form button:hover {
+    text-decoration: underline;
+}
+
+#language-form button[aria-pressed="true"] {
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}
+
+#language-form button:focus-visible {
+    outline: 2px solid var(--header-link-color);
+}
+
+/* Space between letters breaks the line that joins Devanagari letters. */
+:lang(ne) :is(h1, h2, h3, caption, th, label, a, span, div) {
+    letter-spacing: normal;
+}

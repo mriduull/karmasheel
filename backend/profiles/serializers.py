@@ -1,10 +1,8 @@
-from pathlib import Path
-
-from django.db import transaction
 from django.db.models import Prefetch, prefetch_related_objects
-from rest_framework import serializers
-from PIL import Image, UnidentifiedImageError
+from rest_framework import serializers, status
+from rest_framework.exceptions import APIException
 
+from config.api_messages import message
 from taxonomy.models import SkillTag
 from taxonomy.serializers import SkillPhraseField
 from taxonomy.services import (
@@ -15,6 +13,15 @@ from taxonomy.services import (
 )
 
 from .models import EmployerProfile, WorkerProfile
+from .photo_storage import discard_rolled_back_photos
+from .photos import InvalidPhoto, PhotoProcessingBusy, normalize_photo_upload
+
+
+class PhotoServiceBusy(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = message("photo_busy")
+    default_code = "photo_service_busy"
+    wait = 5  # Sent as the Retry-After header.
 
 
 def _validate_coordinate_pair(attrs, instance):
@@ -41,10 +48,16 @@ def _validate_coordinate_pair(attrs, instance):
         # have touched either one (a fresh single-field PATCH, or a PATCH
         # clearing one field while the other's previously-saved value
         # stands), so there's no single field to blame.
-        message = "Latitude and longitude must be provided together."
-        raise serializers.ValidationError({"latitude": message, "longitude": message})
+        error = message("coordinates_incomplete")
+        raise serializers.ValidationError({"latitude": error, "longitude": error})
 
     return attrs
+
+
+class CommuteConsentSerializer(serializers.Serializer):
+    """The version of the notice that the worker has read and agrees to."""
+
+    policy_version = serializers.IntegerField(min_value=1, max_value=32767)
 
 
 class SkillTagSummarySerializer(serializers.ModelSerializer):
@@ -52,10 +65,12 @@ class SkillTagSummarySerializer(serializers.ModelSerializer):
 
     subcategory = serializers.CharField(source="subcategory.name", read_only=True)
     category = serializers.CharField(source="subcategory.category.name", read_only=True)
+    subcategory_ne = serializers.CharField(source="subcategory.name_ne", read_only=True)
+    category_ne = serializers.CharField(source="subcategory.category.name_ne", read_only=True)
 
     class Meta:
         model = SkillTag
-        fields = ("id", "name", "category", "subcategory")
+        fields = ("id", "name", "name_ne", "category", "category_ne", "subcategory", "subcategory_ne")
         read_only_fields = fields
 
 
@@ -106,6 +121,7 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
             "is_available",
             "expected_wage",
             "preferred_travel_radius_km",
+            "transport_preference",
             "skills",
             "skill_input",
             "skill_ids",
@@ -153,7 +169,7 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
         unique_ids = list(dict.fromkeys(value))
         if len(unique_ids) > 500:
             raise serializers.ValidationError(
-                "Select no more than 500 unique skill IDs."
+                message("too_many_skills")
             )
 
         skills_by_id = SkillTag.objects.filter(
@@ -165,7 +181,7 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
         ]
         if invalid_ids:
             raise serializers.ValidationError(
-                f"Select valid active skill IDs. Invalid IDs: {invalid_ids}."
+                message("skills_not_available", skill_ids=invalid_ids)
             )
 
         self._validated_skills_by_id = skills_by_id
@@ -175,51 +191,12 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
         if value is None:
             return value
 
-        if value.size > 2 * 1024 * 1024:
-            raise serializers.ValidationError("Profile photo must be 2 MB or smaller.")
-
-        content_type = getattr(value, "content_type", "")
-        if content_type not in {"image/jpeg", "image/png", "image/webp"}:
-            raise serializers.ValidationError("Upload a JPG, PNG, or WebP image.")
-
         try:
-            image = Image.open(value)
-            image_format = image.format
-            width, height = image.size
-            image.verify()
-        except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError):
-            raise serializers.ValidationError("The uploaded file is not a valid image.")
-        finally:
-            value.seek(0)
-
-        format_content_types = {
-            "JPEG": "image/jpeg",
-            "PNG": "image/png",
-            "WEBP": "image/webp",
-        }
-        if format_content_types.get(image_format) != content_type:
-            raise serializers.ValidationError(
-                "The image contents do not match the declared file type."
-            )
-
-        format_extensions = {
-            "JPEG": {".jpg", ".jpeg"},
-            "PNG": {".png"},
-            "WEBP": {".webp"},
-        }
-        if Path(value.name).suffix.lower() not in format_extensions.get(
-            image_format, set()
-        ):
-            raise serializers.ValidationError(
-                "The image contents do not match the filename extension."
-            )
-
-        if width > 4096 or height > 4096 or width * height > 16_000_000:
-            raise serializers.ValidationError(
-                "Profile photo dimensions must not exceed 4096 px or 16 megapixels."
-            )
-
-        return value
+            return normalize_photo_upload(value)
+        except InvalidPhoto as exc:
+            raise serializers.ValidationError(exc.args[0]) from exc
+        except PhotoProcessingBusy as exc:
+            raise PhotoServiceBusy from exc
 
     def _skill_summary(self, skill):
         if skill is None:
@@ -334,7 +311,7 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
 
         self._unmatched_terms = unmatched_terms
 
-    @transaction.atomic
+    @discard_rolled_back_photos(WorkerProfile)
     def create(self, validated_data):
         skill_input = validated_data.pop("skill_input", None)
         skill_ids = validated_data.pop("skill_ids", None)
@@ -355,7 +332,7 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
 
         return instance
 
-    @transaction.atomic
+    @discard_rolled_back_photos(WorkerProfile)
     def update(self, instance, validated_data):
         skill_input = validated_data.pop("skill_input", None)
         skill_ids = validated_data.pop("skill_ids", None)
@@ -408,6 +385,6 @@ class EmployerProfileSerializer(serializers.ModelSerializer):
             queryset = queryset.exclude(pk=self.instance.pk)
 
         if queryset.exists():
-            raise serializers.ValidationError("This PAN/VAT number is already registered.")
+            raise serializers.ValidationError(message("pan_vat_taken"))
 
         return value

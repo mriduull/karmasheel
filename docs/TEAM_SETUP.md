@@ -23,7 +23,7 @@ supported; development verification currently uses PostgreSQL 16.
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -c constraints.txt
 cd frontend
 npm ci
 cd ..
@@ -76,10 +76,11 @@ cd backend
 
 ```bash
 ../.venv/bin/python manage.py seed_taxonomy
+../.venv/bin/python manage.py load_taxonomy_translations
 ../.venv/bin/python manage.py seed_demo
 ```
 
-Both commands are idempotent. `seed_demo` creates synthetic development-only
+All three commands are idempotent. `seed_demo` creates synthetic development-only
 accounts, jobs, applications, and ratings and prints its local credentials.
 Never run it against production.
 
