@@ -118,7 +118,10 @@ describe('EmployerRecommendations', () => {
 
     expect(await screen.findAllByText('out of 100, travel not counted')).toHaveLength(2)
     expect(screen.getByText('The worker has confirmed that they can travel to this workplace.')).toBeInTheDocument()
-    expect(screen.getByText('Travel to this workplace is not confirmed.')).toBeInTheDocument()
+    expect(
+      screen.getByText('Travel to this workplace is not confirmed. This does not mean the worker is unable to travel there.'),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText(/^Match scores are estimates/)).toHaveLength(1)
     for (const button of screen.getAllByRole('button', { name: /why this match/i })) await user.click(button)
     expect(container).not.toHaveTextContent(/\bkm\b|distance|cannot travel|can't travel/i)
     // The API order is kept: a confirmation must not move anybody.

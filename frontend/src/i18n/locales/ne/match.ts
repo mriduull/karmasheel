@@ -12,6 +12,8 @@ export const match: Translation<typeof en.match> = {
     UNVERIFIED: 'अझै प्रमाणित छैन',
     REJECTED: 'प्रमाणित गरिएन',
   },
+  estimateNote:
+    'उपलब्ध जानकारीका आधारमा काम कति मिल्छ भन्ने अनुमान गरिएको हो। यो अङ्कले कामका लागि योग्य ठहरिने, छनोट हुने वा काम पाइने निश्चित गर्दैन।',
   outOf100: '100 मा कति मिल्छ',
   straightLine: 'सिधा नाप्दा {{distance}} किमि टाढा',
   distanceUnknown: 'दूरी थाहा छैन',

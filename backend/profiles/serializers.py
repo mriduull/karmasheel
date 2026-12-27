@@ -54,10 +54,22 @@ def _validate_coordinate_pair(attrs, instance):
     return attrs
 
 
+class ReviewedLocationSerializer(serializers.Serializer):
+    """The saved location as the worker was shown it. It is compared, never saved."""
+
+    address = serializers.CharField(max_length=255, allow_blank=True, trim_whitespace=False)
+    latitude = serializers.DecimalField(max_digits=9, decimal_places=6)
+    longitude = serializers.DecimalField(max_digits=9, decimal_places=6)
+    profile_id = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
+    location_revision = serializers.IntegerField(min_value=0, max_value=2**31 - 1)
+
+
 class CommuteConsentSerializer(serializers.Serializer):
-    """The version of the notice that the worker has read and agrees to."""
+    """The version of the notice that the worker has read and agrees to, and the
+    saved location that they have checked."""
 
     policy_version = serializers.IntegerField(min_value=1, max_value=32767)
+    reviewed_location = ReviewedLocationSerializer()
 
 
 class SkillTagSummarySerializer(serializers.ModelSerializer):
@@ -117,6 +129,7 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
             "profile_photo_url",
             "latitude",
             "longitude",
+            "location_revision",
             "experience_years",
             "is_available",
             "expected_wage",
@@ -133,6 +146,7 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
         )
         read_only_fields = (
             "id",
+            "location_revision",
             "profile_photo_url",
             "skills",
             "unmatched_terms",

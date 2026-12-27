@@ -30,7 +30,7 @@ import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { CategorySelect } from './CategorySelect'
 import { SubcategorySelect } from './SubcategorySelect'
 import { SkillChipInput, type SkillChipInputHandle } from './SkillChipInput'
-import { LocationPicker } from './LocationPicker'
+import { LocationField } from './LocationField'
 import { JobFormSection } from './JobFormSection'
 import { JobSkillDecisionScreen } from './JobSkillDecisionScreen'
 import { JobSkillInferenceResults } from './JobSkillInferenceResults'
@@ -581,7 +581,7 @@ export function JobForm({ mode, job }: JobFormProps) {
             {t('jobForm.location.useProfile')}
           </Button>
         )}
-        <LocationPicker
+        <LocationField
           label={t('jobForm.location.label')}
           description={t('jobForm.location.hint')}
           value={location}

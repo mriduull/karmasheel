@@ -106,6 +106,7 @@ async function fillRequiredBasics(user: ReturnType<typeof userEvent.setup>) {
   await within(subcategorySelect).findByRole('option', { name: 'Electrical' })
   await user.selectOptions(subcategorySelect, '1')
 
+  await user.click(screen.getByRole('button', { name: 'Open map and place search' }))
   await user.click(screen.getByRole('button', { name: 'Simulate map click' }))
   await screen.findByText('Baneshwor, Kathmandu, Nepal')
   await user.type(screen.getByLabelText('Wage amount'), '1500')
@@ -775,7 +776,10 @@ describe('JobForm', () => {
       expect(await screen.findByText('Baneshwor, Kathmandu')).toBeInTheDocument()
       expect(screen.getByText('27.693800', { exact: false })).toBeInTheDocument()
 
+      expect(screen.queryByTestId('location-map')).not.toBeInTheDocument()
+
       // Still adjustable afterwards — clicking the map moves it again.
+      await user.click(screen.getByRole('button', { name: 'Open map and place search' }))
       await user.click(screen.getByRole('button', { name: 'Simulate map click' }))
       expect(await screen.findByText('Baneshwor, Kathmandu, Nepal')).toBeInTheDocument()
     })

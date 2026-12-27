@@ -33,8 +33,9 @@ export const profile = {
     basics: 'Basics',
     basicsHint: 'Your address and experience.',
     experience: 'Years of experience',
-    locationHint: 'Optional — used to work out how far jobs are. Never guessed from your address.',
-    locationLabel: 'Your usual work location',
+    locationHint:
+      'Optional. We use your saved location for road distances only if you agree separately. We never guess it from your address.',
+    locationLabel: 'Your usual starting location for work',
     availability: 'Availability & Wage',
     available: 'Available for work',
     expectedWage: 'Expected wage',

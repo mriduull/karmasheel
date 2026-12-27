@@ -106,10 +106,11 @@ describe('WorkerProfile', () => {
 
     renderWithProviders(<WorkerProfile />)
 
+    await user.click(await screen.findByRole('button', { name: 'Open map and place search' }))
     await user.click(await screen.findByRole('button', { name: 'Simulate precise map click' }))
     await screen.findByText('Baneshwor, Kathmandu, Nepal')
 
-    const locationForm = screen.getByText('Your usual work location').closest('form') as HTMLFormElement
+    const locationForm = screen.getByText('Your usual starting location for work').closest('form') as HTMLFormElement
     await user.click(within(locationForm).getByRole('button', { name: 'Save' }))
 
     await waitFor(() => {
@@ -1070,10 +1071,7 @@ describe('WorkerProfile', () => {
 
     expect(screen.queryByRole('region', { name: 'Review match for sarkit wiring' }))
       .not.toBeInTheDocument()
-    // Scoped to the Skills form specifically — the Location section (now
-    // LocationPicker-backed) has its own "Location selected." status role
-    // on this page whenever a saved location exists, as it does by default
-    // in `buildWorkerProfileFixture`.
+    // Scoped to the Skills form: other sections have a status of their own.
     const skillsStatusForm = screen.getByLabelText('Your skills').closest('form') as HTMLFormElement
     expect(within(skillsStatusForm).getByRole('status')).toHaveTextContent(
       'Automatic match kept: Electrical Panel Wiring.',
@@ -1210,6 +1208,8 @@ describe('WorkerProfile', () => {
 
     renderWithProviders(<WorkerProfile />)
 
+    await user.click(await screen.findByRole('button', { name: 'Open map and place search' }))
+    expect(getCurrentPosition).not.toHaveBeenCalled()
     await user.click(await screen.findByRole('button', { name: 'Use my current location' }))
 
     expect(await screen.findByText(/location permission was denied/i)).toBeInTheDocument()

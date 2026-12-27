@@ -84,9 +84,9 @@ describe.each([
 
 describe('MissingSkillRow labels', () => {
   it.each([
-    ['ne', 'टायल लगाउने', 'टायल लगाउने — तपाईंलाई मिल्न थोरै मात्र नपुगेका 2 वटा काममा चाहिन्छ।', 'ne'],
-    ['ne', '', 'Tile Installation — तपाईंलाई मिल्न थोरै मात्र नपुगेका 2 वटा काममा चाहिन्छ।', 'en'],
-    ['en', 'टायल लगाउने', "Tile Installation — needed for 2 jobs you're close to qualifying for.", 'en'],
+    ['ne', 'टायल लगाउने', 'टायल लगाउने — हाम्रो अनुमानमा तपाईंलाई मिल्न नजिक रहेका 2 वटा कामका लागि चाहिने सीप।', 'ne'],
+    ['ne', '', 'Tile Installation — हाम्रो अनुमानमा तपाईंलाई मिल्न नजिक रहेका 2 वटा कामका लागि चाहिने सीप।', 'en'],
+    ['en', 'टायल लगाउने', 'Tile Installation — a required skill for 2 jobs that came close in our match estimate.', 'en'],
   ])('in %s with the Nepali name "%s"', async (language, name_ne, sentence, lang) => {
     await i18next.changeLanguage(language)
     const { container } = renderWithProviders(missingSkill(name_ne))
@@ -113,7 +113,7 @@ describe('on the page', () => {
     const { container } = renderWithProviders(<WorkerOpportunities />)
     const toggle = (await screen.findAllByRole('button', { name: 'Why this match?' }))[0]
     await userEvent.click(toggle)
-    expect(container).toHaveTextContent('Tile Installation — needed for')
+    expect(container).toHaveTextContent('Tile Installation — a required skill for')
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
     const before = requests
 
@@ -121,7 +121,7 @@ describe('on the page', () => {
     expect(screen.getByText(name)).toHaveAttribute('lang', 'ne')
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
     await act(() => i18next.changeLanguage('en'))
-    expect(container).toHaveTextContent('Tile Installation — needed for')
+    expect(container).toHaveTextContent('Tile Installation — a required skill for')
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
     expect(requests).toBe(before)
     expect(toggle).toHaveAttribute('aria-expanded', 'true')

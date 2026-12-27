@@ -53,6 +53,7 @@ export function EmployerRecommendations() {
           <StoredText>{jobQuery.data.title}</StoredText>
         </p>}
       {jobQuery.isLoading && <SkeletonCard />}
+      <p className="mt-2 max-w-2xl text-sm text-text-secondary">{t('match.estimateNote')}</p>
 
       <div className="mt-6">
         {recommendationsQuery.isLoading && (

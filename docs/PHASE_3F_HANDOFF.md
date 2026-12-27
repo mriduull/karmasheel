@@ -59,10 +59,13 @@ when the new one fails.
 {granted, granted_policy_version, granted_at, withdrawn_at, current_policy_version, notice, notice_code}
 ```
 
-- Show the notice, then `POST {"policy_version": <current_policy_version>}` only after the person agrees. 400
-  `commute_consent_outdated`: get the state again, show the new notice, ask again.
+- Show the notice and the **saved** location, and let the person confirm that they have checked it. Then
+  `POST {"policy_version": <current_policy_version>, "reviewed_location": {address, latitude, longitude, profile_id, location_revision}}` (all from the profile, `profile_id` is its `id`, as shown at the check) only after they agree. 400
+  `commute_consent_outdated`: get the state again, show the new notice, ask again. 409 `commute_consent_location_changed`: get
+  the profile again, show its location, ask for a new check. A location that is not saved yet must not be sent.
 - `granted: false` with a `granted_at` can also mean that an older version was accepted.
 - `DELETE` withdraws. The saved location stays.
+- Saving another location ends the consent. Get the state again after every save of the location.
 - Saving a location, choosing a way of travelling or allowing the browser's location is **not** consent.
 - This consent is for the **saved home** only: recommendations, advice, and browsing with `max_distance_km`. A search from
   another place has its own notice and needs no saved consent (section 6). Neither replaces the other.

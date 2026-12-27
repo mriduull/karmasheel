@@ -118,7 +118,7 @@ class CommuteConsentView(APIView):
     """The authenticated worker's own permission for commute routing.
 
     GET tells the current state and the notice, POST gives the permission for the
-    version of the notice that is sent, and DELETE withdraws it. Scoped entirely to
+    version of the notice and the checked location that are sent, and DELETE withdraws it. Scoped entirely to
     `request.user`: nobody can see or change the permission of another worker.
     """
 
@@ -130,19 +130,24 @@ class CommuteConsentView(APIView):
     def post(self, request):
         serializer = CommuteConsentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        version = serializer.validated_data["policy_version"]
         try:
-            return self._respond(lambda profile: commute_consent.grant(profile, version))
+            return self._respond(
+                lambda profile: commute_consent.agree(profile, **serializer.validated_data),
+                # The checked profile has been deleted.
+                without_profile=("commute_consent_location_changed", status.HTTP_409_CONFLICT),
+            )
         except commute_consent.OutdatedPolicy:
             return coded_error("commute_consent_outdated", status.HTTP_400_BAD_REQUEST)
+        except commute_consent.LocationChanged:
+            return coded_error("commute_consent_location_changed", status.HTTP_409_CONFLICT)
 
     def delete(self, request):
         return self._respond(commute_consent.withdraw)
 
-    def _respond(self, change):
+    def _respond(self, change, without_profile=("worker_profile_required", status.HTTP_404_NOT_FOUND)):
         profile = WorkerProfile.objects.filter(user=self.request.user).first()
         if profile is None:
-            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
+            return coded_error(*without_profile)
         change(profile)
         consent = commute_consent.latest(profile)
         notice = message("commute_consent_notice")

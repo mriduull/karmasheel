@@ -25,6 +25,8 @@ export interface WorkerProfile {
   profile_photo_url: string | null
   latitude: string | null
   longitude: string | null
+  /** Goes up with every change of address, latitude or longitude, also back to an earlier place. */
+  location_revision: number
   experience_years: number
   is_available: boolean
   expected_wage: string | null

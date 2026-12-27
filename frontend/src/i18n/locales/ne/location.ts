@@ -2,6 +2,9 @@ import type { Translation } from '../../types'
 import type * as en from '../en/location'
 
 export const location: Translation<typeof en.location> = {
+  privacyNotice:
+    'नक्सा हेर्न र ठाउँ खोज्न बाहिरी सेवा प्रयोग हुन्छ। नक्सा खोल्दा वा सार्दा तपाईंले हेरिरहेको क्षेत्रको जानकारी जान्छ। ठाउँ खोज्दा तपाईंले टाइप गरेको कुरा पनि जान्छ।',
+  open: 'नक्सा खोल्नुहोस् र ठाउँ खोज्नुहोस्',
   search: 'ठाउँ, चोक वा ठेगाना खोज्नुहोस्',
   searchPlaceholder: 'जस्तै: बानेश्वर, काठमाडौं',
   searching: 'खोज्दै छौं, एकछिन पर्खनुहोस्',
@@ -25,7 +28,7 @@ export const location: Translation<typeof en.location> = {
   findingAddress: 'ठेगाना खोज्दै छौं…',
   latitude: 'अक्षांश (Latitude):',
   longitude: 'देशान्तर (Longitude):',
-  noAddress: 'यो ठाउँको ठेगाना भेटिएन — तर छानेको ठाउँ यथावत् छ।',
+  noAddress: 'यो ठाउँको ठेगाना भेटिएन, तर छानेको ठाउँ यथावत् छ।',
   selected: 'ठाउँ छानियो।',
   selectedAt: 'ठाउँ छानियो: {{address}}',
   selectedNoAddress: 'ठाउँ छानियो। ठेगाना भने भेटिएन।',

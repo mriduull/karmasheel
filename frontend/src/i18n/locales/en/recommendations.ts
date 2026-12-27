@@ -3,27 +3,30 @@ export const recommendations = {
   jobs: {
     title: 'Recommended Jobs',
     intro: 'Jobs matched to your profile, with the reasons why.',
-    emptyTitle: 'No recommended jobs right now',
+    emptyTitle: 'No job suggestions right now',
     emptyBody:
       "We couldn't find an active job matching your skills, availability, and travel preferences. Browse all jobs or check back later.",
     browse: 'Browse Jobs',
     noProfileTitle: 'Complete your profile to see matches',
-    noProfileBody: 'We need your skills and location to recommend jobs.',
+    noProfileBody:
+      'Add your skills to get better job suggestions. Add a location and give permission separately if you want road distances.',
     completeProfile: 'Complete your profile',
   },
   opportunities: {
     title: 'Opportunity Advisory',
     intro:
-      "Jobs you're close to qualifying for, and what would help. This is different from Recommended Jobs — those are jobs you already match strongly; this page is about closing the gap on jobs you don't match yet.",
-    emptyTitle: "You're either well-matched already or there's nothing close yet",
+      'These are jobs that came close in our match estimate. See which skills could improve your match. Recommended Jobs shows your stronger matches. The employer makes the final hiring decision.',
+    emptyTitle: 'No near-miss jobs to show right now',
     emptyBody: 'Check Recommended Jobs for your strongest matches.',
     viewRecommended: 'View Recommended Jobs',
     nearMiss: 'Near-miss jobs',
     skills: 'Skills that would help',
-    skillsIntro: 'Learning these would help you qualify for more of the jobs above.',
+    skillsIntro: 'Learning these skills could improve your match for more of the jobs above.',
     updateSkills: 'Update your skills',
-    neededFor_one: "<skill/> — needed for {{count}} job you're close to qualifying for.",
-    neededFor_other: "<skill/> — needed for {{count}} jobs you're close to qualifying for.",
+    neededFor_one:
+      '<skill/> — a required skill for {{count}} job that came close in our match estimate.',
+    neededFor_other:
+      '<skill/> — a required skill for {{count}} jobs that came close in our match estimate.',
     uncertain: 'This may change once the road distance is known.',
     groupCounts: 'Road distance known: {{verified}} · not known: {{notVerified}}',
     jobNumber: 'Job #{{id}}',

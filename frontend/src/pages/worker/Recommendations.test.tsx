@@ -87,7 +87,7 @@ describe('WorkerRecommendations', () => {
 
     renderWithProviders(<WorkerRecommendations />)
 
-    expect(await screen.findByText('No recommended jobs right now')).toBeInTheDocument()
+    expect(await screen.findByText('No job suggestions right now')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Browse Jobs' })).toHaveAttribute('href', '/jobs')
   })
 

@@ -34,6 +34,7 @@ export function WorkerOpportunities() {
       <p className="mt-1 max-w-2xl text-base text-text-secondary">
         {t('recommendations.opportunities.intro')}
       </p>
+      <p className="mt-2 max-w-2xl text-sm text-text-secondary">{t('match.estimateNote')}</p>
 
       <div className="mt-6">
         {advisoryQuery.isLoading && (

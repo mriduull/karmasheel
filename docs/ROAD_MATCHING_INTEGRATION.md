@@ -436,6 +436,9 @@ Not decided here: the final weights (after BGE) and whether E5 can be deployed.
 
 ## 10. Progress
 
+**ROUTE-1B, approved wording:** the notice for the saved home was rewritten in both languages, so `POLICY_VERSION` is 4 and earlier
+permissions do not count. The notice about the map now stands before the map is opened. See `ROAD_TEXT_REVIEW.md`.
+
 **3E.3-R3, corrections after an independent review:** a confirmation names the employer that the worker
 was shown, so a job that changes hands is refused. `confirmed_workers` checks who asks.
 

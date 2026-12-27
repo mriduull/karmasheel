@@ -39,7 +39,9 @@ import { ManualSkillPicker } from '@/components/shared/ManualSkillPicker'
 import { SkillMatchReview } from '@/components/shared/SkillMatchReview'
 import { CommuteConsentSection, TransportSection } from './CommuteSections'
 import { MAX_SKILL_PHRASES, SkillChoices, WorkerSkillSuggestions } from './WorkerSkillSuggestions'
-import { LocationPicker } from '@/components/shared/LocationPicker'
+import { LocationField } from '@/components/shared/LocationField'
+import { isSamePlace, savedLocation } from '@/lib/savedLocation'
+import { COMMUTE_CONSENT_QUERY_KEY } from '@/hooks/useCommuteConsent'
 import { ProfilePhotoUpload } from '@/components/shared/ProfilePhotoUpload'
 import { NaturalLanguageSkillAssistant } from '@/components/shared/NaturalLanguageSkillAssistant'
 import type { LocalizedText } from '@/i18n/messages'
@@ -60,6 +62,7 @@ import { fieldErrorText } from '@/i18n/messages'
 export function WorkerProfile() {
   const { t } = useTranslation()
   const profileQuery = useWorkerProfile()
+  const [isLocationUnsaved, setIsLocationUnsaved] = useState(false)
 
   return (
     <PageContainer>
@@ -85,9 +88,9 @@ export function WorkerProfile() {
         <div className="flex flex-col gap-6">
           <PhotoSection profile={profileQuery.data} />
           <BasicsSection profile={profileQuery.data} />
-          <LocationSection profile={profileQuery.data} />
+          <LocationSection profile={profileQuery.data} onUnsavedChange={setIsLocationUnsaved} />
           <TransportSection profile={profileQuery.data} />
-          <CommuteConsentSection profile={profileQuery.data} />
+          <CommuteConsentSection profile={profileQuery.data} isLocationUnsaved={isLocationUnsaved} />
           <SkillsSection profile={profileQuery.data} />
           <AvailabilitySection profile={profileQuery.data} />
         </div>
@@ -172,7 +175,13 @@ function BasicsSection({ profile }: { profile: WorkerProfile }) {
   )
 }
 
-function LocationSection({ profile }: { profile: WorkerProfile }) {
+function LocationSection({
+  profile,
+  onUnsavedChange,
+}: {
+  profile: WorkerProfile
+  onUnsavedChange: (isUnsaved: boolean) => void
+}) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const forgetMatches = useForgetMatches()
@@ -182,33 +191,19 @@ function LocationSection({ profile }: { profile: WorkerProfile }) {
   // Address now travels with latitude/longitude as one LocationPicker-owned
   // value (validation/workerProfile.ts) rather than a separate always-on
   // text field — see BasicsSection above, which no longer touches address.
-  const [location, setLocation] = useState<LocationValue | null>(() =>
-    profile.latitude !== null && profile.longitude !== null
-      ? {
-          address: profile.address,
-          latitude: Number(profile.latitude),
-          longitude: Number(profile.longitude),
-          placeId: null,
-        }
-      : null,
-  )
+  const [location, setLocation] = useState<LocationValue | null>(() => savedLocation(profile))
 
   // Kept in sync with the query cache (e.g. after a background refetch
   // elsewhere), not just the initial mount — same "always trust fresher
   // server data" convention Basics/Availability get via useForm's own
   // defaultValues re-derivation on remount.
   useEffect(() => {
-    setLocation(
-      profile.latitude !== null && profile.longitude !== null
-        ? {
-            address: profile.address,
-            latitude: Number(profile.latitude),
-            longitude: Number(profile.longitude),
-            placeId: null,
-          }
-        : null,
-    )
+    setLocation(savedLocation({ address: profile.address, latitude: profile.latitude, longitude: profile.longitude }))
   }, [profile.address, profile.latitude, profile.longitude])
+
+  // The consent below is about the saved place, so it waits while another one is on the page.
+  const isUnsaved = !isSamePlace(location, savedLocation(profile))
+  useEffect(() => onUnsavedChange(isUnsaved), [isUnsaved, onUnsavedChange])
 
   const handleFormSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -226,10 +221,13 @@ function LocationSection({ profile }: { profile: WorkerProfile }) {
     try {
       const updated = await updateWorkerProfile(payload)
       queryClient.setQueryData(WORKER_PROFILE_QUERY_KEY, updated)
+      setLocation(savedLocation(updated))
       setIsSaved(true)
     } catch (error) {
       setFormError({ text: (t) => failureMessage(error, t) })
     } finally {
+      // Another location ends the consent for road distances.
+      void queryClient.invalidateQueries({ queryKey: COMMUTE_CONSENT_QUERY_KEY })
       forgetMatches()
       setIsSubmitting(false)
     }
@@ -244,7 +242,7 @@ function LocationSection({ profile }: { profile: WorkerProfile }) {
       isSaved={isSaved}
       error={formError?.text(t) ?? null}
     >
-      <LocationPicker
+      <LocationField
         label={t('profile.worker.locationLabel')}
         value={location}
         onChange={(value) => {

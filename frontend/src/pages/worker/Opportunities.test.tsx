@@ -85,7 +85,8 @@ describe('WorkerOpportunities', () => {
     renderWithProviders(<WorkerOpportunities />)
 
     expect(await screen.findByText(/tile installation/i)).toBeInTheDocument()
-    expect(screen.getByText(/needed for 2 jobs you're close to qualifying for/i)).toBeInTheDocument()
+    expect(screen.getByText(/a required skill for 2 jobs that came close in our match estimate/i)).toBeInTheDocument()
+    expect(screen.getAllByText(/^Match scores are estimates/)).toHaveLength(1)
 
     // Scoped to the "Skills that would help" section specifically — the
     // same job legitimately also appears as its own near-miss card above,
@@ -111,7 +112,7 @@ describe('WorkerOpportunities', () => {
     renderWithProviders(<WorkerOpportunities />)
 
     expect(
-      await screen.findByText("You're either well-matched already or there's nothing close yet"),
+      await screen.findByText('No near-miss jobs to show right now'),
     ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'View Recommended Jobs' })).toHaveAttribute(
       'href',

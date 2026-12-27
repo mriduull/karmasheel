@@ -19,7 +19,7 @@ import { SkeletonCard } from '@/components/primitives/SkeletonCard'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { ProfileSection } from '@/components/shared/ProfileSection'
 import { VerificationStatusBanner } from '@/components/shared/VerificationStatusBanner'
-import { LocationPicker } from '@/components/shared/LocationPicker'
+import { LocationField } from '@/components/shared/LocationField'
 import type { LocalizedText } from '@/i18n/messages'
 import { fieldErrorText } from '@/i18n/messages'
 
@@ -210,7 +210,7 @@ function LocationSection({ profile }: { profile: EmployerProfile }) {
       isSaved={isSaved}
       error={formError?.text(t) ?? null}
     >
-      <LocationPicker
+      <LocationField
         label={t('profile.employer.locationLabel')}
         value={location}
         onChange={(value) => {
