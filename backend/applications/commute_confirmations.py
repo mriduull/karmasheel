@@ -51,12 +51,20 @@ def confirmed_workers(job, worker_ids, viewer):
     # the right meanwhile is a refusal and never looks like "nobody has confirmed".
     confirmed = set(_valid().filter(
         job_id=job.pk, worker_id__in=worker_ids, employer__user_id=viewer.pk).values_list("worker_id", flat=True))
-    allowed = JobPost.objects.filter(
+    return confirmed if is_present_employer(job, viewer) else None
+
+
+def is_present_employer(job, viewer):
+    """Whether this user is the active, verified employer of the job now. Asks the database.
+
+    Whoever shows workers for a job asks this last, after the workers were read.
+    """
+
+    return JobPost.objects.filter(
         pk=job.pk, employer__user_id=viewer.pk, employer__user__is_active=True,
         employer__user__role=User.Role.EMPLOYER,
         employer__verification_status=EmployerProfile.VerificationStatus.VERIFIED,
     ).exists()
-    return confirmed if allowed else None
 
 
 def confirm(worker_id, job_id, workplace):

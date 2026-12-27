@@ -431,11 +431,12 @@ class MigrationTests(TransactionTestCase):
         def go(name):
             MigrationExecutor(connection).migrate([("recommendations", name)])
 
-        go("0007_delete_employer_commute_label")
+        # Measured before going back, because today's code needs today's columns.
         setup = Setup()
         base.Fixture.make(setup)
         with override_settings(GEOAPIFY_ROUTING=ROUTING, ROUTE_SERVICE=POLICY):
             setup.commutes()
+        go("0007_delete_employer_commute_label")
         use, route = CommuteUse.objects.values().get(), CachedRoute.objects.values().get()
         requests = RouteRequest.objects.count()
         name = CachedRoute._meta.pk.name

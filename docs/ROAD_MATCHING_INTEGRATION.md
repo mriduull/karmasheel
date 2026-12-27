@@ -1,6 +1,7 @@
 # Road distances in matching: the contract
 
-**Status: approved on 2026-12-27 with the amendments of section 11.** Built up to 3E.4 (section 12). It fixes how
+**Status: approved on 2026-12-27 with the amendments of section 11.** The backend is built and was verified as a whole in 3E.5 (section 13). For the
+pages see [PHASE_3F_HANDOFF.md](PHASE_3F_HANDOFF.md), for operations [ROAD_ROUTING_ROLLOUT.md](ROAD_ROUTING_ROLLOUT.md). It fixes how
 the routing of `GEOAPIFY_ROUTING.md` enters recommendations, mutual fit, browsing and
 advice. Section 8 says which phase builds what.
 
@@ -367,7 +368,7 @@ If it changes its meaning, `POLICY_VERSION` must be raised.
 
 ## 8. Parts and tests
 
-`ROAD_MATCHING_ENABLED`, off by default, keeps today's results until 3E.5. **The privacy
+`ROAD_MATCHING_ENABLED`, off by default, keeps today's results until the rollout. **The privacy
 rules of 3E.3 do not depend on it.** Off never means a fallback during a request.
 
 | Phase | Content | Files |
@@ -375,7 +376,7 @@ rules of 3E.3 do not depend on it.** Off never means a fallback during a request
 | 3E.2 | Scoring, states, bounds, eligibility, worker recommendations, mutual fit, advice | new `recommendations/commute_scoring.py`, `ranking.py`; `services.py`, `advisory.py`, `views.py`, `serializers.py`, `commute_service.py`; `jobs/services.py`, `jobs/views.py`; `applications/serializers.py`; `config/settings.py` |
 | 3E.3 | Commute confirmation, candidates, employer responses | `applications/commute_confirmations.py` and its model; `recommendations/views.py`, `serializers.py`, `signals.py`; `jobs/views.py`, `serializers.py`; the employer pages of the frontend, because fields disappear |
 | 3E.4 | Browsing, visitor budget | `jobs/views.py`, `urls.py`; `route_service.py`, `RouteRequest` |
-| 3E.5 | Texts, frontend, removal of the straight line, whole system | `config/api_messages.py`, catalogues; `RecommendationCard`, `ScoreBar`, `MutualFitBadge`, `JobFilterPanel`, `JobCard`, `Landing`, `Opportunities`; `prepare_defense_demo`, `show_job_recommendations`; docs |
+| 3E.5, 3F | Whole system (3E.5); texts, frontend (3F); removal of the straight line (after the rollout) | `config/api_messages.py`, catalogues; `RecommendationCard`, `ScoreBar`, `MutualFitBadge`, `JobFilterPanel`, `JobCard`, `Landing`, `Opportunities`; `prepare_defense_demo`, `show_job_recommendations`; docs |
 
 All tests use a fake provider.
 
@@ -457,7 +458,7 @@ endpoints is **always active**. The pages for employers still expect the
 old fields (`final_score`, `distance_km`) and the old filter, so this must not be released
 before Phase 3F. For a closed job, workers are still listed.
 `prepare_defense_demo`, a local
-tool for administrators, still calculates straight lines until 3E.5.
+tool for administrators, still calculates straight lines (section 13).
 
 **3E.2-R1, corrections after an independent review:** steps 1, 4 and 5 of the ranking (section
 4), the lower bound outside Nepal, the full eligibility of section 3 before sending, and
@@ -558,9 +559,32 @@ ready, otherwise 403 `workers_only`. The account is checked before the search is
 their employers are checked when the jobs are read, under the locks of `commute_service.lock_subjects` when the request is allowed and when
 a result is accepted (also one from the cache), and at the end. Nothing is locked while the request is
 running. If the check fails before sending, nothing is sent or charged; a request that was
-sent is charged. In both kinds of road browsing a job is closed at the very moment of its deadline,
-as for applications. The ordinary list still shows it at that moment, with and without the flag.
+sent is charged. Since 3E.5 every list of jobs
+closes a job at the very moment of its deadline, as applications do, with and without the flag.
 
 **Decisions made while building, to confirm:** a signed-in worker who enters another place counts as a
 visitor (credits and address), and their consent is not asked for, because the notice next to the button
 covers that one search. Signed-in employers are refused.
+
+## 13. Phase 3E.5, verification of the whole backend
+
+Two inconsistencies with the rules for applications were confirmed and corrected:
+
+- `GET /api/jobs/<id>/candidates/` checked the employer only at the start. If the right was lost while the
+  list was made, workers were still listed. Now the same check as for recommendations
+  (`commute_confirmations.is_present_employer`) is made last: 403 `job_candidates_owner_only`.
+- Lists of jobs still showed a job at the very moment of its deadline, when applying was already refused. Now `active_jobs`
+  closes it then, with and without the flag.
+
+**Unchanged on purpose.** The page of one job (`GET /api/jobs/<id>/`) can still be opened after the deadline, for example from an
+old link; applying is refused with a clear message. Workers are still listed for a closed job. Straight lines remain
+for workers and visitors while the flag is off, and in `prepare_defense_demo` and
+`show_job_recommendations`. They can go once the flag stays on.
+
+**Tests.** All 53 modules on SQLite: 1,708 tests, 64 of them skipped there because they need PostgreSQL. One failed:
+a migration test in `applications/test_commute_confirmations.py`, wrong since 3E.4: it measured a commute on an
+earlier schema, which today's code does not
+fit. Only the order in the test was changed. All 64 skipped tests were run on PostgreSQL. With
+`ROAD_MATCHING_ENABLED=True` for the general modules, 20 of 597 tests fail, all because they expect the earlier
+format, coordinates in the URL or the saved radius in the ordinary list. `config/ci_postgres_settings.py` and `config/test_settings.py`
+read the flag from the environment, so leave it off when running the suite.

@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 
 from accounts.models import User
 from accounts.permissions import IsEmployer, IsWorker
+from applications.commute_confirmations import is_present_employer
 from config.api_errors import coded_error
 from profiles.models import EmployerProfile, WorkerProfile
 from recommendations.browsing import browse_from_place, browse_from_profile
@@ -372,5 +373,7 @@ class JobCandidatesView(APIView):
             return coded_error("query_not_supported", status.HTTP_400_BAD_REQUEST, name="max_distance_km")
 
         candidates = filter_candidate_workers_for_job(job)
-        serializer = WorkerCandidateSerializer(candidates, many=True)
-        return Response(serializer.data)
+        data = WorkerCandidateSerializer(candidates, many=True).data
+        if not is_present_employer(job, request.user):  # lost since the checks above
+            return coded_error("job_candidates_owner_only", status.HTTP_403_FORBIDDEN)
+        return Response(data)

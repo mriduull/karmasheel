@@ -19,7 +19,6 @@ from datetime import timedelta
 
 from django.core.exceptions import PermissionDenied
 from django.db import Error, connection, transaction
-from django.utils import timezone
 
 from accounts.models import User
 from jobs.models import JobPost
@@ -256,13 +255,9 @@ def _check_requester(user_id):
 
 
 def _rows(job_ids):
-    """Those of these jobs that are open now, with what decides about them and is shown.
+    """Those of these jobs that are open now, with what decides about them and is shown."""
 
-    A job is closed at the very moment of its deadline, as for applications. Ordinary browsing
-    (``active_jobs``) still shows it then.
-    """
-
-    rows = active_jobs().filter(pk__in=list(job_ids)).exclude(application_deadline__lte=timezone.now())
+    rows = active_jobs().filter(pk__in=list(job_ids))
     return {row["id"]: row for row in rows.values(*_FIELDS, "employer__organization_name")}
 
 

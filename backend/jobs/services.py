@@ -46,10 +46,13 @@ def is_accepting_employer(employer_profile):
 
 
 def active_jobs():
-    """The jobs that anybody may see and workers may apply to at this moment."""
+    """The jobs that anybody may see and workers may apply to at this moment.
+
+    As in ``applications.services``, a job is closed at the very moment of its deadline.
+    """
 
     return JobPost.objects.filter(
-        Q(application_deadline__isnull=True) | Q(application_deadline__gte=timezone.now()),
+        Q(application_deadline__isnull=True) | Q(application_deadline__gt=timezone.now()),
         status=JobPost.Status.ACTIVE,
         employer__verification_status=EmployerProfile.VerificationStatus.VERIFIED,
         employer__user__is_active=True,

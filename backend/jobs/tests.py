@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
@@ -19,9 +20,10 @@ from taxonomy.models import (
     UnmatchedSkillTerm,
 )
 
+from . import views
 from .models import JobPost
 from .serializers import JobPostSerializer, PublicJobPostSerializer
-from .services import haversine_distance_km
+from .services import filter_active_jobs_for_worker, haversine_distance_km
 
 User = get_user_model()
 
@@ -760,6 +762,21 @@ class ActiveJobBrowseFilterTests(JobPostAPITestsBase):
         self.assertNotIn(self.far_job.id, job_ids)
         self.assertNotIn(self.closed_job.id, job_ids)
 
+    def test_a_job_is_listed_exactly_as_long_as_workers_may_apply(self):
+        now = timezone.now() + timedelta(days=1)
+        self.authenticate_as(self.worker_user, "WorkerPassword123!")
+        ordinary, applying = self.browse_url, reverse("applications:list_create")
+        for moment, is_open in ((timedelta(microseconds=1), True), (timedelta(0), False), (timedelta(days=-1), False)):
+            for road in (False, True):
+                job = self.create_job(self.verified_employer)
+                JobPost.objects.filter(pk=job.pk).update(application_deadline=now + moment)
+                with self.subTest(moment=moment, road=road), patch("django.utils.timezone.now", lambda: now), \
+                        self.settings(ROAD_MATCHING_ENABLED=road):
+                    listed = [row["id"] for row in self.client.get(ordinary).data]
+                    recommended = [job.pk for job in filter_active_jobs_for_worker(self.worker_profile)]
+                    applied = self.client.post(applying, {"job": job.pk}, format="json").status_code == 201
+                    self.assertEqual((job.pk in listed, job.pk in recommended, applied), (is_open,) * 3)
+
     def test_browse_filters_by_subcategory(self):
         self.authenticate_as(self.worker_user, "WorkerPassword123!")
         response = self.client.get(self.browse_url, {"subcategory": self.subcategory.id})
@@ -853,6 +870,39 @@ class JobCandidatesFilterTests(JobPostAPITestsBase):
         self.assertNotIn(self.wrong_skill_worker.id, worker_ids)
         # Leaving this worker out would tell something about their home.
         self.assertIn(self.far_worker.id, worker_ids)
+
+    def test_nobody_is_listed_if_the_right_is_lost_meanwhile(self):
+        """As for recommendations: the checks at the start are repeated when the list is ready."""
+
+        employer, account = EmployerProfile.objects.filter(pk=self.verified_employer.pk), User.objects.filter(
+            pk=self.verified_employer_user.pk)
+        other = EmployerProfile.objects.create(
+            user=User.objects.create_user(username="successor", phone_number="9800000088", role=User.Role.EMPLOYER),
+            verification_status=EmployerProfile.VerificationStatus.VERIFIED)
+        changes = {
+            "verification": lambda: employer.update(verification_status=EmployerProfile.VerificationStatus.REJECTED),
+            "account": lambda: account.update(is_active=False),
+            "role": lambda: account.update(role=User.Role.WORKER),
+            "another employer": lambda: JobPost.objects.filter(pk=self.job.pk).update(employer=other),
+        }
+        real = views.filter_candidate_workers_for_job
+        for name, change in changes.items():
+            employer.update(verification_status=EmployerProfile.VerificationStatus.VERIFIED)
+            account.update(is_active=True, role=User.Role.EMPLOYER)
+            JobPost.objects.filter(pk=self.job.pk).update(employer=self.verified_employer)
+            self.client.force_authenticate(User.objects.get(pk=self.verified_employer_user.pk))
+
+            def candidates(job, change=change):
+                found = real(job)
+                change()
+                return found
+
+            self.assertEqual(len(self.client.get(self.candidates_url).data), 2)
+            with self.subTest(name), patch.object(views, "filter_candidate_workers_for_job", candidates):
+                response = self.client.get(self.candidates_url)
+                self.assertEqual((response.status_code, response.data["localization"][0]["code"]),
+                                 (403, "job_candidates_owner_only"))
+                self.assertNotIn("skills", str(response.data))
 
     def test_candidate_response_does_not_expose_precise_worker_location(self):
         self.worker_profile.address = "Exact private home address"

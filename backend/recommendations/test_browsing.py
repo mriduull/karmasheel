@@ -427,8 +427,9 @@ class VisitorTests(Roads, TestCase):
                 data = self.search()
                 self.assertEqual((sorted(self.ids(data["verified"])), data["not_verified"]), ([later.pk, never.pk], []))
             self.assertEqual(len(self.search(mode="transit")["not_verified"]), 2)
-            with self.settings(ROAD_MATCHING_ENABLED=False):
-                self.assertEqual(len(self.browse()), 3)  # as before
+            for enabled in (True, False):
+                with self.settings(ROAD_MATCHING_ENABLED=enabled):
+                    self.assertEqual(sorted(row["id"] for row in self.browse()), [later.pk, never.pk])
         self.assertEqual([len(request["targets"]) for request in self.provider.requests], [2])
 
     def test_a_deadline_that_comes_meanwhile(self):
