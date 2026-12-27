@@ -11,7 +11,7 @@ What is still needed before road distances can be used. The development installa
 | Frontend | nothing known; built in Phase 3F ([PHASE_3F_HANDOFF.md](PHASE_3F_HANDOFF.md)), verified with the backend in 3G.1. **Release it together with the backend**, also with the flags off | - |
 | Recovery | the tool exists and was rehearsed locally in Phase 3G.2 ("Going back", section 4). Open: a rehearsal with the backups of the real host, and how to stop its backend | **any** production release |
 | Deployment | proxy count, routing key, cache secret, pruning, all below | switching routing on |
-| People | approval of texts and attribution ([ROAD_TEXT_REVIEW.md](ROAD_TEXT_REVIEW.md)); compare the bill of the live check of 3G.3 | switching routing on for real workers. The confirmation texts: **any** release |
+| People | approval of texts and attribution ([ROAD_TEXT_REVIEW.md](ROAD_TEXT_REVIEW.md)) | switching routing on for real workers. The confirmation texts: **any** release |
 
 ## Settings
 
@@ -57,8 +57,8 @@ checklists for localhost, pruning and the bill, are in [PHASE_3G2_READINESS.md](
 4. **Schedule** `python backend/manage.py prune_routes` once a day. Nothing else deletes old measurements and requests.
    It handles 1000 rows of each kind; use `--limit` if more expire in a day.
 5. **Set the proxy count** and check it.
-6. **Compare the bill:** done for the live evaluation. The dashboard shows 167 requests and 77 credits, as expected
-   (`PHASE_3G2_READINESS.md`, section 5). Compare again after the first real use. If Geoapify counts more, lower `ROUTE_CREDITS_PER_DAY` first. Map and address search of the browser may use the same account
+6. **Compare the bill:** done for the live evaluation and the live check of 3G.3. The dashboard shows 175 requests and 190 credits, as
+   expected (`PHASE_3G3_ROLLOUT.md`, section 2). Compare again after the first real use. If Geoapify counts more, lower `ROUTE_CREDITS_PER_DAY` first. Map and address search of the browser may use the same account
    and are not in our ledger.
 7. **Set key and secret, then** `GEOAPIFY_ROUTING_ENABLED=True` and `ROAD_MATCHING_ENABLED=True`. With only the second, everything
    works and all commutes are unknown: a good test of the pages without sending anything. Then check both paths below.

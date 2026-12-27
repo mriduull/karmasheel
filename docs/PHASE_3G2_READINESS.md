@@ -10,7 +10,7 @@ prepared and what a person still has to do.
 | Key and secret | **open:** a person makes both | **open** |
 | Proxy count | 0 is right without a proxy | **open:** not known, see below |
 | Pruning | by hand is enough | **open:** where it runs |
-| Billing | totals compared, **PASS**: 167 requests, 77 credits | compare again after the first real use |
+| Billing | totals compared, **PASS**: 167 requests, 77 credits; after 3G.3 175 and 190, **PASS** | compare again after the first real use |
 | Texts and attribution | not needed with made-up people | **open:** [ROAD_TEXT_REVIEW.md](ROAD_TEXT_REVIEW.md) |
 
 **Ready for localhost does not mean ready for release.**

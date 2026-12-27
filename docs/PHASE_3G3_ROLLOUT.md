@@ -10,6 +10,9 @@ in the primary installation**, because nothing there can restrict routing to cho
 | Live routing in the browser | **pending.** Never tried. Needs a decision about who may use it, or a list of allowed workers in the application |
 | Texts, attribution, production | **open**, see the end |
 
+**Closed.** Codex accepted all five review areas independently at `636ffd4`, and approved sharing the development branch. This is not an
+approval for release: everything in section 3 stays open.
+
 ## 1. Primary installation
 
 `bd88f48` to `2e6f652`, fast-forward (accepted code `2aa5421`; the later commit has only documents). Services stopped first.
@@ -51,8 +54,18 @@ from the cache. After a withdrawal no distance was shown and nothing sent. Place
 All other pairs were 1.0 to 2.5 times the straight line. The reason is not known; it may be a barrier, a one-way street, or the rounding of
 places to about 100 m. Compare it on a map before relying on very short distances.
 
-**Not checked live:** public browsing by real clients, the pages with distances, failures of the real provider, and the bill. The dashboard should show
-**175 requests and 190 credits** (167 and 77 before), if nothing else used the account.
+**Not checked live:** public browsing by real clients, the pages with distances, and failures of the real provider.
+
+**Aggregate billing reconciliation: PASS.** Dashboard, reported by the owner, for November 27 to December 27, 2026 (UTC):
+
+| | Requests | Credits |
+|---|---|---|
+| Before | 167 | 77 |
+| Live check | 8 | 113 |
+| Expected | 175 | 190 |
+| **Seen** | **175** | **190** |
+
+Active APIs: 4 of 14. Only the totals were compared, not single requests or APIs.
 
 ## 3. Still open
 
