@@ -30,6 +30,7 @@ export function WorkerRecommendations() {
       <p className="mt-1 text-base text-text-secondary">
         {t('recommendations.jobs.intro')}
       </p>
+      <p className="mt-2 max-w-2xl text-sm text-text-secondary">{t('match.estimateNote')}</p>
 
       <div className="mt-6">
         {recommendationsQuery.isLoading && (

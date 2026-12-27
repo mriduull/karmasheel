@@ -64,10 +64,12 @@ export const server = {
   coordinates_incomplete: 'Latitude and longitude must be provided together.',
   commute_consent_outdated:
     'The notice about commute routing has changed. Read the current one and try again.',
+  commute_consent_location_changed:
+    'Your saved location has changed. Check it again before you agree.',
   commute_consent_notice:
-    'If you agree, approximate locations of your home and of jobs are sent to Geoapify, an outside company, to work out road distances and travel times. Your home is first rounded to a grid of about 100 metres. It can still show roughly where you live. You can withdraw at any time, but what was already sent cannot be taken back. Employers see nothing of this, not even whether you agreed: no location, no distance and no travel time. Your saved location stays in your profile. Not agreeing does not lower your matches.',
+    'If you agree, we send approximate locations of your saved home and workplaces to Geoapify, an outside company, to estimate road distances and travel times.\n\nBefore sending your home location, we reduce its precision to about 100 metres. It can still reveal roughly where you live.\n\nYou can withdraw your permission at any time. Your saved location stays in your profile, but information already sent cannot be taken back.\n\nEmployers do not see your home location, distance, travel time or whether you agreed.\n\nYou can still receive job suggestions without agreeing. These suggestions will not include a verified road distance from your home.',
   commute_confirmation_notice:
-    'If you can travel to this workplace, you can tell the employer. It is your choice. The employer sees only that you confirmed it for this job, not where you live, how far it is or how you travel. It ends if the workplace or the employer changes, and you can withdraw it at any time. It has nothing to do with allowing Geoapify to work out distances.',
+    'If you can travel to this workplace, you can tell the employer. It is your choice and is not required to apply. Confirming does not guarantee a job. The employer sees whether you confirmed for this job. They do not see where you live, your distance or how you travel. Your confirmation ends if the workplace or employer changes, and you can withdraw it at any time. This is separate from permission to send locations to Geoapify.',
   commute_confirm_action:
     'I can travel to this workplace',
   commute_withdraw_action:
@@ -85,7 +87,7 @@ export const server = {
   commute_confirmed:
     'The worker has confirmed that they can travel to this workplace.',
   commute_not_confirmed:
-    'Travel to this workplace is not confirmed.',
+    'Travel to this workplace is not confirmed. This does not mean the worker is unable to travel there.',
   cv_language_unsupported: 'Choose English or Nepali for the CV.',
   cv_pdf_nepali_unavailable:
     "The CV can't be downloaded in Nepali right now. You can still view it on this page, or download it in English.",
@@ -147,7 +149,7 @@ export const server = {
   road_browse_off:
     'Searching by road distance is not available now.',
   road_browse_notice:
-    'To find jobs near a place by road, the place is sent to Geoapify, an outside company. It is first rounded to about 1 kilometre, but it can still show roughly where you are. It is used only for this search: we do not save the place, and it does not change your profile. You can also look at jobs without entering a place.',
+    "When you press Search, we may send an approximate starting location to Geoapify, an outside company, to find jobs by road distance.\n\nWe reduce the location's precision to about 1 kilometre. It can still reveal roughly where you are.\n\nYour permission is for this search only. We do not save the starting location as a raw coordinate or change your profile. You can also browse jobs without sharing a starting location.",
   commute_state_verified:
     'The distance by road is known.',
   commute_state_no_route:
@@ -167,7 +169,7 @@ export const server = {
   commute_state_mode_unsupported:
     'Distances cannot be worked out for public transport.',
   commute_state_budget_exhausted:
-    'Today\'s limit for working out distances is used up. Try again tomorrow.',
+    'The limit for working out road distances has been reached. Try again later, or browse jobs without distances.',
   commute_state_temporarily_unavailable:
     'The distance could not be worked out just now. Try again later.',
   commute_state_not_checked:

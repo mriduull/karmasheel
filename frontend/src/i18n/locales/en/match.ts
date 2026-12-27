@@ -10,6 +10,8 @@ export const match = {
     UNVERIFIED: 'Not yet verified',
     REJECTED: 'Verification not approved',
   },
+  estimateNote:
+    'Match scores are estimates based on the available information. They do not guarantee eligibility, selection or employment.',
   outOf100: 'out of 100 match',
   straightLine: '{{distance}} km away in a straight line',
   distanceUnknown: 'Distance unknown',

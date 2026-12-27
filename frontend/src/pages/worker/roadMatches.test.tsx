@@ -131,7 +131,7 @@ describe('recommendations with road distances', () => {
     renderWithProviders(<WorkerRecommendations />)
     expect(await screen.findByText(en.server.commute_ranking_interrupted)).toBeInTheDocument()
     expect(screen.getByText('Jobs whose distance was not checked: 2')).toBeInTheDocument()
-    expect(screen.getByText('No recommended jobs right now')).toBeInTheDocument()
+    expect(screen.getByText('No job suggestions right now')).toBeInTheDocument()
   })
 
   it('calls the distance of the old format a straight line, never a road', async () => {
@@ -172,7 +172,7 @@ describe('advice with road distances', () => {
 
     await screen.findAllByText('Known job')
     expect(section('Road distance known')).not.toHaveTextContent('Unknown job 7')
-    expect(section('Road distance not known')).toHaveTextContent('This may change once the road distance is known.')
+    expect(section('Jobs with unknown road distance')).toHaveTextContent('This may change once the road distance is known.')
     expect(screen.getByText('Jobs whose distance was not checked: 4')).toBeInTheDocument()
     expect(screen.getByText('Jobs farther than the distance you chose: 1')).toBeInTheDocument()
     const skills = section('Skills that would help')
@@ -192,7 +192,7 @@ describe('advice with road distances', () => {
       missing_skills: [buildMissingSkillAdvisoryFixture({ job_ids: [5], verified_count: 1, not_verified_count: 0 })],
     }))
     const { unmount } = renderWithProviders(<WorkerOpportunities />)
-    expect(await screen.findByText(/needed for 1 job you're close to/)).toBeInTheDocument()
+    expect(await screen.findByText(/a required skill for 1 job that came close/)).toBeInTheDocument()
     expect(screen.queryByText(/not known:/)).not.toBeInTheDocument()
     unmount()
 

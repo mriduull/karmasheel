@@ -1,5 +1,8 @@
 /** The map and place search. */
 export const location = {
+  privacyNotice:
+    'The map and place search use outside services. Opening or moving the map shares information about the area you are viewing. Searching for a place shares what you type.',
+  open: 'Open map and place search',
   search: 'Search an area, landmark or address',
   searchPlaceholder: 'e.g. Baneshwor, Kathmandu',
   searching: 'Searching',
@@ -24,7 +27,7 @@ export const location = {
   findingAddress: 'Finding address…',
   latitude: 'Latitude:',
   longitude: 'Longitude:',
-  noAddress: "We couldn't look up an address for this point — the location is still saved.",
+  noAddress: 'The address could not be found, but your selected location is still available.',
   selected: 'Location selected.',
   selectedAt: 'Location selected: {{address}}',
   selectedNoAddress: 'Location selected. Address lookup was unavailable.',

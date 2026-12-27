@@ -10,20 +10,48 @@ from django.utils import timezone
 
 from .models import CommuteConsent, WorkerProfile
 
+# What the worker has checked. The revision tells a location from the same one before it
+# was changed and changed back. It starts again with a new profile, so ``agree`` also
+# compares the id of the profile, which is never used twice.
+REVIEWED = ("address", "latitude", "longitude", "location_revision")
+
 # Raise it whenever the notice changes its meaning. Earlier permissions then no
 # longer count, and workers have to be asked again.
 # 2: employers can see whether a commute looks workable.
 # 3: they cannot. Workers may confirm a commute themselves, without this permission
 #    (applications/commute_confirmations.py).
-POLICY_VERSION = 3
+# 4: rewritten in both languages. It says what suggestions lack without the permission,
+#    no longer that refusing does not lower them.
+POLICY_VERSION = 4
 
 
 class OutdatedPolicy(Exception):
     """The worker agreed to another version than the current one."""
 
 
+class LocationChanged(Exception):
+    """The location or the whole profile is not the one that the worker checked, or none is saved."""
+
+
+def agree(worker, policy_version, reviewed_location):
+    """Give the permission for the saved location that the worker has checked.
+
+    The only way for a request of a worker. The lock makes a change of the profile
+    wait, so the location cannot change between the comparison and the permission.
+    """
+
+    with transaction.atomic():
+        saved = WorkerProfile.objects.select_for_update().only(*REVIEWED).filter(pk=worker.pk).first()
+        # None: deleted since the request loaded it.
+        if saved is None or saved.pk != reviewed_location["profile_id"]:
+            raise LocationChanged
+        if any(getattr(saved, field) != reviewed_location[field] for field in REVIEWED):
+            raise LocationChanged
+        return grant(worker, policy_version)
+
+
 def grant(worker, policy_version):
-    """Give the permission. Giving it again changes nothing."""
+    """Give the permission. Giving it again changes nothing. Requests use ``agree``."""
 
     if policy_version != POLICY_VERSION:
         raise OutdatedPolicy
@@ -36,7 +64,10 @@ def grant(worker, policy_version):
 
 
 def withdraw(worker):
-    """End the permission. The saved location stays as it is."""
+    """End the permission. The saved location stays as it is.
+
+    Also called when another location is saved (signals.py).
+    """
 
     with transaction.atomic():
         active = _locked_active(worker)

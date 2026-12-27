@@ -188,8 +188,15 @@ the browser is not an agreement.
 | Request | Effect |
 |---|---|
 | `GET` | State, dates, the current version and the notice to show |
-| `POST {"policy_version": 3}` | Agrees to that version. Refused with `commute_consent_outdated` if it is not the current one |
+| `POST {"policy_version": 4, "reviewed_location": {"address", "latitude", "longitude", "profile_id", "location_revision"}}` | Agrees to that version, for the saved location the worker has checked. 400 `commute_consent_outdated` if the version is not the current one. 409 `commute_consent_location_changed` if the location has been changed since, none is saved, or the profile has been deleted or replaced. The location is only compared, under a lock of the profile |
 | `DELETE` | Withdraws. The saved location stays |
+
+Saving another address, latitude or longitude in the profile, or none, also ends the permission (`profiles/signals.py`). The same values, and
+other fields such as `transport_preference`, do not.
+
+Each such change adds one to `location_revision` of the profile, in the same transaction. The profile API shows it to the worker and ignores it as
+input. It binds the check of the location to one revision, so a check from before a change is refused with 409 even if the first location was
+saved again. The count starts again with a new profile, so the check also names the `id` of the profile. `RoutingRevision` cannot serve for this: it also counts the way of travelling and the permission, and not the address.
 
 All three answer with `granted`, `granted_policy_version`, `granted_at`,
 `withdrawn_at`, `current_policy_version`, `notice` and `notice_code`.

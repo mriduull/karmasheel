@@ -154,7 +154,7 @@ describe('a search from another place', () => {
     const { user } = await openPanel('/jobs?category=1&work_type=CONTRACT')
     await fillPlace(user)
     const button = screen.getByRole('button', { name: 'Search' })
-    expect(button).toHaveAccessibleDescription(/the place is sent to Geoapify, an outside company/)
+    expect(button).toHaveAccessibleDescription(/^When you press Search, we may send an approximate starting location to Geoapify, an outside company/)
     expect(roadSearches()).toEqual([])
 
     await user.click(button)
@@ -199,7 +199,13 @@ describe('a search from another place', () => {
   it('can take a place from the map without sending the exact point to the address lookup', async () => {
     mockApi()
     const { user } = await openPanel()
-    await user.click(screen.getByRole('button', { name: 'Choose on the map' }))
+    // The notice about the map comes before the map, which contacts outside services at once.
+    const open = screen.getByRole('button', { name: 'Choose on the map' })
+    expect(open).toHaveAccessibleDescription(/^The map and place search use outside services\./)
+    expect(screen.getByText(/^The map and place search use outside services\./)).toBeVisible()
+    expect(screen.queryByRole('button', { name: /simulate map click/i })).not.toBeInTheDocument()
+    await user.click(open)
+    expect(screen.getAllByText(/^The map and place search use outside services\./)).toHaveLength(1)
     expect(screen.queryByRole('button', { name: 'Use my current location' })).not.toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: /simulate map click/i }))
     expect(await screen.findByText('A place on the map is chosen.')).toBeInTheDocument()
@@ -239,7 +245,7 @@ describe('a search from another place', () => {
     expect(within(known).getByText('4.2 km by road · about 13 minutes without traffic')).toBeInTheDocument()
     expect(within(known).queryByText('Unknown job')).not.toBeInTheDocument()
     expect(within(known).getByRole('link', { name: 'Powered by Geoapify' })).toBeInTheDocument()
-    const rest = screen.getByRole('heading', { name: 'Road distance not known' }).closest('section')!
+    const rest = screen.getByRole('heading', { name: 'Jobs with unknown road distance' }).closest('section')!
     expect(rest).toHaveTextContent('Unknown job')
     expect(rest).not.toHaveTextContent(/\d km/)
     expect(screen.getByText('Only some jobs were checked. There may be others that suit you better.')).toBeInTheDocument()
@@ -403,7 +409,7 @@ describe('a search from the saved location', () => {
     })
     await searchFromHome()
     expect(await screen.findByText('Unknown job')).toBeInTheDocument()
-    const section = screen.getByRole('heading', { name: 'Road distance not known' }).closest('section')!
+    const section = screen.getByRole('heading', { name: 'Jobs with unknown road distance' }).closest('section')!
     expect(within(section).getByRole('link', { name: 'Open your profile' })).toHaveAttribute('href', '/worker/profile')
   })
 

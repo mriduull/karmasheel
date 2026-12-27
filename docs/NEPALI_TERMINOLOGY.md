@@ -35,7 +35,7 @@ change every use of it there. How the files work: [LOCALIZATION.md](LOCALIZATION
 | Required / preferred skills | चाहिने सीप / भए राम्रो सीप | Is the second clearly "not compulsory"? | |
 | Experience | अनुभव | | |
 | Availability | काम गर्न सक्ने समय | | |
-| Preferred work location | काम गर्न चाहेको ठाउँ | | |
+| Usual starting location for work | काममा जान प्रायः निस्कने ठाउँ | | wording approved by the project owner, 2026-12-27 |
 | Latitude / Longitude | अक्षांश (Latitude) / देशान्तर (Longitude) | | |
 | Distance / km | दूरी / किमि | | |
 | Wage | ज्याला | Also for monthly pay, or तलब? | |
@@ -97,7 +97,7 @@ change every use of it there. How the files work: [LOCALIZATION.md](LOCALIZATION
 | Search by road distance | बाटोको दूरी हेरेर खोज्नुहोस् | Short enough for a button? | |
 | My saved location / Another place | प्रोफाइलमा सेभ गरेको ठाउँ / अर्को ठाउँ |  | |
 | Used only for this search | यही खोजीका लागि मात्र हो |  | |
-| The map comes from an outside company | नक्सा बाहिरी कम्पनीबाट आउँछ | Clear what the company can see? | |
+| The map and place search use outside services | नक्सा हेर्न र ठाउँ खोज्न बाहिरी सेवा प्रयोग हुन्छ | Clear what the services can see? | wording approved by the project owner, 2026-12-27 |
 | Not filtered by distance; road distances failed | दूरी हेरेर छानिएको होइन / बाटोको दूरी निकाल्न सकिएन | Clear that the list below is not the result of the search? | |
 | Travel to this workplace; your travel confirmations | यो ठाउँमा आउजाउ / तपाईंले आउजाउ गर्न सक्छु भनेका काम |  | |
 | Current workplace could not be loaded, confirm after it has (`commute.confirmation.unavailable`) | काम गर्ने ठाउँको अहिलेको विवरण देखाउन सकिएन | Clear that nothing was confirmed yet? | |

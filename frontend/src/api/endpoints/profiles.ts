@@ -2,6 +2,7 @@ import type { Language } from '@/i18n/language'
 import { apiFetch, apiFetchRaw } from '@/api/client'
 import type { WorkerProfile, WorkerProfileUpdatePayload } from '@/types/profile'
 import type { CommuteConsent } from '@/types/commute'
+import type { LocationValue } from '@/types/location'
 import type { EmployerProfile, EmployerProfileUpdatePayload } from '@/types/employer'
 
 /** GET /api/profiles/worker/me/ — 404s if no profile exists yet
@@ -30,9 +31,29 @@ export function fetchCommuteConsent(): Promise<CommuteConsent> {
   return apiFetch<CommuteConsent>(COMMUTE_CONSENT)
 }
 
-/** `policyVersion` is that of the notice the worker has just read. */
-export function grantCommuteConsent(policyVersion: number): Promise<CommuteConsent> {
-  return apiFetch<CommuteConsent>(COMMUTE_CONSENT, { method: 'POST', body: { policy_version: policyVersion } })
+/** `policyVersion` is that of the notice the worker has just read, and `reviewed` the saved
+ * place they have checked, with the profile and the `location_revision` it was shown with. The
+ * API refuses it if the place has been changed since, even if it was changed back, or if the
+ * profile is another one. */
+export function grantCommuteConsent(
+  policyVersion: number,
+  reviewed: LocationValue,
+  shownWith: Pick<WorkerProfile, 'id' | 'location_revision'>,
+): Promise<CommuteConsent> {
+  const { address, latitude, longitude } = reviewed
+  return apiFetch<CommuteConsent>(COMMUTE_CONSENT, {
+    method: 'POST',
+    body: {
+      policy_version: policyVersion,
+      reviewed_location: {
+        address,
+        latitude,
+        longitude,
+        profile_id: shownWith.id,
+        location_revision: shownWith.location_revision,
+      },
+    },
+  })
 }
 
 export function withdrawCommuteConsent(): Promise<CommuteConsent> {

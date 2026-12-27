@@ -374,6 +374,7 @@ describe('changing language in the middle of a task', () => {
     await user.selectOptions(screen.getByLabelText('क्षेत्रभित्रको काम'), String(SUBCATEGORY_FIXTURES[0].id))
     await user.type(screen.getByLabelText('ज्याला कति'), '25000')
     vi.mocked(reverseGeocode).mockRejectedValue(new GeoapifyError('network', 'x'))
+    await user.click(screen.getByRole('button', { name: 'नक्सा खोल्नुहोस् र ठाउँ खोज्नुहोस्' }))
     await user.click(screen.getByRole('button', { name: 'Simulate map click' }))
     // The placeholder address is worded for the reader but saved as before.
     expect(await screen.findByText('नक्सामा छानेको ठाउँ')).toBeInTheDocument()
@@ -395,6 +396,7 @@ describe('changing language in the middle of a task', () => {
     ])
     const user = userEvent.setup()
     open('/worker/profile', WORKER)
+    await user.click(await screen.findByRole('button', { name: 'Open map and place search' }))
     await user.type(await screen.findByLabelText('Search an area, landmark or address'), 'Patan')
     expect(await screen.findByText('Lalitpur')).toBeInTheDocument()
     const searches = vi.mocked(searchPlaces).mock.calls.length

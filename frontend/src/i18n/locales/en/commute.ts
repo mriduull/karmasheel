@@ -23,7 +23,7 @@ export const commute = {
     'Road distances: <geoapify>Powered by Geoapify</geoapify> | <osm>© OpenStreetMap contributors</osm>',
   group: {
     verified: 'Road distance known',
-    notVerified: 'Road distance not known',
+    notVerified: 'Jobs with unknown road distance',
     notVerifiedHint: 'These jobs may suit you too. They are kept apart because the distance is not known.',
   },
   coverage: {
@@ -50,8 +50,11 @@ export const commute = {
     title: 'Road distances from your home',
     statusOn: 'You agreed on {{date}}.',
     statusOff: 'You have not agreed. Distances from your home are not worked out.',
-    statusWithdrawn: 'You withdrew your agreement on {{date}}. Distances from your home are not worked out.',
+    statusWithdrawn: 'Your agreement ended on {{date}}.',
     statusOutdated: 'The notice has changed since you agreed. Read it and decide again.',
+    reviewNotice:
+      'Before agreeing, check that your saved location is the place you usually start from when travelling to work. Update it if needed.',
+    reviewed: 'I have checked my saved location.',
     agree: 'I agree',
     withdraw: 'Withdraw my agreement',
     needsLocation: 'To see distances, also save your location above.',
@@ -73,7 +76,8 @@ export const commute = {
     currentChosen: 'Where you are now is chosen.',
     mapChosen: 'A place on the map is chosen.',
     noPlace: 'No place chosen yet.',
-    mapNote: 'The map comes from an outside company, which can see what you look for on it.',
+    mapNote:
+      'The map and place search use outside services. Opening or moving the map shares information about the area you are viewing. Searching for a place shares what you type. The road-distance search starts only when you press Search.',
     mapLabel: 'Place to start from',
     mode: 'How will you travel?',
     chooseMode: 'Choose',

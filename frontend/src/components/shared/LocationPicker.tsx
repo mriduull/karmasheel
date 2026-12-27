@@ -20,6 +20,7 @@ import type { LocationSearchResult, LocationValue } from '@/types/location'
 import type { LocalizedText } from '@/i18n/messages'
 import { textLanguage } from '@/i18n/language'
 import { addressText, MAP_POINT_ADDRESS } from '@/lib/address'
+import { LocationDetails } from './LocationDetails'
 
 const SEARCH_DEBOUNCE_MS = 400
 const MIN_QUERY_LENGTH = 3
@@ -63,7 +64,8 @@ interface LocationPickerProps {
    * state. `null` means no location has been chosen yet. */
   value: LocationValue | null
   onChange: (value: LocationValue | null) => void
-  label: string
+  /** Left out if the caller has a heading of its own. */
+  label?: string
   description?: string
   /** Read-only mode — map and summary render, all controls are hidden. */
   disabled?: boolean
@@ -149,8 +151,9 @@ export function LocationPicker({
       setAddressNotFound(false)
       setIsReverseGeocoding(true)
       // Coordinates land immediately (marker moves right away); address
-      // catches up once reverse geocoding resolves.
-      onChange({ address: value?.address ?? '', latitude, longitude, placeId: null })
+      // catches up once reverse geocoding resolves. Until then it must not keep the
+      // address of the earlier point: the picker can be closed before the answer.
+      onChange({ address: MAP_POINT_ADDRESS, latitude, longitude, placeId: null })
 
       reverseGeocode(latitude, longitude, { signal: controller.signal })
         .then((formatted) => {
@@ -168,7 +171,7 @@ export function LocationPicker({
           if (!controller.signal.aborted) setIsReverseGeocoding(false)
         })
     },
-    [forOneSearch, onChange, value?.address],
+    [forOneSearch, onChange],
   )
 
   // --- map click -----------------------------------------------------
@@ -290,17 +293,16 @@ export function LocationPicker({
     flyToPoint(geolocation.latitude, geolocation.longitude)
   }, [geolocation.status, geolocation.latitude, geolocation.longitude, commitPoint, flyToPoint])
 
-  const summary = isReverseGeocoding
-    ? t('location.findingAddress')
-    : addressText(t, value?.address || MAP_POINT_ADDRESS)
   const markerPosition = value ? ([value.latitude, value.longitude] as [number, number]) : null
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h3 className="text-lg font-semibold text-text-primary">{label}</h3>
-        {description && <p className="mt-1 text-sm text-text-secondary">{description}</p>}
-      </div>
+      {label && (
+        <div>
+          <h3 className="text-lg font-semibold text-text-primary">{label}</h3>
+          {description && <p className="mt-1 text-sm text-text-secondary">{description}</p>}
+        </div>
+      )}
 
       {error && (
         <p role="alert" className="text-sm font-medium text-danger-text">
@@ -477,24 +479,11 @@ export function LocationPicker({
       <div className="flex flex-col gap-2 rounded-md border border-text-secondary/20 bg-surface-muted p-3">
         {value ? (
           <>
-            <p
-              ref={summaryHeadingRef}
-              tabIndex={-1}
-              className="text-base font-semibold text-text-primary"
-              lang={textLanguage(summary)}
-            >
-              {summary}
-            </p>
-            <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm text-text-secondary sm:grid-cols-2">
-              <div>
-                <dt className="inline font-semibold">{t('location.latitude')} </dt>
-                <dd className="inline">{value.latitude.toFixed(6)}</dd>
-              </div>
-              <div>
-                <dt className="inline font-semibold">{t('location.longitude')} </dt>
-                <dd className="inline">{value.longitude.toFixed(6)}</dd>
-              </div>
-            </dl>
+            <LocationDetails
+              value={value}
+              summary={isReverseGeocoding ? t('location.findingAddress') : undefined}
+              summaryRef={summaryHeadingRef}
+            />
             {addressNotFound && (
               <p role="status" className="text-sm text-text-secondary">
                 {t('location.noAddress')}

@@ -38,8 +38,9 @@ class Setup(Fixture):
         self.make()
         self.other = self.person("other")
         for worker in (self.worker, self.other):
+            # Directly: saving another address would end the consent.
+            WorkerProfile.objects.filter(pk=worker.pk).update(address="Patan")
             worker.address = "Patan"
-            worker.save()
             self.confirm(worker)
         EmployerProfile.objects.filter(pk=self.company.pk).update(
             address="Thimi", latitude=KATHMANDU[0], longitude=KATHMANDU[1])

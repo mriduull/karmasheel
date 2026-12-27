@@ -35,7 +35,7 @@ function Harness({ initialValue = null }: { initialValue?: LocationValue | null 
     <LocationPicker
       value={value}
       onChange={setValue}
-      label="Your usual work location"
+      label="Your usual starting location for work"
       description="Used to find nearby opportunities."
     />
   )
@@ -239,7 +239,7 @@ describe('LocationPicker', () => {
 
     expect(await screen.findByText('Selected map location')).toBeInTheDocument()
     expect(screen.getByText('27.700500', { exact: false })).toBeInTheDocument()
-    expect(screen.getByText(/couldn.t look up an address/i)).toBeInTheDocument()
+    expect(screen.getByText(/the address could not be found, but your selected location is still available/i)).toBeInTheDocument()
   })
 
   it('updates coordinates only on marker dragend', async () => {

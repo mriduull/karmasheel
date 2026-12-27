@@ -73,13 +73,25 @@ They are separate. Neither replaces the other, and neither has to do with the co
 |---|---|---|
 | Used by | recommendations, advice, browsing with `max_distance_km` | `POST /api/jobs/browse/road/` |
 | Who | signed-in workers | visitors and signed-in active workers. Employers are refused |
-| Permission | saved consent to the **current** `POLICY_VERSION` (3), after `commute_consent_notice` | pressing the button beside `road_browse_notice`, for **that one search** |
+| Permission | saved consent to the **current** `POLICY_VERSION` (4), after `commute_consent_notice` | pressing the button beside `road_browse_notice`, for **that one search** |
 | Stored | a row in `CommuteConsent`; can be withdrawn at any time | no consent and no place. Only a keyed fingerprint of the address, to limit searches |
 | Checked by | the backend, before sending and again before a result is accepted | **the page.** The backend takes the request itself as the permission and cannot see whether the notice was shown |
 | Without it | nothing is sent; jobs are shown with `no_consent` | the page does not send the request |
 | Limit | the shared credits | 200 of these, 5 searches a minute and 20 a day for each address |
 
 - **A worker without consent, or who has withdrawn it, can still search from an entered place.** The saved home is not used for that.
+- **Agreeing needs a check of the saved location** (ROUTE-1C), because the old Nepali label could be read as the place where one wants to
+  work. A backend with this refuses the agreement of an older frontend (400), so release both together. **Saving another
+  address or place, or none, ends the agreement** in the same transaction, also from the admin. Going back to the earlier place does not
+  restore it: the worker checks and agrees again. A check from before the change is refused too (`location_revision`). This needs the migration
+  `profiles.0005`, which only adds a column with the value 0.
+- **Do not change a worker's address, latitude or longitude directly in the database** (`QuerySet.update()`, `bulk_update()`, SQL, a data
+  import or a repair script). That neither ends the agreement nor counts the change, so routing would use a place that the worker has not checked. Use the admin or
+  `WorkerProfile.save()`. If a direct change cannot be avoided, turn `GEOAPIFY_ROUTING_ENABLED` off first, and end the active agreements of
+  exactly these workers with `commute_consent.withdraw(worker)` in the same transaction. Never delete the records.
+- **The maps of the profiles and the job form** contact Geoapify or OpenStreetMap from the browser only after the button below their
+  notice. This does not depend on the two flags. Checked offline on 2026-12-27 on the three pages, in both languages, at 360 and 1280 px: no
+  outside request before the button, and opening and closing changed no place.
 - After the rollout nothing is sent for a saved home until its worker agrees. **Searches from an entered place can send at once**, also
   for visitors, as soon as both flags are on.
 - If the meaning of `commute_consent_notice` changes, also in the review of its Nepali text, raise `POLICY_VERSION` **before** workers are
@@ -93,7 +105,8 @@ With test accounts and public places, never a real home. Steps marked * send req
 
 **Saved home:**
 1. Worker with location and way of travelling, without consent: `no_consent`, no new row in `RouteRequest`.
-2. Agree*: distances appear.
+2. "I agree" cannot be pressed before the saved location is checked. Choose another place without saving, then save it: the check is asked for
+   again both times. Then agree*: distances appear.
 3. Withdraw: `no_consent` again, no new row, known distances are not shown.
 4. Consent to an earlier version (in a test database): treated as no consent, and the page asks again.
 

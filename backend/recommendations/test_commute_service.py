@@ -68,6 +68,11 @@ class Fixture:
         return worker_commutes(worker.user, [job.pk for job in jobs or [self.near]],
                                transport=self.provider.transport)
 
+    def assertRefused(self, commutes, status):
+        for commute in commutes:
+            self.assertEqual(
+                (commute.status, commute.distance_metres, commute.duration_seconds, commute.snapped_metres,
+                 commute.from_cache, commute.basis), (status, None, None, None, False, None))
 
 
 @override_settings(GEOAPIFY_ROUTING=ROUTING, ROUTE_SERVICE=POLICY)
@@ -81,12 +86,6 @@ class CommuteTests(Fixture, TestCase):
 
     def statuses(self, commutes):
         return [str(commute.status) for commute in commutes]
-
-    def assertRefused(self, commutes, status):
-        for commute in commutes:
-            self.assertEqual(
-                (commute.status, commute.distance_metres, commute.duration_seconds, commute.snapped_metres,
-                 commute.from_cache, commute.basis), (status, None, None, None, False, None))
 
     def changing(self, name, change, before=True):
         """Make a change once, just before or after one step of the lookup."""
@@ -138,6 +137,21 @@ class CommuteTests(Fixture, TestCase):
         self.commutes()
         with patch.object(commute_service, "POLICY_VERSION", commute_consent.POLICY_VERSION + 1):
             self.assertRefused(self.commutes(), CommuteStatus.NO_CONSENT)
+
+    def test_a_permission_for_version_3_sends_nothing(self):
+        CommuteConsent.objects.filter(worker=self.worker).update(policy_version=3)
+        self.assertRefused(self.commutes(), CommuteStatus.NO_CONSENT)
+        self.assertEqual((self.provider.requests, RouteRequest.objects.count()), ([], 0))
+
+    def test_moving_ends_the_permission_and_moving_back_does_not_restore_it(self):
+        self.commutes()
+        for latitude in (Decimal("27.5"), HOME[0]):  # the measurement for the second one was known
+            self.worker.latitude = latitude
+            self.worker.save()
+            self.assertRefused(self.commutes(), CommuteStatus.NO_CONSENT)
+        self.assertEqual(len(self.provider.requests), 1)
+        commute_consent.grant(self.worker, commute_consent.POLICY_VERSION)
+        self.assertEqual(self.commutes()[0].status, RouteStatus.OK)
 
     def test_the_cache_does_not_replace_a_permission(self):
         kept = self.commutes()[0]
@@ -311,6 +325,7 @@ class CommuteTests(Fixture, TestCase):
         ):
             with self.subTest(name):
                 other = self.person("other " + name)
+                commute_consent.grant(self.worker, commute_consent.POLICY_VERSION)  # a move ended it
                 kept, = self.commutes()
                 neighbour, = self.commutes([self.far], other)
                 self.assertEqual(kept.status, RouteStatus.OK)
@@ -326,7 +341,7 @@ class CommuteTests(Fixture, TestCase):
     def test_other_changes_keep_them(self):
         kept, = self.commutes()
         before = self.revision(worker=self.worker)
-        self.worker.address, self.worker.expected_wage = "Elsewhere", 5
+        self.worker.expected_wage = 5
         self.worker.save()
         self.worker.save(update_fields=["address"])
         self.near.title = "Another"
@@ -385,7 +400,15 @@ class CommuteTests(Fixture, TestCase):
 
     def changes(self):
         yield "permission", self.withdraw, CommuteStatus.NO_CONSENT
-        yield "home", lambda: (setattr(self.worker, "latitude", Decimal("27.5")), self.worker.save()), CommuteStatus.CHANGED
+        yield "home", lambda: (setattr(self.worker, "latitude", Decimal("27.5")), self.worker.save()), \
+            CommuteStatus.NO_CONSENT
+
+        def move_and_agree():
+            self.worker.latitude = Decimal("27.5")
+            self.worker.save()
+            commute_consent.grant(self.worker, commute_consent.POLICY_VERSION)
+
+        yield "home, agreed again", move_and_agree, CommuteStatus.CHANGED
         yield "way", lambda: (setattr(self.worker, "transport_preference", "transit"), self.worker.save()), \
             CommuteStatus.MODE_UNSUPPORTED
         yield "job", lambda: (setattr(self.near, "latitude", Decimal("27.5")), self.near.save()), CommuteStatus.CHANGED
@@ -490,6 +513,7 @@ class CommuteTests(Fixture, TestCase):
             mine = WorkerProfile.objects.get(pk=self.worker.pk)
             mine.latitude = Decimal("27.65")
             mine.save()
+            commute_consent.grant(self.worker, commute_consent.POLICY_VERSION)
 
         def renew():
             self.withdraw()
@@ -911,6 +935,76 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
         ids = self.run_together(8, lambda n: commute_consent.grant(worker, commute_consent.POLICY_VERSION).pk)
         self.assertEqual((len(set(ids)), CommuteConsent.objects.filter(worker=worker).count()), (1, 1))
 
+    def reviewed(self):
+        return {field: getattr(self.worker, field) for field in commute_consent.REVIEWED} | {"profile_id": self.worker.pk}
+
+    def move(self, *latitudes):
+        for latitude in latitudes or (Decimal("27.5"),):
+            worker = WorkerProfile.objects.get(pk=self.worker.pk)
+            worker.latitude = latitude
+            worker.save()
+
+    def test_a_move_waits_for_an_agreement_and_then_ends_it(self):
+        commute_consent.withdraw(self.worker)
+        go, done = self.process(self.move)
+        with transaction.atomic():
+            given = commute_consent.agree(self.worker, commute_consent.POLICY_VERSION, self.reviewed())
+            go.set()
+            self.assertFalse(done.wait(0.7))
+        self.assertTrue(done.wait(20))
+        given.refresh_from_db()
+        self.assertIsNotNone(given.withdrawn_at)
+        self.worker.refresh_from_db()
+        self.assertEqual(self.worker.latitude, Decimal("27.5"))
+        self.assertRefused(self.commutes(), CommuteStatus.NO_CONSENT)
+
+    def test_an_agreement_waits_for_a_move_and_is_then_refused(self):
+        self.check_agreeing_during(Decimal("27.5"))
+
+    def test_an_agreement_waits_for_a_move_and_back_and_is_then_refused(self):
+        self.check_agreeing_during(Decimal("27.5"), HOME[0])
+        self.worker.refresh_from_db()
+        self.assertEqual((self.worker.latitude, self.worker.location_revision), (HOME[0], 2))
+        commute_consent.agree(self.worker, commute_consent.POLICY_VERSION, self.reviewed())
+        self.assertEqual(self.commutes()[0].status, RouteStatus.OK)
+
+    def test_moves_at_once_are_all_counted(self):
+        self.run_together(6, lambda n: self.move(Decimal(f"27.{51 + n}")))
+        self.worker.refresh_from_db()
+        self.assertEqual(self.worker.location_revision, 6)
+
+    def test_an_agreement_waits_for_a_new_profile_and_is_then_refused(self):
+        def replace():
+            old = WorkerProfile.objects.get(pk=self.worker.pk)
+            old.delete()
+            self.worker = WorkerProfile.objects.create(
+                user=old.user, address=old.address, latitude=old.latitude, longitude=old.longitude,
+                transport_preference=old.transport_preference)
+
+        self.check_agreeing_during(change=replace)
+        self.assertEqual(self.worker.location_revision, 0)
+        commute_consent.agree(self.worker, commute_consent.POLICY_VERSION, self.reviewed())
+        self.assertEqual(self.commutes()[0].status, RouteStatus.OK)
+
+    def check_agreeing_during(self, *latitudes, change=None):
+        reviewed = self.reviewed()
+
+        def agree():  # done only if it is refused
+            try:
+                commute_consent.agree(self.worker, commute_consent.POLICY_VERSION, reviewed)
+            except commute_consent.LocationChanged:
+                return
+            raise AssertionError("agreed to a location that is not saved any more")
+
+        go, done = self.process(agree)
+        with transaction.atomic():
+            change() if change else self.move(*latitudes)
+            go.set()
+            self.assertFalse(done.wait(0.7))
+        self.assertTrue(done.wait(20))
+        self.assertFalse(CommuteConsent.objects.filter(worker=self.worker, withdrawn_at=None).exists())
+        self.assertRefused(self.commutes(), CommuteStatus.NO_CONSENT)
+
     def test_withdrawal_during_many_lookups_leaves_nothing_behind(self):
         jobs = [self.job(f"27.{600 + n}", "85.4") for n in range(6)]
         for attempt in range(4):
@@ -961,12 +1055,17 @@ class ConcurrentCommuteTests(Fixture, TransactionTestCase):
                 for latitude in (("27.76", "27.75"), ("27.77", "27.78"))[n]:
                     mine.latitude = Decimal(latitude)
                     mine.save()
+                    commute_consent.grant(mine, commute_consent.POLICY_VERSION)
                 return "moved"
             return str(self.commutes([self.far if n == 2 else self.near], worker)[0].status)
 
         answers = self.run_together(4, work)
-        self.assertLessEqual(set(answers[2:]), {"ok", "changed", "in_progress", "reservation_lost"})
-        self.assertEqual(RoutingRevision.objects.get(worker=worker).revision, 5)  # one is the permission
+        self.assertLessEqual(set(answers[2:]), {"ok", "changed", "no_consent", "in_progress", "reservation_lost"})
+        given = CommuteConsent.objects.filter(worker=worker)
+        self.assertEqual(given.filter(withdrawn_at=None).count(), 1)
+        # Four moves, and every permission that was given or has ended.
+        self.assertEqual(RoutingRevision.objects.get(worker=worker).revision,
+                         4 + given.count() + given.exclude(withdrawn_at=None).count())
         user = User.objects.get(pk=worker.user_id)
         current = commute_service._bases(user.pk, [(worker.pk, self.near.pk), (worker.pk, self.far.pk)])
         for use in CommuteUse.objects.all():

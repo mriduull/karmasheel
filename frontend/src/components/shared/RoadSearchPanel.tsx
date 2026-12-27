@@ -93,6 +93,10 @@ export function RoadSearchPanel({ canUseHome, isSearching, onSearch }: RoadSearc
       ) : (
         <div className="flex flex-col gap-3">
           <p className="text-sm text-text-secondary">{t('commute.browse.placeHint')}</p>
+          {/* Before the map is opened, because opening it already contacts the outside services. */}
+          <p id={`${id}-map-note`} className="text-sm text-text-secondary">
+            {t('commute.browse.mapNote')}
+          </p>
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
@@ -106,7 +110,13 @@ export function RoadSearchPanel({ canUseHome, isSearching, onSearch }: RoadSearc
               <LocateFixed size={18} aria-hidden="true" />
               {t('commute.browse.useCurrent')}
             </Button>
-            <Button type="button" variant="secondary" aria-expanded={source === 'map'} onClick={() => setSource('map')}>
+            <Button
+              type="button"
+              variant="secondary"
+              aria-expanded={source === 'map'}
+              aria-describedby={`${id}-map-note`}
+              onClick={() => setSource('map')}
+            >
               <MapPinned size={18} aria-hidden="true" />
               {t('commute.browse.chooseOnMap')}
             </Button>
@@ -130,7 +140,6 @@ export function RoadSearchPanel({ canUseHome, isSearching, onSearch }: RoadSearc
           {source === 'map' && (
             <LocationPicker
               label={t('commute.browse.mapLabel')}
-              description={t('commute.browse.mapNote')}
               value={mapPlace}
               onChange={setMapPlace}
               forOneSearch
@@ -190,7 +199,7 @@ export function RoadSearchPanel({ canUseHome, isSearching, onSearch }: RoadSearc
       )}
 
       {from === 'place' && (
-        <p id={`${id}-notice`} className="rounded-md bg-surface-muted p-3 text-sm text-text-primary">
+        <p id={`${id}-notice`} className="rounded-md whitespace-pre-line bg-surface-muted p-3 text-sm text-text-primary">
           {t('server.road_browse_notice')}
         </p>
       )}

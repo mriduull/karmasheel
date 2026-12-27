@@ -95,6 +95,10 @@ class WorkerProfile(models.Model):
         db_default=TransportPreference.UNSPECIFIED,
     )
 
+    # Counts the changes of address, latitude and longitude. Only signals.py sets it.
+    # No page shows its name, so it has none that would need a translation.
+    location_revision = models.PositiveIntegerField("", default=0, db_default=0, editable=False)
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     updated_at = models.DateTimeField(auto_now=True)
