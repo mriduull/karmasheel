@@ -221,6 +221,62 @@ class RecoveryTests(Setup, TestCase):
                 self.assertTrue(User.objects.get(pk=self.worker.user_id).is_active)
                 transaction.set_rollback(True)
 
+    def replace_profile(self, row, **changes):
+        """The profile was deleted and a new one made, with the same values: same account, same place."""
+
+        model = type(row)
+        old = model.objects.get(pk=row.pk)
+        old.delete()
+        model.objects.create(user_id=old.user_id, address=old.address, latitude=old.latitude, longitude=old.longitude,
+                             **changes)
+
+    def test_a_replaced_profile_does_not_stand_for_the_restored_one(self):
+        spare = EmployerProfile.objects.create(user=User.objects.create_user(
+            "spare", password="x", role=User.Role.EMPLOYER, phone_number="9811111111"), address="Thimi")
+        for kind, row in (("worker", self.worker), ("employer", spare), ("employer", self.company)):
+            model, user = type(row), row.user_id
+            unlogged = self.later(lambda: self.replace_profile(row))
+            logged = self.later(lambda: self.log_deletion(model, row.pk), lambda: self.replace_profile(row))
+            for said in (None, "kept"):
+                records = {"accounts": {user: said}} if said else {}
+                with self.subTest(kind=kind, user=user, said=said), transaction.atomic():
+                    plan = self.reconcile(unlogged, records)
+                    self.assertIn(("user", user, f"its {kind} profile was replaced by a new one in the source"),
+                                  plan.open[recovery.ACCOUNTS])
+                    self.assertIn(("user", user, f"another {kind} profile in the source"), plan.open[recovery.LOCATIONS])
+                    self.assertFalse(User.objects.get(pk=user).is_active)
+                    self.assertTrue(model.objects.filter(pk=row.pk).exists())
+                    transaction.set_rollback(True)
+            with self.subTest(kind=kind, user=user, said="kept, against the history"), transaction.atomic():
+                plan = self.reconcile(logged, {"accounts": {user: "kept"}})
+                self.assertIn(user, [item[1] for item in plan.open[recovery.ACCOUNTS]])
+                transaction.set_rollback(True)
+            for later, records in ((logged, {}), (unlogged, {"accounts": {user: "profile_deleted"}})):
+                with self.subTest(kind=kind, user=user, records=records), transaction.atomic():
+                    plan = self.reconcile(later, records)
+                    self.assertTrue(plan.is_settled)
+                    self.assertFalse(model.objects.filter(user=user).exists())
+                    self.assertTrue(User.objects.get(pk=user).is_active)
+                    self.assertDone(later)
+                    transaction.set_rollback(True)
+
+    def test_the_same_number_is_not_enough_for_the_same_profile(self):
+        later = self.later()
+        later.tables["workers"][self.worker.pk]["created_at"] = timezone.now()
+        self.assertEqual(self.reconcile(later).open[recovery.ACCOUNTS],
+                         [("user", self.worker.user_id, "its worker profile was replaced by a new one in the source")])
+
+    def test_a_missing_profile_that_was_recorded_as_kept_against_the_history_stays_open(self):
+        later = self.later(lambda: self.log_deletion(WorkerProfile, self.worker.pk),
+                           lambda: WorkerProfile.objects.get(pk=self.worker.pk).delete())
+        plan = self.reconcile(later, {"accounts": {self.worker.user_id: "kept"}})
+        self.assertEqual([item[1] for item in plan.open[recovery.ACCOUNTS]], [self.worker.user_id])
+
+    def test_a_profile_that_is_there_and_deleted_at_once_stays_open(self):
+        plan = self.reconcile(self.later(lambda: self.log_deletion(WorkerProfile, self.worker.pk)))
+        self.assertEqual([item[1] for item in plan.open[recovery.ACCOUNTS]], [self.worker.user_id])
+        self.assertTrue(WorkerProfile.objects.filter(pk=self.worker.pk).exists())
+
     def test_a_missing_employer_hides_the_jobs(self):
         later = self.later(lambda: User.objects.get(pk=self.boss.pk).delete())
         plan = self.reconcile(later)
@@ -264,10 +320,57 @@ class RecoveryTests(Setup, TestCase):
             self.assertEqual(plan.open[recovery.LOCATIONS], [("job", self.far.pk, "missing in the source")])
             self.assertEqual(JobPost.objects.get(pk=self.far.pk).status, "CLOSED")
             transaction.set_rollback(True)
-        for said, exists in (("deleted", False), ("kept", True)):
+        for said, settled, status in (("deleted", True, None), ("closed", True, "CLOSED"), ("active", True, "ACTIVE"),
+                                      ("kept", False, "ACTIVE")):  # kept, but perhaps closed later
             with self.subTest(said), transaction.atomic():
-                self.assertTrue(self.reconcile(later, {"jobs": {self.far.pk: said}}).is_settled)
-                self.assertEqual(JobPost.objects.filter(pk=self.far.pk).exists(), exists)
+                plan = self.reconcile(later, {"jobs": {self.far.pk: said}})
+                self.assertEqual(plan.is_settled, settled)
+                self.assertEqual(JobPost.objects.filter(pk=self.far.pk).values_list("status", flat=True).first(), status)
+                transaction.set_rollback(True)
+
+    # The status of jobs
+
+    def test_a_job_that_was_closed_later_is_closed_again(self):
+        def close():
+            job = JobPost.objects.get(pk=self.far.pk)
+            job.status, job.address = "CLOSED", "Bhaktapur"
+            job.save()
+
+        later = self.later(close)
+        for said in (None, "kept", "closed"):
+            with self.subTest(said), transaction.atomic():
+                plan = self.reconcile(later, {"jobs": {self.far.pk: said}} if said else {})
+                self.assertEqual((self.did(plan), plan.is_settled),
+                                 ({"close_job": [self.far.pk], "move_job": [self.far.pk]}, True))
+                self.assertEqual(JobPost.objects.get(pk=self.far.pk).status, "CLOSED")
+                self.assertNotIn(self.far.pk, [job["id"] for job in self.client.get("/api/jobs/browse/").json()])
+                self.assertEqual(JobPost.objects.get(pk=self.near.pk).status, "ACTIVE")
+                self.assertDone(later)
+                transaction.set_rollback(True)
+        plan = self.reconcile(later, {"jobs": {self.far.pk: "active"}})  # against the source
+        self.assertEqual(plan.open[recovery.LOCATIONS], [("job", self.far.pk, "recorded as active, but closed in the source")])
+        self.assertEqual(JobPost.objects.get(pk=self.far.pk).status, "CLOSED")
+
+    def test_a_recorded_closure_counts_although_the_source_has_the_job_active(self):
+        self.reconcile(self.later(), {"jobs": {self.far.pk: "closed"}})
+        self.assertEqual(JobPost.objects.get(pk=self.far.pk).status, "CLOSED")
+
+    def test_a_closed_job_is_never_opened(self):
+        JobPost.objects.filter(pk=self.far.pk).update(status="CLOSED")
+        later = self.later(lambda: JobPost.objects.filter(pk=self.far.pk).update(status="ACTIVE"))
+        for source, records in ((later, {}), (later, {"jobs": {self.far.pk: "active"}}),
+                                (None, {"jobs": {self.far.pk: "active"}})):
+            with self.subTest(records):
+                plan = self.reconcile(source, records)
+                self.assertEqual(plan.not_reopened, [self.far.pk] if source else [])
+                self.assertEqual(JobPost.objects.get(pk=self.far.pk).status, "CLOSED")
+
+    def test_without_a_source_the_status_must_be_stated(self):
+        for said, is_open, status in (("kept", True, "ACTIVE"), ("active", False, "ACTIVE"), ("closed", False, "CLOSED")):
+            with self.subTest(said), transaction.atomic():
+                plan = self.reconcile(None, {"jobs": {self.far.pk: said}})
+                self.assertEqual(any(item[:2] == ("job", self.far.pk) for item in plan.open[recovery.LOCATIONS]), is_open)
+                self.assertEqual(JobPost.objects.get(pk=self.far.pk).status, status)
                 transaction.set_rollback(True)
 
     def test_a_job_deleted_in_the_administration_is_deleted_again(self):
@@ -378,6 +481,7 @@ class CommandTests(Setup, TestCase):
             self.worker.user_id: "deleted", self.other.user_id: "profile_deleted"})
         text = self.run_command("--no-source", "--records", file, "--apply", str(connection.settings_dict["NAME"]))
         self.assertIn("The changes were made", text)
+        self.assertIn("names every deletion, removal and closed job of: accounts, jobs, locations", text)
         self.assertIn("THE SERVICE STAYS CLOSED", text)
         self.assertFalse(WorkerProfile.objects.exists())
         self.assertTrue(User.objects.filter(pk=self.other.user_id).exists())

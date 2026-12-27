@@ -98,11 +98,12 @@ READY = {
 
 
 class SetupTests(TestCase):
-    def run_check(self, env=f"VITE_GEOAPIFY_API_KEY={PUBLIC}\n", **changes):
+    def run_check(self, env=f"VITE_GEOAPIFY_API_KEY={PUBLIC}\n", outside=None, files=None, **changes):
         text = StringIO()
         with tempfile.TemporaryDirectory() as folder:
-            Path(folder, ".env.local").write_text(env)
-            with override_settings(**{**READY, **changes}), mock.patch.dict("os.environ", {"VITE_GEOAPIFY_API_KEY": ""}):
+            for name, content in (files or {".env.local": env}).items():
+                Path(folder, name).write_text(content)
+            with override_settings(**{**READY, **changes}), mock.patch.dict("os.environ", {"VITE_GEOAPIFY_API_KEY": "", **(outside or {})}):
                 try:
                     call_command("check_routing_setup", frontend=folder, stdout=text)
                     done = True
@@ -116,7 +117,7 @@ class SetupTests(TestCase):
         done, text = self.run_check()
         self.assertEqual(done, connection.vendor == "postgresql")
         self.assertIn("GEOAPIFY_ROUTING_ENABLED=False, ROAD_MATCHING_ENABLED=", text)
-        self.assertIn("is not the key of the frontend", text)
+        self.assertIn("is not the key in the files of the frontend", text)
         self.assertRegex(text, r"CONFIRM\s+API_NUM_PROXIES")
 
     def test_what_is_missing(self):
@@ -132,4 +133,60 @@ class SetupTests(TestCase):
                 self.assertRegex(text, f"MISSING .*{message}")
 
     def test_without_a_frontend_key_a_person_has_to_compare(self):
-        self.assertRegex(self.run_check(env="")[1], "CONFIRM .*No frontend key was found")
+        self.assertRegex(self.run_check(env="")[1], "CONFIRM .*UNVERIFIED")
+
+    def assertComparison(self, expected, **setup):
+        text = self.run_check(**setup)[1]
+        self.assertRegex(text, {"same": "MISSING .*is the public key", "unverified": "CONFIRM .*UNVERIFIED",
+                                "different": "ok .*is not the key in the files"}[expected])
+
+    def test_references_are_followed_as_vite_does(self):
+        name = "VITE_GEOAPIFY_API_KEY"
+        for expected, env in (
+            ("same", f"SHARED={KEY}\n{name}=$SHARED\n"),
+            ("same", f"{name}=${{SHARED}}\nSHARED={KEY}\n"),  # defined later
+            ("same", f"A={KEY}\nB=$A\n{name}='${{B}}'\n"),
+            ("same", f"PART=synthetic\n{name}=${{PART}}-routing-key\n"),
+            ("same", f"{name}=${{NOWHERE:-{KEY}}}\n"),
+            ("different", f"SHARED={PUBLIC}\n{name}=$SHARED\n"),
+            ("unverified", f"{name}=${{NOWHERE:-{PUBLIC}}}\n"),
+            ("unverified", f"{name}=$NOWHERE\n"),
+            ("unverified", f"{name}={PUBLIC}$NOWHERE\n"),
+            ("unverified", f"{name}=$A\nA=$B\nB=$A\n"),
+            ("unverified", f"{name}={PUBLIC}#x\n"),  # a comment for Vite, not for Python
+            ("unverified", f"{name}={PUBLIC}\n{name}='not closed\n"),
+            ("unverified", ""),
+        ):
+            with self.subTest(env):
+                self.assertComparison(expected, env=env)
+
+    def test_the_environment_of_the_build_may_decide(self):
+        env = f"SHARED={PUBLIC}\nVITE_GEOAPIFY_API_KEY=$SHARED\n"
+        self.assertComparison("same", env=env, outside={"SHARED": KEY})
+        self.assertComparison("unverified", env=env, outside={"SHARED": "something-else"})
+        self.assertComparison("same", env="VITE_GEOAPIFY_API_KEY=$GEOAPIFY_ROUTING_API_KEY\n",
+                              outside={"GEOAPIFY_ROUTING_API_KEY": KEY})
+        self.assertComparison("same", outside={"VITE_GEOAPIFY_API_KEY": KEY})
+
+    def test_every_mode_counts(self):
+        key = "VITE_GEOAPIFY_API_KEY={}\n".format
+        for expected, files in (
+            ("same", {".env": key(PUBLIC), ".env.production": key("$SHARED"), ".env.local": f"SHARED={KEY}\n"}),
+            ("different", {".env": key("$SHARED"), ".env.local": f"SHARED={PUBLIC}\n"}),
+            ("different", {".env": key(PUBLIC), ".env.example": key("$NOWHERE")}),
+            ("unverified", {".env.development": key(PUBLIC)}),  # nothing for the published one
+            ("unverified", {".env": key(PUBLIC), ".env.production.local": key("")}),
+        ):
+            with self.subTest(files):
+                self.assertComparison(expected, files=files)
+
+    def test_a_file_that_cannot_be_read(self):
+        with tempfile.TemporaryDirectory() as folder, override_settings(**READY):
+            Path(folder, ".env").write_text(f"VITE_GEOAPIFY_API_KEY={PUBLIC}\n")
+            Path(folder, ".env.local").write_bytes(b"\xff\xfe")
+            text = StringIO()
+            try:
+                call_command("check_routing_setup", frontend=folder, stdout=text)
+            except CommandError:
+                pass
+        self.assertIn("UNVERIFIED", text.getvalue())

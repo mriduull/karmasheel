@@ -78,7 +78,7 @@ class Command(BaseCommand):
                 plan = recovery.make_plan(restored, **choices)
             except recovery.SourceError as error:
                 raise CommandError(str(error)) from None
-            self._report(name, restored, later, plan, options)
+            self._report(name, restored, later, plan, {**options, "complete": records["complete"]})
             if options["apply"]:
                 recovery.apply(plan)
                 plan = recovery.make_plan(recovery.read_state(), **self._still_known(choices))
@@ -171,6 +171,11 @@ class Command(BaseCommand):
         if plan.unverified_since:
             write(self.style.WARNING("Look at these employers: verified in the backup but not later. "
                                      f"Not changed: employer profile {self._ids(plan.unverified_since)}"))
+        if plan.not_reopened:
+            write(f"Stay closed, although they are active in the source: job {self._ids(plan.not_reopened)}")
+        if options["records"] and options["complete"]:
+            write("Trusted without a source: the record names every deletion, removal and closed job of: "
+                  + ", ".join(sorted(options["complete"])))
         if later and later.last_request:
             write(f"Last routing request in the source: {later.last_request}. "
                   "Keep routing off for at least 24 hours after it.")

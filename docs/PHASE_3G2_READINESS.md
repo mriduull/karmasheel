@@ -10,7 +10,7 @@ prepared and what a person still has to do.
 | Key and secret | **open:** a person makes both | **open** |
 | Proxy count | 0 is right without a proxy | **open:** not known, see below |
 | Pruning | by hand is enough | **open:** where it runs |
-| Billing | **open:** dashboard | **open** |
+| Billing | **pending:** expected 167 requests and 77 credits, not seen yet | **pending** |
 | Texts and attribution | not needed with made-up people | **open:** [ROAD_TEXT_REVIEW.md](ROAD_TEXT_REVIEW.md) |
 
 **Ready for localhost does not mean ready for release.**
@@ -27,6 +27,8 @@ new one, and looks at the result also through the API. All checks passed on Post
 | Situation | Result |
 |---|---|
 | The source has everything | everything withdrawn, deleted, removed or blocked is so again; all others keep consent, place and confirmation; nothing open |
+| Profiles of a worker and an employer were deleted and made again | with a trace: the restored ones are deleted, the accounts work. Without: blocked and open until a record says `profile_deleted` |
+| A job was closed later | closed again, not public |
 | An account and a job are missing without a trace | account blocked, job closed, both open. **The employer still finds the blocked worker in the list of applications**, so the backend stays closed |
 | The table of accounts is lost | the whole backend stays closed; consents and places are reconciled anyway |
 | No damaged database | no consent and no confirmation counts; all accounts and places are open |
@@ -36,7 +38,15 @@ new one, and looks at the result also through the API. All checks passed on Post
 
 It also confirmed: a second run changes nothing, the source is never written, and a new `DJANGO_SECRET_KEY` ends old sessions.
 
-The run of 2026-12-27 had 35 checks. It made 13 databases and left none.
+The last run, for 3G.2-R1 on 2026-12-27, had 40 checks. It made 13 databases and left none.
+
+**Corrected in 3G.2-R1**, after the independent review:
+
+- A profile that was deleted and made again by the same account counted as the restored one. Now its ID and time of creation are
+  compared. With the deletion in the history of the administration, or a record `profile_deleted`, the restored one is deleted. Without, the
+  account is blocked and stays open, also if a record says `kept`.
+- A job that was closed after the backup became active again. Now it is closed. A record `kept` for a missing job does not say whether it was closed
+  later, so it stays open until the record says `active` or `closed`. No job is ever opened.
 
 **Found by the rehearsal and corrected:** places were at first not removed for accounts that are still open. **Found while writing:** the media folder must be
 restored *before* the tool runs, because the tool deletes the photos of deleted workers. The old order would have brought them back.
@@ -49,7 +59,9 @@ restored *before* the tool runs, because the tool deletes the photos of deleted 
 python manage.py check_routing_setup      # from backend/
 ```
 
-It says `MISSING` for what prevents routing and `CONFIRM` for what only a person can know. It also refuses the public key of the frontend. A
+It says `MISSING` for what prevents routing and `CONFIRM` for what only a person can know. It also refuses the public key of the frontend,
+and follows `$NAME` and `${NAME}` in its files as Vite does, for every mode. If the key depends on the environment of the build or cannot be
+read with certainty, the comparison is `UNVERIFIED`, and a person has to compare. A
 complete configuration with made-up values and both flags off passed on PostgreSQL.
 
 | Setting | Primary `.env` now | Needed |
@@ -104,38 +116,42 @@ runs the command by hand from a local machine, as for migrations.
 
 ## 5. Geoapify bill: to be compared by hand
 
-**Not reconciled.** Nobody has looked at the dashboard yet, and **no usage from before the evaluation was written down**. So only the whole day
-can be compared, not a before and after.
+**Not reconciled. Pending.** The baseline below was read from the dashboard by the owner before the evaluation. When they looked again
+later, the dashboard did not show the evaluation yet.
 
-From the stored report of the one live evaluation (`~/karmasheel-evaluation/routing-live/report.json`):
+| | Requests | Credits | Source |
+|---|---|---|---|
+| Before the evaluation | 150 | 55 | dashboard, reported by the owner |
+| Evaluation | 17 | 22, estimated | our stored report |
+| **Expected now** | **167** | **77** | sum |
 
-| Recorded | |
-|---|---|
-| Time | 2026-12-26, 20:17:22 to 20:17:54 UTC. In Nepal that is **2026-12-27, 02:02** |
-| Requests | 17 sent of 17 planned, all HTTP 200: 8 single routes and 9 matrices (4 with 1 x 1 pair, 5 with 1 x 2) |
-| Pairs | 22, all with a route, none longer than 500 km |
-| Credits expected | **22** (one for each pair) |
-| Credits reserved, as the most expensive case | 44 |
-| Usage before | **not recorded** |
+**These totals hold only if nothing else used the account, and if both readings cover the same period.** Our ledger reserved 44
+credits, as the most expensive case; that would give 99.
+
+The evaluation, from its report (`~/karmasheel-evaluation/routing-live/report.json`): 2026-12-26, 20:17:22 to 20:17:54 UTC, which is
+**2026-12-27, 02:02 in Nepal**. 8 single routes and 9 matrices (4 with 1 x 1 pair, 5 with 1 x 2), all HTTP 200; 22 pairs, all with a
+route, none longer than 500 km, one credit each.
 
 Fill in, with the dashboard open:
 
 | | Value | By, date |
 |---|---|---|
-| Time zone of the dashboard (decides whether the 26th or the 27th counts) | | |
+| Period that is shown, and its time zone. The same as for the baseline? | | |
+| Date and time when the baseline was read | | |
 | Project and key of the evaluation. Is it the same account as the map key of the frontend? | | |
-| Routing API: requests and credits of that day | | |
-| Route Matrix API: requests and credits of that day | | |
-| Other usage of that day (map, address search) | | |
-| Any other use of the routing key, before or after | | |
+| Requests in total (expected 167) | | |
+| Credits in total (expected 77) | | |
+| Of these: routing and route matrix, if shown separately (expected 17 requests, 22 credits) | | |
+| Other use since the baseline (map, address search, other keys) | | |
 | Plan and daily limit (expected: free, 3000 credits) | | |
 
-| Routing and matrix credits of that day | Then |
+| Reading, without other use | Then |
 |---|---|
-| 22 | as expected |
-| 23 to 44 | dearer than expected, but inside the reservation. Find out why, and correct the calculation |
-| more than 44, or other requests than 17 | do not switch routing on. Look for another user of the key; lower `ROUTE_CREDITS_PER_DAY` |
-| cannot be separated from other use | write "not comparable". Compare again after the first requests of step 8 below |
+| still 150 and 55 | the evaluation is not shown. Look at another period, project or key, and later again. **Not a sign that it was free** |
+| 167 and 77 | as expected |
+| 167 and 78 to 99 | dearer than expected, but inside the reservation. Find out why, and correct the calculation |
+| 167 and more than 99 | do not switch routing on. Correct the calculation and lower `ROUTE_CREDITS_PER_DAY` first |
+| other requests than 167 | look for the other use. If it cannot be separated, or the periods differ, write "not comparable", and compare again after the first requests of step 11 below |
 
 Do not repeat the evaluation for this.
 
@@ -200,3 +216,7 @@ its backups, storage for photos, all approvals of texts and attribution, Geoapif
 
 System checks pass with road matching off and on; no migration is missing and none was added. The full suites of 3G.1 were not repeated: existing
 application code was not changed, only new files were added.
+
+**3G.2-R1:** recovery and settings tests again, 52 on PostgreSQL (pass) and 52 on SQLite (pass, 1 skipped); scripts 83; rehearsal 40 checks. On
+`a28da41` the new tests fail. The reading of the frontend files was compared with the real Vite 8.1.7 in 24 made-up cases: never "different"
+where Vite had another value. System checks pass and no migration is missing. The other tests above were not repeated.

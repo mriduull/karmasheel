@@ -57,7 +57,8 @@ checklists for localhost, pruning and the bill, are in [PHASE_3G2_READINESS.md](
 4. **Schedule** `python backend/manage.py prune_routes` once a day. Nothing else deletes old measurements and requests.
    It handles 1000 rows of each kind; use `--limit` if more expire in a day.
 5. **Set the proxy count** and check it.
-6. **Compare the bill:** the live evaluation expected about 22 credits. Compare with Geoapify's dashboard for that day. If Geoapify
+6. **Compare the bill:** the live evaluation expected about 22 credits. With the 150 requests and 55 credits before it, the dashboard should
+   show 167 and 77 (`PHASE_3G2_READINESS.md`, section 5). It did not show the evaluation yet. If Geoapify
    counts more, lower `ROUTE_CREDITS_PER_DAY` first. Map and address search of the browser may use the same account
    and are not in our ledger.
 7. **Set key and secret, then** `GEOAPIFY_ROUTING_ENABLED=True` and `ROAD_MATCHING_ENABLED=True`. With only the second, everything
@@ -210,7 +211,9 @@ python manage.py reconcile_restored_database --source-name <damaged database> --
 
 - **It only takes away.** A consent or confirmation counts only if the damaged database has the very same one, still valid. Deleted
   accounts are deleted again if the history of the administration or a record of a person shows the deletion. Accounts that are only missing are
-  blocked. Removed or changed places are removed; jobs that moved get their later workplace, because that is public.
+  blocked. The same goes for profiles; one that was replaced by a new one of the same account does not count as the same. Removed or
+  changed places are removed; jobs that moved get their later workplace, because that is public.
+- **A job that was closed later is closed again. None is opened,** even if it is active in the damaged database: the tool names it.
 - **It never opens anything.** Exit code 0 means: written or reported, no open item. 3: open items. 1: refused, nothing changed.
 - It refuses to run with a flag on, before `migrate`, with the wrong name, and to write while others are connected.
 - Damaged database on another server: `--source-from-env`, with the address in `RECOVERY_SOURCE_URL`. None at all: `--no-source`. If its last
@@ -223,14 +226,15 @@ python manage.py reconcile_restored_database --source-name <damaged database> --
 {
   "accounts": {"12": "deleted", "15": "profile_deleted", "17": "kept"},
   "locations": {"17": "removed", "21": "kept"},
-  "jobs": {"5": "deleted", "8": "kept"},
+  "jobs": {"5": "deleted", "8": "closed", "9": "active"},
   "complete": ["accounts"]
 }
 ```
 
-`complete` counts only where the source has no readable table: it states that the file names **every** deletion or removal of this kind. Write down who said
-so and how they know. "Kept" against a deletion in the history stays open. An account that was blocked and turns out to be kept
-must be activated in the administration by hand, and a closed job opened by its employer.
+`complete` counts only where the source has no readable table: it states that the file names **every** deletion and removal of this kind, for jobs also
+**every closure**. Write down who said so and how they know. A job that is only "kept" stays open, because it may have been closed later. "Kept" against a deletion in the history stays open. An account that was blocked and turns out to be kept
+must be activated in the administration by hand, and so must a job that was closed and should be active: the
+application does not let employers reopen one. "Kept" does not settle a profile that was replaced; "profile_deleted" does.
 
 | Not reconciled | Stays suspended |
 |---|---|

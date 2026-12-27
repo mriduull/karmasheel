@@ -6,12 +6,14 @@ below 1, a short secret) already stop Django at the start; this names what is mi
 
 import hmac
 import os
+import re
+from io import StringIO
 from pathlib import Path
 
 from django.conf import settings
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
-from dotenv import dotenv_values
+from dotenv.parser import parse_stream
 
 from .geoapify_routing import RouteStatus, _unavailable
 
@@ -20,13 +22,61 @@ PUBLIC_KEY = "VITE_GEOAPIFY_API_KEY"
 
 
 def public_keys(folder):
-    """The keys that the frontend shows to every visitor, from its files and the environment."""
+    """(the keys that the frontend may show to every visitor, whether these are surely the ones).
 
-    found = [os.environ.get(PUBLIC_KEY)]
-    if Path(folder).is_dir():
-        found += [dotenv_values(file, interpolate=False).get(PUBLIC_KEY)
-                  for file in sorted(Path(folder).glob(".env*")) if file.is_file()]
-    return {key.strip() for key in found if key and key.strip()}
+    Follows Vite: for each mode the four files in this order, then ``$NAME`` and ``${NAME}``,
+    where the environment of the build counts more than the files. That environment is not known
+    here. So the second value is ``False`` if the result depends on it or cannot be read with certainty.
+    """
+
+    folder, found, certain = Path(folder), set(), True
+    outside = dict(os.environ)
+    own = outside.get(PUBLIC_KEY, "").strip()
+    files = {file.name: _parse(file) for file in sorted(folder.glob(".env*")) if file.is_file()}
+    modes = {name.removeprefix(".env.").removesuffix(".local") for name in files if name not in (".env", ".env.local")}
+    used = {"development", "production"}
+    for mode in used | {mode for mode in modes if not mode.endswith("example")}:
+        values = {}
+        for name in (".env", ".env.local", f".env.{mode}", f".env.{mode}.local"):
+            parsed, readable = files.get(name, ({}, True))
+            values.update(parsed)
+            certain &= readable
+        text = values.get(PUBLIC_KEY, "")
+        (alone, depends), (here, _) = _expand(text, values, {}), _expand(text, values, outside)
+        found |= {key.strip() for key in (text, alone, here)}
+        if alone.strip():
+            certain &= not depends and alone == here and bool(re.fullmatch(r"[A-Za-z0-9_-]+", alone.strip()))
+        elif text or (mode in used and not own):
+            certain = False  # empty after all, or known only where the frontend is built
+    return {*found, own} - {""}, certain
+
+
+def _parse(file):
+    """(values as they are written, whether every line was understood)"""
+
+    try:
+        lines = list(parse_stream(StringIO(file.read_text(encoding="utf-8"))))
+    except (OSError, UnicodeDecodeError):
+        return {}, False
+    return ({line.key: line.value for line in lines if line.key and line.value is not None},
+            not any(line.error for line in lines))
+
+
+def _expand(value, files, outside):
+    """(the value with its references replaced, whether it needs anything besides the files)"""
+
+    known, depends = {**files, **outside}, False
+    for _ in range(50):
+        match = re.search(r"(?<!\\)\$(?:\{([^{}]+)\}|([A-Za-z_][A-Za-z0-9_]*))", value)
+        if not match:
+            return value.replace("\\$", "$"), depends
+        name, operator, other = re.fullmatch(r"(?s)(.*?)(?:(:\+|\+|:-|-)(.*))?", match[1] or match[2]).groups()
+        depends |= bool(operator) or name not in files
+        held = known.get(name, "")
+        if operator in (":+", "+"):
+            held = other if held else ""
+        value = value[:match.start()] + (held or (other if operator in (":-", "-") else "")) + value[match.end():]
+    return "", True  # they refer to each other
 
 
 def check(frontend):
@@ -35,17 +85,19 @@ def check(frontend):
     routing, service = settings.GEOAPIFY_ROUTING, settings.ROUTE_SERVICE
     # As if it were switched on, because the check is made before that.
     key_state = _unavailable({**routing, "ENABLED": True})
-    public = public_keys(frontend)
+    public, certain = public_keys(frontend)
     if key_state == RouteStatus.NOT_CONFIGURED:
         key = MISSING, "GEOAPIFY_ROUTING_API_KEY is not set."
     elif key_state:
         key = MISSING, "GEOAPIFY_ROUTING_API_KEY contains spaces or invisible characters."
     elif any(hmac.compare_digest(routing["API_KEY"].encode(), other.encode()) for other in public):
         key = MISSING, "GEOAPIFY_ROUTING_API_KEY is the public key of the frontend. Create a separate one."
-    elif public:
-        key = OK, "The routing key is set and is not the key of the frontend. Whether Geoapify accepts it is not known."
+    elif certain:
+        key = OK, ("The routing key is set and is not the key in the files of the frontend. Not known: a key that is set only "
+                   "where the frontend is built, and whether Geoapify accepts this one.")
     else:
-        key = CONFIRM, "The routing key is set. No frontend key was found to compare: check that it is a separate one."
+        key = CONFIRM, ("The routing key is set, but the comparison is UNVERIFIED: the key of the frontend is missing or "
+                        "cannot be established from its files. A person has to check that they are different.")
 
     executor = MigrationExecutor(connection)
     behind = len(executor.migration_plan(executor.loader.graph.leaf_nodes()))

@@ -12,6 +12,8 @@ person. Nothing here gives a permission, opens an account or shows a place again
 - A missing row is no proof of a deletion, because rows can be lost by the damage. Only the
   history of the administration or a record of a person is. Without one, the account is blocked
   and stays an open item.
+- A profile is the same only with the same ID and time of creation. A new one of the same account
+  shows that the restored one was deleted, and does not stand for it.
 - A row that is there is no proof either that nothing was removed after it was written. So the
   plan never says that it is complete: a person has to know until when the source is.
 """
@@ -34,18 +36,19 @@ from recommendations.models import RouteRequest
 PLACE = ("address", "latitude", "longitude")
 ACCOUNTS, LOCATIONS = "accounts", "locations"
 DELETED, PROFILE_DELETED, REMOVED, KEPT = "deleted", "profile_deleted", "removed", "kept"
+CLOSED, ACTIVE = "closed", "active"
 
 # What a person may state, by the section of the record file. All by ID.
 RECORDS = {
     "accounts": {DELETED, PROFILE_DELETED, KEPT},  # user
     "locations": {REMOVED, KEPT},  # user
-    "jobs": {DELETED, KEPT},  # job
+    "jobs": {DELETED, CLOSED, ACTIVE, KEPT},  # job; "kept" does not say whether it was closed
 }
 
 _TABLES = {
     "users": (User, ("date_joined", "is_active")),
-    "workers": (WorkerProfile, ("user_id", "updated_at", *PLACE)),
-    "employers": (EmployerProfile, ("user_id", "updated_at", "verification_status", *PLACE)),
+    "workers": (WorkerProfile, ("user_id", "created_at", "updated_at", *PLACE)),
+    "employers": (EmployerProfile, ("user_id", "created_at", "updated_at", "verification_status", *PLACE)),
     "jobs": (JobPost, ("created_at", "updated_at", "status", *WORKPLACE)),
     "consents": (CommuteConsent, ("worker_id", "policy_version", "granted_at", "withdrawn_at")),
     "confirmations": (CommuteConfirmation, ("worker_id", "job_id", "confirmed_at", "invalidated_at", *WORKPLACE)),
@@ -78,6 +81,7 @@ class Plan:
     open: dict = field(default_factory=lambda: {ACCOUNTS: [], LOCATIONS: []})
     unreadable: list = field(default_factory=list)
     unverified_since: list = field(default_factory=list)  # employers who are verified only in the backup
+    not_reopened: list = field(default_factory=list)  # jobs that are closed in the backup and active in the source
 
     @property
     def is_settled(self):
@@ -176,8 +180,7 @@ def _accounts(plan, restored, source, records, deleted):
 
     gone = set()
     profiles = {
-        kind: ({row["user_id"]: pk for pk, row in restored[table].items()},
-               None if source[table] is None else {row["user_id"] for row in source[table].values()})
+        kind: (_by_user(restored[table]), None if source[table] is None else _by_user(source[table]))
         for kind, table in (("worker", "workers"), ("employer", "employers"))
     }
     for pk, row in restored["users"].items():
@@ -199,14 +202,30 @@ def _accounts(plan, restored, source, records, deleted):
         if is_same and row["is_active"] and not found["is_active"]:
             plan.actions["block_account"][pk] = None
         for kind, (ours, theirs) in profiles.items():
-            if pk not in ours or (said != PROFILE_DELETED and theirs is not None and pk in theirs):
+            if pk not in ours:
                 continue
-            if said == PROFILE_DELETED or (said is None and (kind, ours[pk]) in deleted):
-                plan.actions[f"delete_{kind}_profile"][ours[pk]] = None
+            mine, other = ours[pk], (theirs or {}).get(pk)
+            was_deleted, is_there = (kind, mine["pk"]) in deleted, _is_same_profile(mine, other)
+            if said == PROFILE_DELETED or (said is None and was_deleted and not is_there):
+                plan.actions[f"delete_{kind}_profile"][mine["pk"]] = None
                 gone.add(pk)
-            elif said is None and theirs is not None:
+            elif was_deleted:
+                _open_account(plan, row, pk, f"its {kind} profile was deleted in the administration, but "
+                              + ("the source still has it" if is_there else "is recorded as kept"))
+            elif other and not is_there:
+                # A record "kept" does not settle this: the source shows that the restored one is gone.
+                _open_account(plan, row, pk, f"its {kind} profile was replaced by a new one in the source")
+            elif other is None and said is None and theirs is not None:
                 _open_account(plan, row, pk, f"its {kind} profile is missing in the source")
     return gone
+
+
+def _by_user(profiles):
+    return {row["user_id"]: row for row in profiles.values()}
+
+
+def _is_same_profile(one, other):
+    return other is not None and all(one[name] == other[name] for name in ("pk", "created_at"))
 
 
 def _open_account(plan, row, pk, reason, block=True):
@@ -217,7 +236,7 @@ def _open_account(plan, row, pk, reason, block=True):
 
 def _locations(plan, restored, source, records, gone):
     for kind, table in (("worker", "workers"), ("employer", "employers")):
-        theirs = None if source[table] is None else {row["user_id"]: row for row in source[table].values()}
+        theirs = None if source[table] is None else _by_user(source[table])
         for pk, row in restored[table].items():
             user = row["user_id"]
             if user in gone or not (row["address"] or row["latitude"] is not None or row["longitude"] is not None):
@@ -232,9 +251,10 @@ def _locations(plan, restored, source, records, gone):
             empty = {name: value for name, value in empty.items() if row[name] != value}
             if empty:
                 plan.actions[f"clear_{kind}_place"][pk] = empty
-            elif found is None and said is None and not (theirs is None and "locations" in records["complete"]):
-                plan.open[LOCATIONS].append(
-                    ("user", user, "no source" if theirs is None else "missing in the source"))
+            elif (not _is_same_profile(row, found) and said is None
+                  and not (theirs is None and "locations" in records["complete"])):
+                plan.open[LOCATIONS].append(("user", user, "no source" if theirs is None else "missing in the source"
+                                             if found is None else f"another {kind} profile in the source"))
         if theirs is not None and kind == "employer":
             plan.unverified_since += [pk for pk, row in restored[table].items() if row["user_id"] in theirs
                                       and row["verification_status"] == "VERIFIED"
@@ -242,7 +262,11 @@ def _locations(plan, restored, source, records, gone):
 
 
 def _jobs(plan, restored, source, records, deleted, gone):
-    """Workplaces are public and cannot be empty: a moved job gets its later place."""
+    """Workplaces are public and cannot be empty: a moved job gets its later place.
+
+    A job that was closed later is closed again. None is ever opened: also for employers,
+    closing is final (``job_reopen_not_allowed``).
+    """
 
     for pk, row in restored["jobs"].items():
         if restored["employers"][row["employer_id"]]["user_id"] in gone:
@@ -251,18 +275,33 @@ def _jobs(plan, restored, source, records, deleted, gone):
         found = None if source["jobs"] is None else source["jobs"].get(pk)
         is_same = (found is not None and found["created_at"] == row["created_at"]
                    and found["employer_id"] == row["employer_id"])
+        is_open = row["status"] == JobPost.Status.ACTIVE
         if said == DELETED or (said is None and found is None and ("job", pk) in deleted):
             plan.actions["delete_job"][pk] = None
-        elif is_same:
+            continue
+        if is_same:
             if any(found[name] != row[name] for name in PLACE):
                 plan.actions["move_job"][pk] = {name: found[name] for name in PLACE}
-        elif said == KEPT and found is None and ("job", pk) not in deleted:
+            was_open = found["status"] == JobPost.Status.ACTIVE
+            if is_open and (not was_open or said == CLOSED):
+                plan.actions["close_job"][pk] = None
+            if is_open and not was_open and said == ACTIVE:
+                plan.open[LOCATIONS].append(("job", pk, "recorded as active, but closed in the source"))
+            if not is_open and was_open:
+                plan.not_reopened.append(pk)
             continue
-        elif not (source["jobs"] is None and "jobs" in records["complete"]):
+        is_complete = source["jobs"] is None and "jobs" in records["complete"]
+        if said and found is None and ("job", pk) not in deleted:
+            if is_open and said == CLOSED:
+                plan.actions["close_job"][pk] = None
+            elif is_open and said == KEPT and not is_complete:
+                plan.open[LOCATIONS].append(("job", pk, "recorded as kept, but not whether it was closed later"))
+            continue
+        if not is_complete:
             plan.open[LOCATIONS].append(("job", pk, "no source" if source["jobs"] is None
                                          else "missing in the source" if found is None
                                          else "another job or employer in the source"))
-            if source["jobs"] is not None and row["status"] != JobPost.Status.CLOSED:
+            if source["jobs"] is not None and is_open:
                 plan.actions["close_job"][pk] = None
 
 

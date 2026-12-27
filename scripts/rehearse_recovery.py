@@ -94,7 +94,8 @@ def recovered(s, new, ids, photo):
     before = step(name, "state", ids)
     s.check("without the tool, everything that people took back is there again",
             before["erased"]["login"] == before["blocked"]["login"] == 200 and before["withdrew"]["consent"]
-            and before["cleared"]["place"] and before["confirmed"] == sorted(ids["workers"].values()), before)
+            and before["cleared"]["place"] and before["closed_later"] == "ACTIVE" and before["remade"]["profile"]
+            and before["confirmed"] == sorted(ids["workers"].values()), before)
     first = dump(name)
     text = s.reconcile(name, "--source-name", source)
     s.check("the report changes nothing", dump(name) == first)
@@ -111,8 +112,13 @@ def recovered(s, new, ids, photo):
     s.check("removed and changed places: gone, the others stay", not after["cleared"]["place"]
             and not after["moved"]["place"] and after["keep"]["place"], after)
     workers = ids["workers"]
-    listed = sorted(pk for who, pk in workers.items() if who not in ("erased", "blocked"))
-    s.check("the employer still sees everybody else, but not the deleted and the blocked worker",
+    s.check("a worker and an employer who replaced their profile: the restored one is gone, the login works",
+            all(not after[who]["profile"] and after[who]["login"] == 200 for who in ("remade", "remade_boss")), after)
+    s.check("a job that was closed later is closed again, and not public",
+            after["closed_later"] == "CLOSED" and ids["jobs"]["closed_later"] not in after["public"]
+            and ids["jobs"]["shop"] in after["public"], after)
+    listed = sorted(pk for who, pk in workers.items() if who not in ("erased", "blocked", "remade"))
+    s.check("the employer still sees everybody else, but not those who are deleted or blocked",
             after["candidates"] == listed, after)
     s.check("the employer sees only confirmations that still count",
             after["confirmed"] == [pk for pk in listed if pk != workers["unconfirmed"]], after)
@@ -132,11 +138,20 @@ def rows_missing(s, new, ids, folder):
     s.check("limit: the employer still finds the blocked worker in the applications, so the backend stays closed",
             ids["workers"]["lost"] in after["applicants"] and "THE WHOLE BACKEND" in text, after)
     s.check("the job is closed and named as open", after["shed"] == "CLOSED" and "missing in the source: job" in text, text)
+    s.check("replaced profiles without a trace: blocked and named as open", all(
+        f"its {kind} profile was replaced by a new one in the source: user {ids['users'][who]}" in text
+        and after[who]["profile"] and after[who]["login"] == 401
+        for who, kind in (("remade", "worker"), ("remade_boss", "employer"))), text)
     record = Path(folder, "missing.json")
-    record.write_text(json.dumps({"accounts": {ids["users"]["lost"]: "deleted"}, "jobs": {ids["jobs"]["shed"]: "deleted"}}))
+    record.write_text(json.dumps({"accounts": {ids["users"]["lost"]: "kept", ids["users"]["remade"]: "kept"}}))
+    text = s.reconcile(name, "--source-name", source, "--records", str(record), "--apply", name, code=3)
+    s.check("a record 'kept' does not settle a replaced profile", "its worker profile was replaced" in text, text)
+    record.write_text(json.dumps({"accounts": {ids["users"]["lost"]: "deleted", **{
+        ids["users"][who]: "profile_deleted" for who in ("remade", "remade_boss")}}, "jobs": {ids["jobs"]["shed"]: "deleted"}}))
     s.reconcile(name, "--source-name", source, "--records", str(record), "--apply", name)
     after = step(name, "state", ids)
-    s.check("a record of a person settles both", not after["lost"]["exists"] and after["shed"] is None
+    s.check("a record of a person settles all of them", not after["remade"]["profile"]
+            and not after["remade_boss"]["profile"] and not after["lost"]["exists"] and after["shed"] is None
             and ids["workers"]["lost"] not in after["applicants"], after)
 
 
@@ -161,11 +176,14 @@ def no_source(s, new, ids, folder):
 def only_a_record(s, new, ids, folder):
     name, record = new["stated"], Path(folder, "complete.json")
     record.write_text(json.dumps({"complete": ["accounts", "locations", "jobs"], "accounts": {
-        ids["users"]["erased"]: "deleted"}, "locations": {ids["users"]["cleared"]: "removed"}}))
+        ids["users"]["erased"]: "deleted"}, "locations": {ids["users"]["cleared"]: "removed"},
+        "jobs": {ids["jobs"]["closed_later"]: "closed"}}))
     text = s.reconcile(name, "--no-source", "--records", str(record), "--apply", name)
     after = step(name, "state", ids)
     s.check("nothing is open, and the service still stays closed",
             not after["erased"]["exists"] and not after["cleared"]["place"] and "THE SERVICE STAYS CLOSED" in text, text)
+    s.check("a recorded closure of a job is applied", after["closed_later"] == "CLOSED"
+            and "names every deletion, removal and closed job" in text, text)
 
 
 def older_backup(s, new, ids, folder):
@@ -307,7 +325,7 @@ def seed():
     from applications.models import Application
     from taxonomy.models import Category, SkillTag, Subcategory
 
-    names = ("keep", "withdrew", "renewed", "unconfirmed", "erased", "blocked", "cleared", "moved", "lost")
+    names = ("keep", "withdrew", "renewed", "unconfirmed", "erased", "blocked", "cleared", "moved", "lost", "remade")
     phones = iter(range(9800000001, 9800000100))
 
     def user(name, role):
@@ -320,7 +338,8 @@ def seed():
     kind = {"category": category, "subcategory": Subcategory.objects.create(category=category, name="Rehearsal work")}
     jobs = {name: JobPost.objects.create(
         employer=company, title=name, description="x", address="Patan", wage_amount=1, latitude=Decimal("27.671111"),
-        longitude=Decimal("85.429999"), **kind) for name in ("shop", "office", "shed")}
+        longitude=Decimal("85.429999"), **kind) for name in ("shop", "office", "shed", "closed_later")}
+    spare = EmployerProfile.objects.create(user=user("remade_boss", "EMPLOYER"), address="Thimi", latitude=27.68, longitude=85.38)
     skill = SkillTag.objects.create(name="Rehearsal skill", subcategory=kind["subcategory"])
     workers = {}
     for name in names:
@@ -336,7 +355,7 @@ def seed():
     Application.objects.create(worker=workers["lost"], job=jobs["shop"])
     erased = WorkerProfile.objects.get(pk=workers["erased"].pk)
     erased.profile_photo.save("rehearsal.png", ContentFile(b"synthetic"))
-    return {"users": {name: row.user_id for name, row in workers.items()} | {"boss": boss.pk},
+    return {"users": {name: row.user_id for name, row in workers.items()} | {"boss": boss.pk, "remade_boss": spare.user_id},
             "workers": {name: row.pk for name, row in workers.items()}, "jobs": {name: job.pk for name, job in jobs.items()},
             "photo": erased.profile_photo.name}
 
@@ -352,7 +371,7 @@ def later(ids):
     from applications import commute_confirmations
     from jobs.models import JobPost
     from profiles import commute_consent
-    from profiles.models import WorkerProfile
+    from profiles.models import EmployerProfile, WorkerProfile
     from recommendations.models import RouteRequest
 
     ids = json.loads(ids)
@@ -373,6 +392,16 @@ def later(ids):
     office = JobPost.objects.get(pk=ids["jobs"]["office"])
     office.address, office.latitude = "Kirtipur", Decimal("27.660000")
     office.save()
+    closed = JobPost.objects.get(pk=ids["jobs"]["closed_later"])
+    closed.status = JobPost.Status.CLOSED
+    closed.save()
+    # Deleted by the administration, and made again by the same person with the same place.
+    for model, name in ((WorkerProfile, "remade"), (EmployerProfile, "remade_boss")):
+        old = model.objects.get(user_id=ids["users"][name])
+        LogEntry.objects.create(user_id=ids["users"]["boss"], content_type=ContentType.objects.get_for_model(model),
+                                object_id=str(old.pk), object_repr="x", action_flag=DELETION)
+        old.delete()
+        model.objects.create(user_id=old.user_id, address=old.address, latitude=old.latitude, longitude=old.longitude)
     now = timezone.now()
     RouteRequest.objects.create(pair_count=1, reserved_credits=1, credits=1, reserved_at=now, lease_expires_at=now,
                                 authorized_at=now, finished_at=now)
@@ -380,12 +409,16 @@ def later(ids):
 
 
 def lose_rows(ids):
+    from django.contrib.admin.models import LogEntry
+
     from accounts.models import User
     from jobs.models import JobPost
 
     ids = json.loads(ids)
     User.objects.get(pk=ids["users"]["lost"]).delete()
     JobPost.objects.get(pk=ids["jobs"]["shed"]).delete()
+    # The person did it: the application keeps no history of that.
+    LogEntry.objects.filter(content_type__model__in=("workerprofile", "employerprofile")).delete()
     return {}
 
 
@@ -425,15 +458,20 @@ def state(ids):
     from applications.commute_confirmations import confirmed_workers
     from jobs.models import JobPost
     from profiles import commute_consent
-    from profiles.models import WorkerProfile
+    from profiles.models import EmployerProfile, WorkerProfile
+
+    def login(name):
+        return _client().post("/api/auth/login/", {"username": name, "password": "Synthetic-pass-1"}).status_code
 
     ids = json.loads(ids)
-    result = {}
+    result = {"remade_boss": {"login": login("remade_boss"),
+                              "profile": EmployerProfile.objects.filter(user_id=ids["users"]["remade_boss"]).exists()}}
     for name, pk in ids["workers"].items():
         worker = WorkerProfile.objects.filter(pk=pk).first()
         result[name] = {
             "exists": User.objects.filter(pk=ids["users"][name]).exists(),
-            "login": _client().post("/api/auth/login/", {"username": name, "password": "Synthetic-pass-1"}).status_code,
+            "profile": worker is not None,
+            "login": login(name),
             "consent": bool(worker and commute_consent.is_valid(commute_consent.latest(worker))),
             "place": bool(worker and (worker.address or worker.latitude is not None)),
         }
@@ -454,7 +492,9 @@ def state(ids):
     return {**result, "candidates": sorted(row["id"] for row in seen("shop", "candidates")),
             "applicants": [row["worker_id"] for row in seen("shop", "applications")],
             "confirmed": confirmed("shop"), "office_confirmed": confirmed("office"),
-            "office": JobPost.objects.get(pk=ids["jobs"]["office"]).address, "shed": shed and shed.status}
+            "office": JobPost.objects.get(pk=ids["jobs"]["office"]).address, "shed": shed and shed.status,
+            "closed_later": JobPost.objects.get(pk=ids["jobs"]["closed_later"]).status,
+            "public": [job["id"] for job in _client().get("/api/jobs/browse/").json()]}
 
 
 def token(user):
