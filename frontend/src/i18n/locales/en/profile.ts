@@ -33,12 +33,12 @@ export const profile = {
     basics: 'Basics',
     basicsHint: 'Your address and experience.',
     experience: 'Years of experience',
-    locationHint: 'Optional — improves distance-based job matching. Never guessed from your address.',
+    locationHint: 'Optional — used to work out how far jobs are. Never guessed from your address.',
     locationLabel: 'Your usual work location',
     availability: 'Availability & Wage',
     available: 'Available for work',
     expectedWage: 'Expected wage',
-    travelRadius: 'Preferred travel radius (km)',
+    travelRadius: 'How far you can travel for work (km)',
   },
   skills: {
     title: 'Skills',
@@ -82,7 +82,7 @@ export const profile = {
     organization: 'Organization name',
     panVat: 'PAN/VAT number',
     panVatHint: '9 digits, e.g. 123456789 — optional',
-    locationHint: 'Optional — used only for distance-based matching. Never guessed from your address.',
+    locationHint: 'Optional — helps complete your profile. Never guessed from your address.',
     locationLabel: 'Business location',
   },
   verification: {

@@ -1,6 +1,6 @@
 # Road distances in matching: the contract
 
-**Status: approved on 2026-12-27 with the amendments of section 11.** The backend is built and was verified as a whole in 3E.5 (section 13). For the
+**Status: approved on 2026-12-27 with the amendments of section 11.** The backend is built and was verified as a whole in 3E.5 (section 13); the pages were adapted in 3F. For the
 pages see [PHASE_3F_HANDOFF.md](PHASE_3F_HANDOFF.md), for operations [ROAD_ROUTING_ROLLOUT.md](ROAD_ROUTING_ROLLOUT.md). It fixes how
 the routing of `GEOAPIFY_ROUTING.md` enters recommendations, mutual fit, browsing and
 advice. Section 8 says which phase builds what.

@@ -1,6 +1,7 @@
 import type { EmployerVerificationStatus } from '@/hooks/useEmployerVerificationStatus'
 import type { SkillTagSummary } from './skill'
 import type { SkillMatch } from './profile'
+import type { Commute, RoadAnswer, TransportMode } from './commute'
 
 export type JobStatus = 'ACTIVE' | 'CLOSED'
 export type WorkType = 'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'ONE_TIME'
@@ -11,9 +12,9 @@ export type { SkillTagSummary }
 /**
  * jobs/serializers.py:PublicJobPostSerializer — the read-only, public-safe
  * shape returned by `GET /api/jobs/browse/` and `GET /api/jobs/<id>/` for
- * anonymous/non-owner requests. Deliberately has NO distance/distance_km
- * field (that only exists on the recommendation endpoints, Phase F4) and
- * no employer contact details or PAN/VAT.
+ * anonymous/non-owner requests. Deliberately has NO distance field (a search by
+ * road distance sends it beside the job, see `RoadBrowse`) and no employer contact
+ * details or PAN/VAT.
  */
 export interface PublicJobPost {
   id: number
@@ -116,9 +117,20 @@ export interface WorkerCandidate {
   experience_years: number
   is_available: boolean
   expected_wage: string | null
-  preferred_travel_radius_km: number | null
   skills: SkillTagSummary[]
 }
+
+/** jobs/serializers.py:RoadBrowseRequestSerializer, POST /api/jobs/browse/road/ */
+export interface RoadSearch {
+  latitude: number
+  longitude: number
+  mode: TransportMode
+  /** At most 30. */
+  max_distance_km: number
+}
+
+/** recommendations/serializers.py:RoadBrowseSerializer */
+export type RoadBrowse = RoadAnswer<{ job: PublicJobPost; commute: Commute }>
 
 export interface JobUpdatePayload {
   title?: string

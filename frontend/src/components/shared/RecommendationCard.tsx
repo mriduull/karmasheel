@@ -7,11 +7,22 @@ import { ReasonsList } from './ReasonsList'
 import { WarningsList } from './WarningsList'
 import { ScoreBar } from './ScoreBar'
 import { SkillChipList } from './SkillChipList'
-import type { RecommendationResultBase } from '@/types/recommendation'
+import type { MatchExplanation } from '@/types/recommendation'
 
 interface RecommendationCardProps {
-  rank: number
-  result: RecommendationResultBase
+  /** Left out where the order says less, such as without a known distance. */
+  rank?: number
+  result: MatchExplanation
+  score: number
+  /** What `score` and the mutual fit leave out. */
+  leavesOut?: 'distance' | 'travel'
+  /** Every score that was worked out, never just the total: "explainable" is the whole
+   * point of this engine. `null` is unknown and never shown as 0. */
+  scores: { label: string; score: number | null }[]
+  /** The distance, or what a worker confirmed about it. */
+  travel?: ReactNode
+  /** More about the score, shown with the details. */
+  scoreNote?: string
   /** Subject-specific identity block (job title + link, or worker
    * username + skills) — kept as a slot so this one card is reused
    * verbatim for worker-to-job, job-to-worker, and near-miss jobs
@@ -25,11 +36,20 @@ interface RecommendationCardProps {
 
 /**
  * One ranked recommendation, with an expandable "Why this match?" score
- * breakdown. Renders every component `evaluate_match` computes — never
- * just `final_score` alone, since "explainable" is the whole point of this
- * engine (recommendations/services.py, design spec §11).
+ * breakdown (design spec §11). It knows no response format: jobs and workers come
+ * with different scores, see `JobRecommendationCard` and pages/employer/Recommendations.tsx.
  */
-export function RecommendationCard({ rank, result, header, footer }: RecommendationCardProps) {
+export function RecommendationCard({
+  rank,
+  result,
+  score,
+  leavesOut,
+  scores,
+  travel,
+  scoreNote,
+  header,
+  footer,
+}: RecommendationCardProps) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
 
@@ -37,19 +57,17 @@ export function RecommendationCard({ rank, result, header, footer }: Recommendat
     <div className="rounded-md border border-text-secondary/10 bg-surface p-4 shadow-card">
       <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-1 gap-3">
-          <span className="shrink-0 text-sm font-semibold text-text-secondary" aria-hidden="true">
-            #{rank}
-          </span>
+          {rank !== undefined && (
+            <span className="shrink-0 text-sm font-semibold text-text-secondary" aria-hidden="true">
+              #{rank}
+            </span>
+          )}
           <div className="min-w-0 flex-1">{header}</div>
         </div>
-        <MatchScoreBadge score={result.final_score} />
+        <MatchScoreBadge score={score} leavesOut={leavesOut} />
       </div>
 
-      <p className="mt-2 text-sm text-text-secondary">
-        {result.distance_km !== null
-          ? t('match.kmAway', { distance: result.distance_km.toFixed(1) })
-          : t('match.distanceUnknown')}
-      </p>
+      {travel && <div className="mt-2">{travel}</div>}
 
       <button
         type="button"
@@ -64,12 +82,11 @@ export function RecommendationCard({ rank, result, header, footer }: Recommendat
       {expanded && (
         <div className="mt-3 flex flex-col gap-4 border-t border-text-secondary/10 pt-3">
           <div className="flex flex-col gap-3">
-            <ScoreBar label={t('match.score.skills')} score={result.skill.skill_score} />
-            <ScoreBar label={t('match.score.distance')} score={result.distance_score} />
-            <ScoreBar label={t('match.score.experience')} score={result.experience_score} />
-            <ScoreBar label={t('match.score.availability')} score={result.availability_preference_score} />
-            <ScoreBar label={t('match.score.trust')} score={result.reliability_verification_score} />
+            {scores.map(({ label, score }) => (
+              <ScoreBar key={label} label={label} score={score} />
+            ))}
           </div>
+          {scoreNote && <p className="text-sm text-text-secondary">{scoreNote}</p>}
 
           <div>
             <p className="text-sm font-semibold text-text-primary">
@@ -91,7 +108,7 @@ export function RecommendationCard({ rank, result, header, footer }: Recommendat
             )}
           </div>
 
-          <MutualFitBadge score={result.reciprocal_preference_score} />
+          <MutualFitBadge score={result.reciprocal_preference_score} withoutTravel={leavesOut !== undefined} />
           <ReasonsList reasons={result.reasons} codes={result.reason_codes} />
           <WarningsList warnings={result.warnings} codes={result.warning_codes} />
         </div>

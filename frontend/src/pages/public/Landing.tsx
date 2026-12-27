@@ -15,7 +15,7 @@ import { Button } from '@/components/primitives/Button'
 import { SkeletonCard } from '@/components/primitives/SkeletonCard'
 import { CategorySelect } from '@/components/shared/CategorySelect'
 import { WorkTypeSelect } from '@/components/shared/WorkTypeSelect'
-import { RecommendationCard } from '@/components/shared/RecommendationCard'
+import { JobRecommendationCard } from '@/components/shared/JobRecommendationCard'
 import { Footer } from '@/components/layout/Footer'
 import { MatchlineHero } from '@/components/landing/MatchlineHero'
 import { LandingCategoryCard, ExploreAllCategoriesCard } from '@/components/landing/LandingCategoryCard'
@@ -38,8 +38,8 @@ const SECTION_WRAP = 'mx-auto max-w-6xl px-4 sm:px-6 lg:px-8'
 
 /**
  * Fixed, illustrative example — not a live recommendation. Reused verbatim
- * with `RecommendationCard` (same component the authenticated worker/
- * employer recommendation pages use) so the demonstrated explanation is
+ * with `JobRecommendationCard` (same component the authenticated worker
+ * recommendation pages use) so the demonstrated explanation is
  * the real UI, only the data is fixed. Never fetched from
  * `/api/recommendations/*` — those endpoints require an authenticated
  * Worker/Employer and have no public/anonymous variant.
@@ -344,9 +344,9 @@ export function Landing() {
           {t('landing.explained.note')}
         </p>
         <div className="max-w-2xl">
-          <RecommendationCard
+          <JobRecommendationCard
             rank={1}
-            result={exampleMatch}
+            recommendation={exampleMatch}
             header={
               <div>
                 <p className="text-lg font-semibold text-text-primary">

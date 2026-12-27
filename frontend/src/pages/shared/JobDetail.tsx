@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/primitives/EmptyState'
 import { EmployerVerificationBadge } from '@/components/shared/EmployerVerificationBadge'
 import { SkillChipList } from '@/components/shared/SkillChipList'
 import { ApplyPanel } from '@/components/shared/ApplyPanel'
+import { CommuteConfirmationPanel } from '@/components/shared/CommuteConfirmationPanel'
 import { useFormatters } from '@/lib/useFormatters'
 import { textLanguage } from '@/i18n/language'
 import { categoryName, subcategoryName } from '@/i18n/taxonomy'
@@ -146,7 +147,7 @@ export function JobDetail() {
           </section>
         </div>
 
-        <aside className="w-full shrink-0 lg:w-72">
+        <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-72">
           <div className="rounded-md border border-text-secondary/10 bg-surface p-4 shadow-card">
             <h2 className="mb-2 text-lg font-semibold text-text-primary" lang={textLanguage(job.employer_name)}>
               {job.employer_name}
@@ -155,6 +156,7 @@ export function JobDetail() {
 
             <ApplyPanel job={job} />
           </div>
+          <CommuteConfirmationPanel key={job.id} jobId={job.id} />
         </aside>
       </div>
     </PageContainer>

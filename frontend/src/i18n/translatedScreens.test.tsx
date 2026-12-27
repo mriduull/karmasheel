@@ -10,12 +10,15 @@ import { routeConfig } from '@/routes/router'
 import { useAuthStore } from '@/state/authStore'
 import {
   buildApplicationFixture,
+  buildCommuteConfirmationFixture,
   buildEmployerJobFixture,
   buildEmployerProfileFixture,
   buildJobFixture,
   buildJobRecommendationFixture,
   buildOpportunityAdvisoryFixture,
   buildRatingSummaryFixture,
+  buildRoadRecommendationFixture,
+  buildUnknownCommuteFixture,
   buildWorkerCandidateFixture,
   buildWorkerProfileFixture,
   buildWorkerRecommendationFixture,
@@ -125,6 +128,7 @@ beforeEach(() => {
     get('jobs/5/candidates/', [buildWorkerCandidateFixture()]),
     get('jobs/', [job]),
     get('applications/', applications),
+    get('applications/commute-confirmations/', [buildCommuteConfirmationFixture({ commute: 'confirmed' })]),
     get('applications/ratings/summary/', buildRatingSummaryFixture()),
     get('profiles/worker/me/', buildWorkerProfileFixture()),
     get('profiles/employer/me/', buildEmployerProfileFixture({ verification_status: 'VERIFIED' })),
@@ -146,7 +150,7 @@ beforeEach(() => {
 
 /** Names, formats and stored skill names, whatever the language. */
 const SAME_IN_BOTH =
-  /Workforce Matching|Karmasheel|English|EN|NP|PDF|PAN\/VAT|JPG|PNG|WebP|MB|Enter|Google Gemini|Groq|ESCO|Latitude|Longitude|wiring ghar|wiring at house|House Wiring|Electrical Repair|\(Electrical\)|ghar wiring|demo_\w+|Kathmandu Home Services Pvt\. Ltd\.|CV|Simulate [\w ]+/g
+  /Workforce Matching|Karmasheel|English|EN|NP|PDF|PAN\/VAT|JPG|PNG|WebP|MB|Enter|Google Gemini|Groq|ESCO|Geoapify|Latitude|Longitude|wiring ghar|wiring at house|House Wiring|Electrical Repair|\(Electrical\)|ghar wiring|demo_\w+|Kathmandu Home Services Pvt\. Ltd\.|CV|Simulate [\w ]+/g
 
 /** Text and accessible names in Latin letters that are not marked as stored
  * data (`lang="en"`), which is how an untranslated string would look. */
@@ -202,6 +206,42 @@ describe('every screen in Nepali', () => {
     expect(untranslatedText(container)).toEqual([])
     // jsdom has no real window for the CV frame, which axe would try to enter.
     expect(await axe(container, { iframes: false })).toHaveNoViolations()
+  })
+
+  it.each(['/worker/recommendations', '/worker/opportunities'])('%s is so with road distances too', async (path) => {
+    const answer = {
+      ranking: 'limited',
+      not_checked: 2,
+      outside_radius: 1,
+      verified: [buildRoadRecommendationFixture()],
+      not_verified: [
+        buildRoadRecommendationFixture({ job: { id: 6 }, commute: buildUnknownCommuteFixture('no_route') }),
+        buildRoadRecommendationFixture({ job: { id: 7 }, commute: buildUnknownCommuteFixture('no_consent') }),
+      ],
+    }
+    server.use(
+      http.get(`${API_ROOT}/recommendations/jobs/`, () => HttpResponse.json(answer)),
+      http.get(`${API_ROOT}/recommendations/opportunities/`, () => HttpResponse.json({ ...answer, missing_skills: [] })),
+    )
+    await i18next.changeLanguage('ne')
+    const { container } = open(path, WORKER)
+    for (const button of await screen.findAllByRole('button', { name: 'किन मिल्यो?' })) {
+      await userEvent.click(button)
+    }
+    expect(untranslatedText(container)).toEqual([])
+    expect(await axe(container)).toHaveNoViolations()
+  })
+
+  it('shows the search by road distance in Nepali', async () => {
+    await i18next.changeLanguage('ne')
+    const { container } = open('/jobs', WORKER)
+    await userEvent.click(await screen.findByRole('button', { name: 'बाटोको दूरी हेरेर खोज्नुहोस्' }))
+    expect(untranslatedText(container)).toEqual([])
+    await userEvent.click(screen.getByLabelText('अर्को ठाउँ'))
+    await userEvent.click(screen.getByRole('button', { name: 'नक्सामा छान्नुहोस्' }))
+    await userEvent.click(screen.getByRole('button', { name: 'खोज्नुहोस्' }))
+    expect(untranslatedText(container)).toEqual([])
+    expect(await axe(container)).toHaveNoViolations()
   })
 
   it('leaves explanations without a known code as sent, marked as English', async () => {

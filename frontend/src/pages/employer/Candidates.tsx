@@ -16,9 +16,7 @@ import { StoredText } from '@/components/primitives/StoredText'
  * (jobs/views.py:JobCandidatesView, jobs/serializers.py:WorkerCandidateSerializer).
  * Deliberately distinct from Recommended Workers
  * (`/employer/jobs/:id/recommendations`): this list has no score, no
- * ranking, and is available to any employer regardless of verification
- * status (only `IsEmployer` is required, not `IsVerifiedEmployer`) — a
- * simple pre-filter, not the final ranked comparison.
+ * ranking and no distance — a simple pre-filter, not the final ranked comparison.
  */
 export function EmployerCandidates() {
   const { t } = useTranslation()

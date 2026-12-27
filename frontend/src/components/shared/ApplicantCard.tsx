@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { ApplicationStatusChip } from './ApplicationStatusChip'
 import { ApplicationTransitionActions } from './ApplicationTransitionActions'
+import { EmployerCommuteLabel } from './EmployerCommuteLabel'
 import { RateEngagementButton } from './RateEngagementButton'
 import type { Application } from '@/types/application'
 import { StoredText } from '@/components/primitives/StoredText'
@@ -30,6 +31,7 @@ export function ApplicantCard({ application, jobId }: ApplicantCardProps) {
         <p className="text-sm text-text-secondary">
           {t('applications.applied', { date: format.dateTime(application.created_at) })}
         </p>
+        <EmployerCommuteLabel commute={application.commute} />
         {application.worker_note && (
           <p className="text-sm text-text-secondary">
             {t('applications.workerNote', { note: application.worker_note })}

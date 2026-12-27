@@ -3,6 +3,7 @@ import type { EmployerJobPost, PublicJobPost, WorkerCandidate } from '@/types/jo
 import type { WorkerProfile } from '@/types/profile'
 import type { EmployerProfile } from '@/types/employer'
 import type { Application } from '@/types/application'
+import type { Commute, CommuteConfirmation, CommuteConsent } from '@/types/commute'
 import type {
   JobRecommendation,
   MissingSkillAdvisory,
@@ -10,6 +11,7 @@ import type {
   RecommendationResultBase,
   RecommendedJobSummary,
   RecommendedWorkerSummary,
+  RoadJobRecommendation,
   WorkerRecommendation,
 } from '@/types/recommendation'
 import type { Rating, RatingSummary } from '@/types/rating'
@@ -84,6 +86,7 @@ export function buildWorkerProfileFixture(overrides: Partial<WorkerProfile> = {}
     is_available: true,
     expected_wage: '1200.00',
     preferred_travel_radius_km: 15,
+    transport_preference: 'unspecified',
     skills: [{ id: 2, name: 'House Wiring', subcategory: 'Electrical' }],
     skill_matches: [],
     unmatched_terms: [],
@@ -215,6 +218,104 @@ export function buildJobRecommendationFixture(
   }
 }
 
+export function buildCommuteFixture(overrides: Partial<Commute> = {}): Commute {
+  return {
+    state: 'verified',
+    mode: 'motorcycle',
+    confidence: 'normal',
+    radius: 'inside',
+    distance_km: 4.2,
+    duration_minutes: 13,
+    ...overrides,
+  }
+}
+
+/** The API sends null, never 0, for everything that is not known. */
+export const buildUnknownCommuteFixture = (state: string, mode = 'motorcycle'): Commute => ({
+  state,
+  mode,
+  confidence: null,
+  radius: null,
+  distance_km: null,
+  duration_minutes: null,
+})
+
+type RoadJobRecommendationOverrides = Partial<Omit<RoadJobRecommendation, 'job'>> & {
+  job?: Partial<RecommendedJobSummary>
+}
+
+/** recommendations/serializers.py:RoadJobRecommendationSerializer */
+export function buildRoadRecommendationFixture(
+  overrides: RoadJobRecommendationOverrides = {},
+): RoadJobRecommendation {
+  const { job, ...rest } = overrides
+  const old = buildJobRecommendationFixture({ job })
+  const isKnown = (rest.commute?.state ?? 'verified') === 'verified'
+  return {
+    job: old.job,
+    commute: buildCommuteFixture(),
+    score_basis: isKnown ? 'with_commute' : 'without_commute',
+    final_score: isKnown ? 91.4 : null,
+    score_without_commute: 88.2,
+    score_range: isKnown ? [91.4, 91.4] : [70.6, 95.6],
+    skill: old.skill,
+    experience_score: 100,
+    wage_compatibility_score: 100,
+    distance_score: isKnown ? 79 : null,
+    travel_radius_compatibility_score: isKnown ? 100 : null,
+    availability_preference_score: isKnown ? 100 : null,
+    reliability_verification_score: 84,
+    reliability_sub_scores: old.reliability_sub_scores,
+    employer_side_suitability: 94.67,
+    worker_side_suitability: 91.12,
+    reciprocal_preference_score: 93.25,
+    reasons: ['Matches 2 of 2 required skills.'],
+    warnings: [],
+    reason_codes: [{ code: 'match_required_skills', params: { matched: 2, total: 2 } }],
+    warning_codes: [],
+    ...rest,
+  }
+}
+
+/** profiles/views.py:CommuteConsentView */
+export function buildCommuteConsentFixture(overrides: Partial<CommuteConsent> = {}): CommuteConsent {
+  return {
+    granted: false,
+    granted_policy_version: null,
+    granted_at: null,
+    withdrawn_at: null,
+    current_policy_version: 3,
+    notice: 'If you agree, approximate locations are sent to Geoapify.',
+    notice_code: { code: 'commute_consent_notice', params: {} },
+    ...overrides,
+  }
+}
+
+/** applications/serializers.py:CommuteConfirmationSerializer */
+export function buildCommuteConfirmationFixture(
+  overrides: Partial<CommuteConfirmation> = {},
+): CommuteConfirmation {
+  const isConfirmed = overrides.commute === 'confirmed'
+  return {
+    job: 5,
+    job_title: 'House Wiring for New Apartment Block',
+    employer_name: 'Kathmandu Home Services Pvt. Ltd.',
+    commute: 'not_confirmed',
+    confirmed_at: isConfirmed ? '2026-07-22T12:00:00Z' : null,
+    workplace_changed: false,
+    can_confirm: true,
+    workplace: { employer: 4, address: 'Baneshwor, Kathmandu', latitude: '27.693800', longitude: '85.335500' },
+    message: isConfirmed ? 'You have confirmed.' : 'You have not confirmed.',
+    message_code: {
+      code: isConfirmed ? 'commute_confirmation_active' : 'commute_confirmation_none',
+      params: {},
+    },
+    notice: 'The employer sees only that you confirmed it.',
+    notice_code: { code: 'commute_confirmation_notice', params: {} },
+    ...overrides,
+  }
+}
+
 type WorkerRecommendationOverrides = Partial<Omit<WorkerRecommendation, 'worker'>> & {
   worker?: Partial<RecommendedWorkerSummary>
 }
@@ -223,15 +324,21 @@ export function buildWorkerRecommendationFixture(
   overrides: WorkerRecommendationOverrides = {},
 ): WorkerRecommendation {
   const { worker: workerOverrides, ...resultOverrides } = overrides
+  const { skill, reciprocal_preference_score } = buildRecommendationResultBaseFixture()
   return {
-    ...buildRecommendationResultBaseFixture({
-      ...resultOverrides,
-      reliability_sub_scores: {
-        contact_verified: true,
-        profile_completeness: 100,
-        ...resultOverrides.reliability_sub_scores,
-      },
-    }),
+    non_commute_compatibility: 97.79,
+    commute: 'not_confirmed',
+    skill,
+    experience_score: 100,
+    wage_compatibility_score: 100,
+    reliability_verification_score: 84,
+    reliability_sub_scores: { contact_verified: true, profile_completeness: 100 },
+    employer_side_suitability: 94.67,
+    worker_side_suitability: 91.12,
+    reciprocal_preference_score,
+    reasons: ['Matches 2 of 2 required skills.', 'Meets the required experience.', 'Available for work.'],
+    warnings: [],
+    ...resultOverrides,
     worker: {
       id: 3,
       username: 'demo_worker_electrician',
@@ -239,7 +346,6 @@ export function buildWorkerRecommendationFixture(
       experience_years: 6,
       is_available: true,
       expected_wage: '1200.00',
-      preferred_travel_radius_km: 15,
       skills: [{ id: 2, name: 'House Wiring', subcategory: 'Electrical' }],
       ...workerOverrides,
     },
@@ -293,7 +399,6 @@ export function buildWorkerCandidateFixture(overrides: Partial<WorkerCandidate> 
     experience_years: 6,
     is_available: true,
     expected_wage: '1200.00',
-    preferred_travel_radius_km: 15,
     skills: [{ id: 2, name: 'House Wiring', subcategory: 'Electrical' }],
     ...overrides,
   }

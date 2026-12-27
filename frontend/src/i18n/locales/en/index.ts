@@ -2,6 +2,7 @@ import { applications } from './applications'
 import { assistant } from './assistant'
 import { auth } from './auth'
 import { common } from './common'
+import { commute } from './commute'
 import { cv } from './cv'
 import { dashboard } from './dashboard'
 import { errors } from './errors'
@@ -24,6 +25,7 @@ export const en = {
   auth,
   applications,
   assistant,
+  commute,
   cv,
   dashboard,
   errors,

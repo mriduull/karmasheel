@@ -1,6 +1,11 @@
 import { apiFetch } from '@/api/client'
 import type { ApiList } from '@/types/api'
-import type { JobRecommendation, OpportunityAdvisory, WorkerRecommendation } from '@/types/recommendation'
+import type {
+  JobRecommendations,
+  OpportunityAdvisory,
+  RoadOpportunityAdvisory,
+  WorkerRecommendation,
+} from '@/types/recommendation'
 
 /**
  * GET /api/recommendations/jobs/?limit= — ranked, explained job
@@ -10,10 +15,11 @@ import type { JobRecommendation, OpportunityAdvisory, WorkerRecommendation } fro
  * default (`RECOMMENDATION_SETTINGS.DEFAULT_RESULT_LIMIT`) rather than the
  * frontend guessing or duplicating that number. 404s if the worker has no
  * profile yet (structurally shouldn't happen — registration auto-creates one).
+ * A list is the old format, an object with `ranking` the one with road distances.
  */
-export function fetchWorkerJobRecommendations(limit?: number): Promise<ApiList<JobRecommendation>> {
+export function fetchWorkerJobRecommendations(limit?: number): Promise<JobRecommendations> {
   const query = limit !== undefined ? `?limit=${limit}` : ''
-  return apiFetch<ApiList<JobRecommendation>>(`/recommendations/jobs/${query}`)
+  return apiFetch<JobRecommendations>(`/recommendations/jobs/${query}`)
 }
 
 /**
@@ -36,8 +42,8 @@ export function fetchJobWorkerRecommendations(
  * GET /api/recommendations/opportunities/ — near-miss jobs plus ranked
  * missing-skill suggestions for the authenticated Worker's own profile
  * (recommendations/views.py:OpportunityAdvisoryView). Not a paginated or
- * bare-array response — a single object with two arrays inside it.
+ * bare-array response — a single object. `ranking` is in it only with road distances.
  */
-export function fetchOpportunityAdvisory(): Promise<OpportunityAdvisory> {
-  return apiFetch<OpportunityAdvisory>('/recommendations/opportunities/')
+export function fetchOpportunityAdvisory(): Promise<OpportunityAdvisory | RoadOpportunityAdvisory> {
+  return apiFetch<OpportunityAdvisory | RoadOpportunityAdvisory>('/recommendations/opportunities/')
 }

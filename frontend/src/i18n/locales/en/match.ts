@@ -12,6 +12,7 @@ export const match = {
   },
   outOf100: 'out of 100 match',
   kmAway: '{{distance}} km away',
+  straightLine: '{{distance}} km away in a straight line',
   distanceUnknown: 'Distance unknown',
   why: 'Why this match?',
   hideDetails: 'Hide details',

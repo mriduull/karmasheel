@@ -10,13 +10,15 @@ import { SkeletonCard } from '@/components/primitives/SkeletonCard'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { EmptyState } from '@/components/primitives/EmptyState'
 import { RecommendationCard } from '@/components/shared/RecommendationCard'
+import { EmployerCommuteLabel } from '@/components/shared/EmployerCommuteLabel'
 import { SkillChipList } from '@/components/shared/SkillChipList'
 import { ApplicationStatusChip } from '@/components/shared/ApplicationStatusChip'
 import { StoredText } from '@/components/primitives/StoredText'
 
 /**
  * `GET /api/recommendations/jobs/<job_id>/workers/` — ranked, explained
- * worker candidates for one of the requesting Employer's own jobs
+ * worker candidates for one of the requesting Employer's own jobs. The score leaves
+ * out the way to work, and nothing here tells where a worker lives
  * (recommendations/views.py:JobWorkerRecommendationsView). Route is guarded
  * by `RequireVerifiedEmployer` (router.tsx) so an unverified employer never
  * reaches this component; the 403 branch below is a defensive fallback for
@@ -85,6 +87,15 @@ export function EmployerRecommendations() {
                   key={recommendation.worker.id}
                   rank={index + 1}
                   result={recommendation}
+                  score={recommendation.non_commute_compatibility}
+                  leavesOut="travel"
+                  scores={[
+                    { label: t('match.score.skills'), score: recommendation.skill.skill_score },
+                    { label: t('match.score.experience'), score: recommendation.experience_score },
+                    { label: t('commute.score.wage'), score: recommendation.wage_compatibility_score },
+                    { label: t('match.score.trust'), score: recommendation.reliability_verification_score },
+                  ]}
+                  travel={<EmployerCommuteLabel commute={recommendation.commute} />}
                   header={
                     <div>
                       <p className="text-lg font-semibold text-text-primary [overflow-wrap:anywhere]">

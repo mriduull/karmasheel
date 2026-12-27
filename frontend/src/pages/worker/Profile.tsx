@@ -10,6 +10,7 @@ import { useSkillLabels } from '@/hooks/useSkillLabels'
 import { skillPath, skillSubcategory, taxonomyName } from '@/i18n/taxonomy'
 import { ApiError, failureMessage, toBannerMessage, toFieldErrors } from '@/api/errors'
 import { useWorkerProfile, WORKER_PROFILE_QUERY_KEY } from '@/hooks/useWorkerProfile'
+import { useForgetMatches } from '@/hooks/useForgetMatches'
 import { WORKER_JOB_RECOMMENDATIONS_QUERY_KEY } from '@/hooks/useWorkerJobRecommendations'
 import { OPPORTUNITY_ADVISORY_QUERY_KEY } from '@/hooks/useOpportunityAdvisory'
 import {
@@ -36,6 +37,7 @@ import { SkillChipInput, type SkillChipInputHandle } from '@/components/shared/S
 import { SubmittedReviewNotice, UnmatchedTermNotice } from '@/components/shared/UnmatchedTermNotice'
 import { ManualSkillPicker } from '@/components/shared/ManualSkillPicker'
 import { SkillMatchReview } from '@/components/shared/SkillMatchReview'
+import { CommuteConsentSection, TransportSection } from './CommuteSections'
 import { MAX_SKILL_PHRASES, SkillChoices, WorkerSkillSuggestions } from './WorkerSkillSuggestions'
 import { LocationPicker } from '@/components/shared/LocationPicker'
 import { ProfilePhotoUpload } from '@/components/shared/ProfilePhotoUpload'
@@ -47,7 +49,7 @@ import { textLanguage } from '@/i18n/language'
 import { fieldErrorText } from '@/i18n/messages'
 
 /**
- * Four independently-PATCHable sections, matching the design spec's
+ * Independently-PATCHable sections, matching the design spec's
  * progressive-disclosure pattern AND the verified backend behavior:
  * `WorkerProfileSerializer.update` is a true partial update — any field
  * left out of a given PATCH body is untouched, including `skill_input`
@@ -84,6 +86,8 @@ export function WorkerProfile() {
           <PhotoSection profile={profileQuery.data} />
           <BasicsSection profile={profileQuery.data} />
           <LocationSection profile={profileQuery.data} />
+          <TransportSection profile={profileQuery.data} />
+          <CommuteConsentSection profile={profileQuery.data} />
           <SkillsSection profile={profileQuery.data} />
           <AvailabilitySection profile={profileQuery.data} />
         </div>
@@ -171,6 +175,7 @@ function BasicsSection({ profile }: { profile: WorkerProfile }) {
 function LocationSection({ profile }: { profile: WorkerProfile }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const forgetMatches = useForgetMatches()
   const [isSaved, setIsSaved] = useState(false)
   const [formError, setFormError] = useState<LocalizedText | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -225,6 +230,7 @@ function LocationSection({ profile }: { profile: WorkerProfile }) {
     } catch (error) {
       setFormError({ text: (t) => failureMessage(error, t) })
     } finally {
+      forgetMatches()
       setIsSubmitting(false)
     }
   }
@@ -848,6 +854,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
 function AvailabilitySection({ profile }: { profile: WorkerProfile }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const forgetMatches = useForgetMatches()
   const [isSaved, setIsSaved] = useState(false)
   const [formError, setFormError] = useState<LocalizedText | null>(null)
 
@@ -892,6 +899,8 @@ function AvailabilitySection({ profile }: { profile: WorkerProfile }) {
       } else {
         setFormError({ text: (t) => t('errors.generic') })
       }
+    } finally {
+      forgetMatches()
     }
   }
 

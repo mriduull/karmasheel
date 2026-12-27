@@ -81,6 +81,33 @@ change every use of it there. How the files work: [LOCALIZATION.md](LOCALIZATION
 | How much was checked (`commute_ranking_...`, 4 texts) | केही काम मात्र हेरियो | | |
 | Distance search refused or off (`query_distance_needs_profile`, `road_browse_off`) | अहिले बाटोको दूरी हेरेर काम खोज्न मिल्दैन | | |
 | Among the jobs checked (`advisory_learn_skill_checked`) | हेरिएका काममध्ये | | |
+| By road | बाटो हुँदै ... किमि | Is it clear that this follows the roads and is not a straight line? | |
+| about N minutes without traffic | जाम नहुँदा करिब ... मिनेट | Clear that it is only an estimate? | |
+| Away in a straight line | सिधा नाप्दा ... किमि टाढा | Is सिधा नाप्दा understood as different from बाटो हुँदै? | |
+| Road distance known / not known (groups) | बाटोको दूरी थाहा भएका काम / थाहा नभएका काम | Clear that the second group is not worse? | |
+| Less exact distance; close to the limit | दूरी अलि फरक हुन सक्छ / दूरीको छेउछाउमै पर्छ |  | |
+| Jobs not checked; jobs farther than chosen | दूरी नहेरिएका काम / छानेको दूरीभन्दा टाढाका काम |  | |
+| out of 100, distance not counted / travel not counted | 100 मा, दूरी नजोडी / 100 मा, आउजाउ नजोडी | Clear that something is left out of the number? | |
+| Mutual fit, travel not counted | यसमा आउजाउ जोडिएको छैन |  | |
+| How you travel | काममा केमा जानुहुन्छ | Natural for walking too? | |
+| On foot / bicycle / motorcycle or scooter / car / public transport | हिँडेर / साइकलमा / मोटरसाइकल वा स्कुटरमा / कारमा / बस वा अरू सार्वजनिक सवारीमा |  | |
+| **Consent:** I agree / Withdraw my agreement | म सहमत छु / सहमति फिर्ता लिनुहोस् | Is सहमति familiar enough? People decide by these words | |
+| **Consent status:** agreed, not agreed, withdrawn, notice changed | सहमति दिनुभएको छ / दिनुभएको छैन / फिर्ता लिनुभयो / जानकारी बदलिएको छ | Read all texts under `consent` in `commute.ts` | |
+| Consent is only for the saved location | यो प्रोफाइलमा सेभ गरेको ठाउँका लागि मात्र हो | Clear that searching from another place is asked for separately? | |
+| Search by road distance | बाटोको दूरी हेरेर खोज्नुहोस् | Short enough for a button? | |
+| My saved location / Another place | प्रोफाइलमा सेभ गरेको ठाउँ / अर्को ठाउँ |  | |
+| Used only for this search | यही खोजीका लागि मात्र हो |  | |
+| The map comes from an outside company | नक्सा बाहिरी कम्पनीबाट आउँछ | Clear what the company can see? | |
+| Not filtered by distance; road distances failed | दूरी हेरेर छानिएको होइन / बाटोको दूरी निकाल्न सकिएन | Clear that the list below is not the result of the search? | |
+| Travel to this workplace; your travel confirmations | यो ठाउँमा आउजाउ / तपाईंले आउजाउ गर्न सक्छु भनेका काम |  | |
+| May change once the road distance is known | बाटोको दूरी थाहा भएपछि यो बदलिन सक्छ |  | |
+| Saved location, for how far jobs are (`profile.worker.locationHint`); of an employer (`profile.employer.locationHint`) | राख्दा काम कति टाढा छ, निकाल्न सजिलो हुन्छ / राख्दा प्रोफाइल पूरा हुन्छ | Changed | |
+| Location not found or not offered by the browser (`jobs.filter`) | नक्सामा ठाउँ छान्नुहोस्, वा सबै काम हेर्नुहोस् | Changed | |
+
+The texts of the pages for road distances and confirmations are all in `frontend/src/i18n/locales/ne/commute.ts`. **All
+of them are drafts**, not only those listed above. So are the texts changed in the same phase in `jobs.ts`,
+`landing.ts`, `match.ts`, `profile.ts` and `recommendations.ts`, where distance is no longer promised for
+employers or for the ordinary list. In the two notices about places, only the digits were changed to 100 and 1.
 
 In the administration (all texts: `backend/locale/ne/LC_MESSAGES/django.po`, about
 480, and `djangojs.po`, about 75; **all are drafts**):

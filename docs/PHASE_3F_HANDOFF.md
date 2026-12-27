@@ -1,6 +1,7 @@
 # Phase 3F handoff: road distances in the frontend
 
-What the backend offers, for the bilingual frontend. No page has been changed yet. The rules and
+What the backend offers, for the bilingual frontend. **The pages were adapted in Phase 3F (section 14)**, so what
+is called "today" below is the state before. The rules and
 reasons are in [ROAD_MATCHING_INTEGRATION.md](ROAD_MATCHING_INTEGRATION.md), and operations in
 [ROAD_ROUTING_ROLLOUT.md](ROAD_ROUTING_ROLLOUT.md).
 
@@ -274,3 +275,25 @@ an unknown commute; no coordinate in any URL; nothing sent before a button is pr
 **With the flag off, and with the backend unreachable:** the page says that road distances are not available; the list shown is not filtered by distance, also
 for a signed-in worker with a saved location and radius; no request has `latitude` or `longitude` in its URL; no list that
 answers `max_distance_km` is shown; no straight line appears as a road distance.
+
+## 14. As built in Phase 3F
+
+| Part | Where in `frontend/src` |
+|---|---|
+| Format of an answer, texts of states and rankings | `lib/commute.ts`, `types/commute.ts` |
+| Distance, both groups, coverage, attribution | `components/shared/RoadDistance.tsx`, `RoadGroups.tsx` |
+| A job in either format; the card itself knows no format | `JobRecommendationCard.tsx`, `RecommendationCard.tsx` |
+| Way of travelling, consent | `pages/worker/CommuteSections.tsx` |
+| Search by road distance | `RoadSearchPanel.tsx`, `pages/shared/JobBrowse.tsx` |
+| Confirmation of workers, what employers see | `CommuteConfirmationPanel.tsx`, `CommuteConfirmationList.tsx`, `EmployerCommuteLabel.tsx` |
+| Texts of the pages | `i18n/locales/{en,ne}/commute.ts` |
+
+- **A search by distance is sent once per press.** It is not a cached query: nothing repeats it, and the place is only in the memory of the open page.
+  Choosing another category or type of work ends its result and shows all jobs; searching again needs another press.
+- **A list that answers `max_distance_km` is refused in `browseJobsFromHome`,** before a page can see it. The ordinary list has no token and no distance.
+- **The map for one search does not look up the address of the point,** because that would send the exact place. The map itself and typing in its
+  search field still contact Geoapify or OpenStreetMap, which the page says. The pickers of the profile and of jobs are unchanged.
+- **Changing the place, way of travelling, radius or consent drops** recommendations and advice that were loaded before.
+- Recommendations and advice are not repeated automatically after an error, because each can cause lookups.
+- **With the flag off** the search by road distance is still offered, because nothing tells the flag. It then says that it is not available.
+- The example on the start page is in the old format, with a distance in a straight line. Change it when road distances are switched on.

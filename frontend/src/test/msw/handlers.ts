@@ -1,5 +1,9 @@
 import { http, HttpResponse } from 'msw'
-import { buildEmployerProfileFixture } from '@/test/fixtures'
+import {
+  buildCommuteConfirmationFixture,
+  buildCommuteConsentFixture,
+  buildEmployerProfileFixture,
+} from '@/test/fixtures'
 
 export const API_ROOT = `${import.meta.env.VITE_API_BASE_URL}/api`
 
@@ -37,4 +41,12 @@ export const handlers = [
   // default; tests that do (Dashboard, Jobs, EmployerLayout, etc.) already
   // override it per-scenario via `server.use(...)`, which always wins.
   http.get(`${API_ROOT}/profiles/employer/me/`, () => HttpResponse.json(buildEmployerProfileFixture())),
+  // Default: a worker who has neither agreed to road distances nor confirmed a commute.
+  http.get(`${API_ROOT}/profiles/worker/me/commute-consent/`, () =>
+    HttpResponse.json(buildCommuteConsentFixture()),
+  ),
+  http.get(`${API_ROOT}/jobs/:id/commute-confirmation/`, ({ params }) =>
+    HttpResponse.json(buildCommuteConfirmationFixture({ job: Number(params.id) })),
+  ),
+  http.get(`${API_ROOT}/applications/commute-confirmations/`, () => HttpResponse.json([])),
 ]

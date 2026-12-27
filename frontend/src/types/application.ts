@@ -1,3 +1,5 @@
+import type { EmployerCommute } from './commute'
+
 /** applications/models.py:Application.Status — the complete, real set.
  * Never invent additional values. */
 export type ApplicationStatus =
@@ -26,6 +28,8 @@ export interface Application {
   status: ApplicationStatus
   worker_note: string
   employer_note: string
+  /** Only for the employer of the job. If it is missing, nothing may be shown. */
+  commute?: EmployerCommute
   created_at: string
   updated_at: string
 }

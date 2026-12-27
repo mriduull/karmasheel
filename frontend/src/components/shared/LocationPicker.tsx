@@ -70,6 +70,9 @@ interface LocationPickerProps {
   /** Parent-form validation message (e.g. "Location is required"). */
   error?: string
   mapHeightClassName?: string
+  /** For a place that is used once and not saved: its exact point is not sent to the
+   * address lookup, and the caller offers the current location itself. */
+  forOneSearch?: boolean
 }
 
 /**
@@ -87,6 +90,7 @@ export function LocationPicker({
   disabled = false,
   error,
   mapHeightClassName = 'h-64 sm:h-80',
+  forOneSearch = false,
 }: LocationPickerProps) {
   const { t, i18n } = useTranslation()
   const geolocation = useGeolocation()
@@ -134,6 +138,11 @@ export function LocationPicker({
       const latitude = normalizeCoordinate(rawLatitude)
       const longitude = normalizeCoordinate(rawLongitude)
       reverseAbortRef.current?.abort()
+      if (forOneSearch) {
+        onChange({ address: MAP_POINT_ADDRESS, latitude, longitude, placeId: null })
+        setAnnouncement({ text: (t) => t('location.selected') })
+        return
+      }
       const controller = new AbortController()
       reverseAbortRef.current = controller
 
@@ -159,7 +168,7 @@ export function LocationPicker({
           if (!controller.signal.aborted) setIsReverseGeocoding(false)
         })
     },
-    [onChange, value?.address],
+    [forOneSearch, onChange, value?.address],
   )
 
   // --- map click -----------------------------------------------------
@@ -373,16 +382,18 @@ export function LocationPicker({
             </ul>
           )}
 
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={geolocation.request}
-            isLoading={geolocation.status === 'loading'}
-            className="self-start"
-          >
-            <LocateFixed size={18} aria-hidden="true" />
-            {t('location.useCurrent')}
-          </Button>
+          {!forOneSearch && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={geolocation.request}
+              isLoading={geolocation.status === 'loading'}
+              className="self-start"
+            >
+              <LocateFixed size={18} aria-hidden="true" />
+              {t('location.useCurrent')}
+            </Button>
+          )}
 
           {(geolocation.status === 'denied' ||
             geolocation.status === 'error' ||

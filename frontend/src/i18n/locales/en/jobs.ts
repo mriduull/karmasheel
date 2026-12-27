@@ -15,26 +15,18 @@ export const jobs = {
   browse: {
     title: 'Browse Jobs',
     emptyTitle: 'No jobs match your filters yet',
-    emptyBody: 'Try a different category, work type, or a wider distance.',
+    emptyBody: 'Try a different category or work type.',
     clearFilters: 'Clear filters',
   },
   filter: {
     subcategory: 'Subcategory',
     allSubcategories: 'All subcategories',
     categoryFirst: 'Select a category first',
-    distance: 'Distance',
-    useLocation: 'Use my location',
-    updateLocation: 'Update my location',
-    maximumDistance: 'Maximum distance',
-    anyDistance: 'Any distance',
     within: 'Within {{km}} km',
-    locationFound: 'Location found — choose a distance to filter jobs. Used only for this search, not saved.',
-    locationFoundWithin:
-      'Location found — showing jobs within {{km}} km. Used only for this search, not saved.',
     locationDenied: 'Location permission is blocked. Allow it in your browser settings, then try again.',
-    locationError: "We couldn't get your location — you can still browse without distance filtering.",
+    locationError: "We couldn't get your location — choose a place on the map, or look at all jobs.",
     locationUnsupported:
-      "Your browser doesn't support location — you can still browse without distance filtering.",
+      "Your browser doesn't support location — choose a place on the map, or look at all jobs.",
   },
   detail: {
     back: 'Back to Browse',

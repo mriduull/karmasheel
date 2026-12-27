@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildJobBrowseSearchParams } from './jobs'
+import { buildJobBrowseSearchParams, type JobBrowseFilters } from './jobs'
 
 describe('buildJobBrowseSearchParams', () => {
   it('builds an empty query string with no filters', () => {
@@ -14,36 +14,9 @@ describe('buildJobBrowseSearchParams', () => {
     expect(params.get('work_type')).toBe('CONTRACT')
   })
 
-  it('never sends latitude/longitude alone — the backend 400s otherwise', () => {
-    const params = buildJobBrowseSearchParams({ latitude: 27.7, maxDistanceKm: 10 })
+  it('has no way to put a place or a distance in the URL', () => {
+    const params = buildJobBrowseSearchParams({ latitude: 27.7, longitude: 85.3, maxDistanceKm: 20 } as JobBrowseFilters)
 
-    expect(params.has('latitude')).toBe(false)
-    expect(params.has('longitude')).toBe(false)
-    expect(params.has('max_distance_km')).toBe(false)
-  })
-
-  it('sends latitude and longitude together', () => {
-    const params = buildJobBrowseSearchParams({ latitude: 27.7, longitude: 85.3 })
-
-    expect(params.get('latitude')).toBe('27.7')
-    expect(params.get('longitude')).toBe('85.3')
-    expect(params.has('max_distance_km')).toBe(false)
-  })
-
-  it('only sends max_distance_km alongside a coordinate pair', () => {
-    const params = buildJobBrowseSearchParams({
-      latitude: 27.7,
-      longitude: 85.3,
-      maxDistanceKm: 20,
-    })
-
-    expect(params.get('latitude')).toBe('27.7')
-    expect(params.get('longitude')).toBe('85.3')
-    expect(params.get('max_distance_km')).toBe('20')
-  })
-
-  it('drops max_distance_km entirely when no coordinates are supplied, even if given', () => {
-    const params = buildJobBrowseSearchParams({ maxDistanceKm: 20 })
     expect(params.toString()).toBe('')
   })
 })

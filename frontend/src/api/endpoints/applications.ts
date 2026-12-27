@@ -5,6 +5,7 @@ import type {
   ApplicationCreatePayload,
   ApplicationStatusUpdatePayload,
 } from '@/types/application'
+import type { CommuteConfirmation, Workplace } from '@/types/commute'
 import type { Rating, RatingCreatePayload, RatingSummary } from '@/types/rating'
 
 /** GET /api/applications/ — the authenticated Worker's own application
@@ -43,6 +44,30 @@ export function updateApplicationStatus(
  */
 export function fetchJobApplications(jobId: number | string): Promise<ApiList<Application>> {
   return apiFetch<ApiList<Application>>(`/jobs/${jobId}/applications/`)
+}
+
+const confirmationPath = (jobId: number | string) => `/jobs/${jobId}/commute-confirmation/`
+
+/** GET /api/jobs/<id>/commute-confirmation/ — whether the worker has told this employer
+ * that they can travel to this workplace. 404 for a job they cannot see. */
+export function fetchCommuteConfirmation(jobId: number | string): Promise<CommuteConfirmation> {
+  return apiFetch<CommuteConfirmation>(confirmationPath(jobId))
+}
+
+/** `workplace` must be the one that was on the page, unchanged: 409 if the job has
+ * another by now. Never send it again without showing the new one. */
+export function confirmCommute(jobId: number | string, workplace: Workplace): Promise<CommuteConfirmation> {
+  return apiFetch<CommuteConfirmation>(confirmationPath(jobId), { method: 'POST', body: { workplace } })
+}
+
+export function withdrawCommuteConfirmation(jobId: number | string): Promise<void> {
+  return apiFetch<void>(confirmationPath(jobId), { method: 'DELETE' })
+}
+
+/** GET /api/applications/commute-confirmations/ — all that were not withdrawn, also
+ * those of jobs without an application. */
+export function fetchCommuteConfirmations(): Promise<ApiList<CommuteConfirmation>> {
+  return apiFetch<ApiList<CommuteConfirmation>>('/applications/commute-confirmations/')
 }
 
 /** GET /api/applications/<id>/rating/ — 0, 1, or 2 `Rating` entries for one

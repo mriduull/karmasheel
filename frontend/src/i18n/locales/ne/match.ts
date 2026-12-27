@@ -14,6 +14,7 @@ export const match: Translation<typeof en.match> = {
   },
   outOf100: '100 मा कति मिल्छ',
   kmAway: '{{distance}} किमि टाढा',
+  straightLine: 'सिधा नाप्दा {{distance}} किमि टाढा',
   distanceUnknown: 'दूरी थाहा छैन',
   why: 'किन मिल्यो?',
   hideDetails: 'विवरण लुकाउनुहोस्',

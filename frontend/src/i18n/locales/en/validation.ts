@@ -13,7 +13,7 @@ export const validation = {
   experienceRequired: 'Years of experience is required.',
   experienceWhole: 'Enter a whole number, zero or more.',
   expectedWageNegative: 'Expected wage must be zero or more.',
-  travelRadiusWhole: 'Preferred travel radius must be a whole number, zero or more.',
+  travelRadiusWhole: 'How far you can travel must be a whole number, zero or more.',
   skillRequired: 'Enter a skill.',
   skillLetters: 'Enter a skill containing at least one letter.',
   skillAlreadyAdded: 'You already added that skill.',

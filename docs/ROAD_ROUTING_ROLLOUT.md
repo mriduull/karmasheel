@@ -8,7 +8,8 @@ Render or with real workers. First follow [INTEGRATION_ROLLOUT.md](INTEGRATION_R
 | Area | Open | Blocks |
 |---|---|---|
 | Backend | nothing known | - |
-| Frontend | Phase 3F ([PHASE_3F_HANDOFF.md](PHASE_3F_HANDOFF.md)) | **any** release of this branch, also with the flags off: the employer pages need it |
+| Frontend | built in Phase 3F ([PHASE_3F_HANDOFF.md](PHASE_3F_HANDOFF.md)); still to be verified, and tried together with the real backend (Phase 3G) | **any** release of this branch, also with the flags off: the employer pages need it |
+| Recovery | Phase 3G: a tool to reconcile a restored database, a rehearsal and a check in operation ("Going back", section 4). None exists | **any** release |
 | Deployment | proxy count, routing key, cache secret, pruning, all below | switching routing on |
 | People | review of the Nepali texts, billing comparison, wording of the attribution | switching routing on for real workers |
 
@@ -173,7 +174,7 @@ photos no longer match their files. Some losses are worse than missing rows:
 |---|---|
 | withdrawal of a consent | **the consent counts again** |
 | withdrawal of a confirmation, or its end after a job moved | **employers see it again** |
-| deleted accounts, removed locations | they are back |
+| deleted accounts, removed locations | **they are back: employers see the worker again, and the place is used for matching again** |
 | ended sessions | old refresh tokens can work again until they expire |
 | routing requests | the ledger counts too few credits, so more than the limit can be spent |
 
@@ -184,15 +185,34 @@ photos no longer match their files. Some losses are worse than missing rows:
 3. Restore the backup into a **new, empty** database. Do not overwrite the damaged one. Compare the counts.
 4. Bring its schema forward with `migrate`, to that of an accepted compatible release. Never fit the code to an old backup by
    starting `bd88f48`.
-5. Carry over the later writes that can be read, **first of all withdrawals, deletions and removed locations**. This needs a reviewed
-   script; none exists.
-6. If withdrawals cannot be carried over with certainty, assume that they happened: raise `POLICY_VERSION`, so that all are asked again,
-   and delete the confirmations in the restored database, so that workers can confirm again.
+5. **Reconcile the later writes, first of all withdrawals, deleted accounts and removed or changed locations.** This needs a
+   reviewed script; none exists.
+   - **Deleted accounts:** find each account that was deleted after the backup, and delete it again or suppress it: it cannot log in, and
+     no page, list, recommendation or answer shows it.
+   - **Removed locations:** find each location that was removed or changed after the backup, and remove the restored one or suppress it: it
+     is not shown, not used for matching and not sent to Geoapify.
+   - Sources are the damaged database, a later backup, and records of deletions and removals outside the database. The application keeps no such
+     record today. A row that is missing in a damaged table does not prove a deletion, and a row that is there does not prove that nothing was removed.
+6. If withdrawals cannot be reconciled with certainty, assume that they happened: raise `POLICY_VERSION`, so that all are asked again,
+   and delete the confirmations in the restored database, so that workers can confirm again. **This does not replace step 5** for
+   deleted accounts and removed locations: a new version of the notice neither hides an account nor removes a place.
 7. End all sessions by changing `DJANGO_SECRET_KEY`, which signs the tokens. Everybody has to log in again.
 8. Restore the media folder of the same time.
-9. Check the employer answers against the rule above. Then start with both flags off, and tell people what was lost.
+9. **Decide what may open again.** A named person confirms in writing, for deleted accounts and for removed locations separately, that
+   step 5 is complete for the whole time since the backup. **Whatever is not confirmed stays suspended**, for as long as it takes (table below).
+   Then check the employer answers against the rule above, start with both flags off, and tell people what was lost.
 10. Leave routing off until at least 24 hours after the last request that was sent, because the ledger counts the last 24 hours. Compare
-    with Geoapify's dashboard before switching it on.
+    with Geoapify's dashboard before switching it on. It also stays off while removed locations are not reconciled.
+
+| Not reconciled | Stays suspended |
+|---|---|
+| Deleted accounts | everything that shows, matches or logs in restored accounts. The application cannot tell which ones were deleted, so in practice **the whole backend** |
+| Removed locations | everything that uses or shows a saved location: both flags, and with them off also the recommendations and advice of workers (`/api/recommendations/jobs/`, `/api/recommendations/opportunities/`), browsing with an access token, and public jobs whose workplace may have been removed. If these cannot be blocked one by one, **the whole backend** |
+| Withdrawals | nothing more, after step 6 |
+
+**There is no tool for this, and no part of it was rehearsed or checked in operation.** The script, a switch or proxy rules to suspend single
+functions, the rehearsal and the check in operation are requirements of **Phase 3G**, before any release. Until then, restoring a
+backup means that the backend stays closed.
 
 ### 5. Reversing migrations
 

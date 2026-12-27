@@ -24,6 +24,8 @@ export const recommendations = {
     updateSkills: 'Update your skills',
     neededFor_one: "<skill/> — needed for {{count}} job you're close to qualifying for.",
     neededFor_other: "<skill/> — needed for {{count}} jobs you're close to qualifying for.",
+    uncertain: 'This may change once the road distance is known.',
+    groupCounts: 'Road distance known: {{verified}} · not known: {{notVerified}}',
     jobNumber: 'Job #{{id}}',
   },
   workers: {
@@ -40,8 +42,8 @@ export const recommendations = {
   candidates: {
     title: 'Candidates',
     intro:
-      'A simple list of available workers whose skills and distance roughly match this job — not ranked or scored. For a fully explained, ranked comparison, see <page>Recommended Workers</page>.',
+      'A simple list of available workers whose skills roughly match this job — not ranked or scored. For a fully explained, ranked comparison, see <page>Recommended Workers</page>.',
     emptyTitle: 'No candidates found',
-    emptyBody: "No available workers currently match this job's subcategory and distance.",
+    emptyBody: "No available workers currently match this job's subcategory.",
   },
 } as const

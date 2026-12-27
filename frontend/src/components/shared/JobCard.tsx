@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { MapPin } from 'lucide-react'
@@ -11,15 +12,13 @@ import { addressText } from '@/lib/address'
 
 interface JobCardProps {
   job: PublicJobPost
+  /** The road distance, only in the results of a search by road distance. It is inside
+   * the link of the card, so it must have no links of its own. */
+  travel?: ReactNode
 }
 
-/**
- * `PublicJobPostSerializer` has no distance/distance_km field (that only
- * exists on the recommendation endpoints, Phase F4) — this card
- * deliberately never displays a distance figure, even though distance
- * *filtering* affects which jobs appear at all (see JobFilterPanel).
- */
-export function JobCard({ job }: JobCardProps) {
+/** One job of a list. The ordinary list knows no distance and shows none. */
+export function JobCard({ job, travel }: JobCardProps) {
   const { t } = useTranslation()
   const format = useFormatters()
   return (
@@ -51,6 +50,8 @@ export function JobCard({ job }: JobCardProps) {
         <span>{format.wage(job.wage_type, job.wage_amount)}</span>
         <span>{format.workType(job.work_type)}</span>
       </div>
+
+      {travel}
     </Link>
   )
 }

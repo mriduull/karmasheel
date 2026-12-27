@@ -11,6 +11,7 @@ import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { EmptyState } from '@/components/primitives/EmptyState'
 import { Button } from '@/components/primitives/Button'
 import { ApplicationCard } from '@/components/shared/ApplicationCard'
+import { CommuteConfirmationList } from '@/components/shared/CommuteConfirmationList'
 import { WithdrawConfirmDialog } from '@/components/shared/WithdrawConfirmDialog'
 import type { Application } from '@/types/application'
 import type { LocalizedText } from '@/i18n/messages'
@@ -97,6 +98,8 @@ export function WorkerApplications() {
           ))}
         </div>
       )}
+
+      <CommuteConfirmationList />
 
       <WithdrawConfirmDialog
         application={withdrawTarget}

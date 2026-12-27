@@ -38,7 +38,7 @@ export const landing = {
     },
     matched: {
       title: 'Get matched',
-      body: 'Browse active jobs or candidates, filtered by category, work type, and distance.',
+      body: 'Browse active jobs by category and work type, or see which workers fit your job.',
       link: 'Browse jobs',
     },
     work: {

@@ -7,24 +7,21 @@ import { SkeletonCard } from '@/components/primitives/SkeletonCard'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { EmptyState } from '@/components/primitives/EmptyState'
 import { Button } from '@/components/primitives/Button'
-import { RecommendationCard } from '@/components/shared/RecommendationCard'
+import { JobRecommendationCard, RecommendedJobHeader } from '@/components/shared/JobRecommendationCard'
 import { RecommendationApplyAction } from '@/components/shared/RecommendationApplyAction'
-import { StoredText } from '@/components/primitives/StoredText'
-import { useFormatters } from '@/lib/useFormatters'
-import { textLanguage } from '@/i18n/language'
-import { categoryName, subcategoryName } from '@/i18n/taxonomy'
-import { addressText } from '@/lib/address'
-import { JobStatusBadge } from '@/components/shared/JobStatusBadge'
+import { RoadGroups } from '@/components/shared/RoadGroups'
+import { hasRoadCoverage } from '@/lib/commute'
+import type { JobRecommendation, RoadJobRecommendation, RoadRecommendations } from '@/types/recommendation'
 
 /**
  * `GET /api/recommendations/jobs/` — ranked, explained job recommendations
  * for the authenticated worker's own profile
  * (recommendations/views.py:WorkerJobRecommendationsView). Only fields the
- * API actually returns are rendered; nothing is reconstructed.
+ * API actually returns are rendered; nothing is reconstructed. The backend sends a
+ * list with straight-line distances, or two groups with road distances.
  */
 export function WorkerRecommendations() {
   const { t } = useTranslation()
-  const format = useFormatters()
   const recommendationsQuery = useWorkerJobRecommendations()
 
   return (
@@ -47,66 +44,70 @@ export function WorkerRecommendations() {
           <RecommendationsError error={recommendationsQuery.error} onRetry={() => recommendationsQuery.refetch()} />
         )}
 
-        {recommendationsQuery.isSuccess && recommendationsQuery.data.length === 0 && (
-          <EmptyState
-            title={t('recommendations.jobs.emptyTitle')}
-            description={t('recommendations.jobs.emptyBody')}
-            action={
-              <Link to="/jobs">
-                <Button variant="primary">{t('recommendations.jobs.browse')}</Button>
-              </Link>
-            }
-          />
-        )}
-
-        {recommendationsQuery.isSuccess && recommendationsQuery.data.length > 0 && (
-          <div className="flex flex-col gap-4">
-            {recommendationsQuery.data.map((recommendation, index) => (
-              <RecommendationCard
-                key={recommendation.job.id}
-                rank={index + 1}
-                result={recommendation}
-                header={
-                  <div>
-                    <Link
-                      to={`/jobs/${recommendation.job.id}`}
-                      className="text-lg font-semibold text-text-primary hover:underline"
-                    >
-                      <StoredText>{recommendation.job.title}</StoredText>
-                    </Link>
-                    <p className="text-sm text-text-secondary" lang={textLanguage(categoryName(t, recommendation.job))}>
-                      {recommendation.job.employer_name} · {categoryName(t, recommendation.job)} /{' '}
-                      {subcategoryName(t, recommendation.job)}
-                    </p>
-                    <p className="text-sm text-text-secondary">
-                      <StoredText>{addressText(t, recommendation.job.address)}</StoredText>
-                    </p>
-                    <p className="text-sm text-text-secondary">
-                      {format.wage(recommendation.job.wage_type, recommendation.job.wage_amount)} ·{' '}
-                      {format.workType(recommendation.job.work_type)}
-                    </p>
-                    <div className="mt-1">
-                      <JobStatusBadge status={recommendation.job.status} />
-                    </div>
-                  </div>
-                }
-                footer={
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Link
-                      to={`/jobs/${recommendation.job.id}`}
-                      className="text-sm font-semibold text-brand-primary hover:underline"
-                    >
-                      {t('jobs.viewJob')}
-                    </Link>
-                    <RecommendationApplyAction job={recommendation.job} />
-                  </div>
-                }
-              />
-            ))}
-          </div>
-        )}
+        {recommendationsQuery.isSuccess && <Matches answer={recommendationsQuery.data} />}
       </div>
     </PageContainer>
+  )
+}
+
+function Matches({ answer }: { answer: JobRecommendation[] | RoadRecommendations }) {
+  const { t } = useTranslation()
+
+  const renderCard = (
+    recommendation: JobRecommendation | RoadJobRecommendation,
+    rank: number | undefined,
+    hideReason?: boolean,
+  ) => (
+    <JobRecommendationCard
+      key={recommendation.job.id}
+      rank={rank}
+      recommendation={recommendation}
+      hideReason={hideReason}
+      header={<RecommendedJobHeader job={recommendation.job} showAddress />}
+      footer={
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            to={`/jobs/${recommendation.job.id}`}
+            className="text-sm font-semibold text-brand-primary hover:underline"
+          >
+            {t('jobs.viewJob')}
+          </Link>
+          <RecommendationApplyAction job={recommendation.job} />
+        </div>
+      }
+    />
+  )
+
+  const isRoad = hasRoadCoverage<RoadRecommendations>(answer)
+  const count = isRoad ? answer.verified.length + answer.not_verified.length : answer.length
+
+  return (
+    <div className="flex flex-col gap-4">
+      {isRoad ? (
+        // With no jobs at all, it still says if not everything was checked.
+        <RoadGroups
+          answer={answer}
+          className="flex flex-col gap-4"
+          usesProfile
+          renderRow={(row, index, { isVerified, hideReason }) =>
+            renderCard(row, isVerified ? index + 1 : undefined, hideReason)
+          }
+        />
+      ) : (
+        answer.map((recommendation, index) => renderCard(recommendation, index + 1))
+      )}
+      {count === 0 && (
+        <EmptyState
+          title={t('recommendations.jobs.emptyTitle')}
+          description={t('recommendations.jobs.emptyBody')}
+          action={
+            <Link to="/jobs">
+              <Button variant="primary">{t('recommendations.jobs.browse')}</Button>
+            </Link>
+          }
+        />
+      )}
+    </div>
   )
 }
 

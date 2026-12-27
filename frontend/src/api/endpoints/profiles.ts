@@ -1,6 +1,7 @@
 import type { Language } from '@/i18n/language'
 import { apiFetch, apiFetchRaw } from '@/api/client'
 import type { WorkerProfile, WorkerProfileUpdatePayload } from '@/types/profile'
+import type { CommuteConsent } from '@/types/commute'
 import type { EmployerProfile, EmployerProfileUpdatePayload } from '@/types/employer'
 
 /** GET /api/profiles/worker/me/ — 404s if no profile exists yet
@@ -19,6 +20,23 @@ export function fetchWorkerProfile(): Promise<WorkerProfile> {
  */
 export function updateWorkerProfile(payload: WorkerProfileUpdatePayload): Promise<WorkerProfile> {
   return apiFetch<WorkerProfile>('/profiles/worker/me/', { method: 'PATCH', body: payload })
+}
+
+const COMMUTE_CONSENT = '/profiles/worker/me/commute-consent/'
+
+/** The worker's permission for road distances from their saved location. It says nothing
+ * about searches from another place, and employers never see it. */
+export function fetchCommuteConsent(): Promise<CommuteConsent> {
+  return apiFetch<CommuteConsent>(COMMUTE_CONSENT)
+}
+
+/** `policyVersion` is that of the notice the worker has just read. */
+export function grantCommuteConsent(policyVersion: number): Promise<CommuteConsent> {
+  return apiFetch<CommuteConsent>(COMMUTE_CONSENT, { method: 'POST', body: { policy_version: policyVersion } })
+}
+
+export function withdrawCommuteConsent(): Promise<CommuteConsent> {
+  return apiFetch<CommuteConsent>(COMMUTE_CONSENT, { method: 'DELETE' })
 }
 
 export function updateWorkerProfilePhoto(file: File): Promise<WorkerProfile> {
