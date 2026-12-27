@@ -8,14 +8,15 @@ Render or with real workers. First follow [INTEGRATION_ROLLOUT.md](INTEGRATION_R
 | Area | Open | Blocks |
 |---|---|---|
 | Backend | nothing known | - |
-| Frontend | built in Phase 3F ([PHASE_3F_HANDOFF.md](PHASE_3F_HANDOFF.md)); still to be verified, and tried together with the real backend (Phase 3G) | **any** release of this branch, also with the flags off: the employer pages need it |
-| Recovery | Phase 3G: a tool to reconcile a restored database, a rehearsal and a check in operation ("Going back", section 4). None exists | **any** release |
+| Frontend | nothing known; built in Phase 3F ([PHASE_3F_HANDOFF.md](PHASE_3F_HANDOFF.md)), verified with the backend in 3G.1. **Release it together with the backend**, also with the flags off | - |
+| Recovery | the tool exists and was rehearsed locally in Phase 3G.2 ("Going back", section 4). Open: a rehearsal with the backups of the real host, and how to stop its backend | **any** production release |
 | Deployment | proxy count, routing key, cache secret, pruning, all below | switching routing on |
-| People | review of the Nepali texts, billing comparison, wording of the attribution | switching routing on for real workers |
+| People | approval of texts and attribution ([ROAD_TEXT_REVIEW.md](ROAD_TEXT_REVIEW.md)), billing comparison | switching routing on for real workers. The confirmation texts: **any** release |
 
 ## Settings
 
-All in `.env.example`. A change needs a restart of all processes.
+All in `.env.example`. A change needs a restart of all processes. `python manage.py check_routing_setup` says what is missing, without sending
+anything or showing a key.
 
 | Setting | Value |
 |---|---|
@@ -35,7 +36,8 @@ hold. To confirm it: from two networks, use up the limit in one, and check that 
 
 ## Order
 
-The results of the integrated verification are in [PHASE_3G1_VERIFICATION.md](PHASE_3G1_VERIFICATION.md).
+The results of the integrated verification are in [PHASE_3G1_VERIFICATION.md](PHASE_3G1_VERIFICATION.md). What was prepared for operation, and the
+checklists for localhost, pruning and the bill, are in [PHASE_3G2_READINESS.md](PHASE_3G2_READINESS.md).
 
 1. **Stop the backend and back up** the database and the media folder. Restore the backup into an empty database and compare the
    counts. Write down the commits of the backend and frontend that run (see "Going back").
@@ -180,41 +182,72 @@ photos no longer match their files. Some losses are worse than missing rows:
 | ended sessions | old refresh tokens can work again until they expire |
 | routing requests | the ledger counts too few credits, so more than the limit can be spent |
 
-**Procedure.** It was not rehearsed as a whole. A named person decides, after the loss has been explained.
+**Procedure.** Rehearsed with made-up data on a local PostgreSQL ([PHASE_3G2_READINESS.md](PHASE_3G2_READINESS.md)), **not on Render or any other
+host**. A named person decides, after the loss has been explained.
 
 1. Stop the backend, and everything else that writes. Set both flags to `False`.
 2. Back up the damaged database too, and keep it. It is the only source of the later writes.
 3. Restore the backup into a **new, empty** database. Do not overwrite the damaged one. Compare the counts.
 4. Bring its schema forward with `migrate`, to that of an accepted compatible release. Never fit the code to an old backup by
    starting `bd88f48`.
-5. **Reconcile the later writes, first of all withdrawals, deleted accounts and removed or changed locations.** This needs a
-   reviewed script; none exists.
-   - **Deleted accounts:** find each account that was deleted after the backup, and delete it again or suppress it: it cannot log in, and
-     no page, list, recommendation or answer shows it.
-   - **Removed locations:** find each location that was removed or changed after the backup, and remove the restored one or suppress it: it
-     is not shown, not used for matching and not sent to Geoapify.
-   - Sources are the damaged database, a later backup, and records of deletions and removals outside the database. The application keeps no such
-     record today. A row that is missing in a damaged table does not prove a deletion, and a row that is there does not prove that nothing was removed.
-6. If withdrawals cannot be reconciled with certainty, assume that they happened: raise `POLICY_VERSION`, so that all are asked again,
-   and delete the confirmations in the restored database, so that workers can confirm again. **This does not replace step 5** for
-   deleted accounts and removed locations: a new version of the notice neither hides an account nor removes a place.
-7. End all sessions by changing `DJANGO_SECRET_KEY`, which signs the tokens. Everybody has to log in again.
-8. Restore the media folder of the same time.
-9. **Decide what may open again.** A named person confirms in writing, for deleted accounts and for removed locations separately, that
-   step 5 is complete for the whole time since the backup. **Whatever is not confirmed stays suspended**, for as long as it takes (table below).
+5. Restore the media folder of the same time. **Before the next step,** which deletes the photos of deleted workers again.
+6. **Reconcile the later writes** with the tool, below.
+7. End all sessions by changing `DJANGO_SECRET_KEY`, which signs the tokens. Everybody has to log in again. An old token could
+   otherwise even open the account of somebody who gets the same number later.
+8. **Decide what may open again.** A named person confirms in writing, for deleted accounts and for removed locations separately, that
+   step 6 is complete for the whole time since the backup. **Whatever is not confirmed stays suspended**, for as long as it takes (table below).
    Then check the employer answers against the rule above, start with both flags off, and tell people what was lost.
-10. Leave routing off until at least 24 hours after the last request that was sent, because the ledger counts the last 24 hours. Compare
-    with Geoapify's dashboard before switching it on. It also stays off while removed locations are not reconciled.
+9. Leave routing off until at least 24 hours after the last request that was sent, because the ledger counts the last 24 hours. The tool
+   names the time, if the source has it. Compare with Geoapify's dashboard before switching it on. It also stays off while
+   removed locations are not reconciled.
+
+**The tool.** From `backend/`, with `DB_NAME` set to the restored database:
+
+```bash
+python manage.py reconcile_restored_database --source-name <damaged database>                             # only a report
+python manage.py reconcile_restored_database --source-name <damaged database> --apply <restored database>
+```
+
+- **It only takes away.** A consent or confirmation counts only if the damaged database has the very same one, still valid. Deleted
+  accounts are deleted again if the history of the administration or a record of a person shows the deletion. Accounts that are only missing are
+  blocked. Removed or changed places are removed; jobs that moved get their later workplace, because that is public.
+- **It never opens anything.** Exit code 0 means: written or reported, no open item. 3: open items. 1: refused, nothing changed.
+- It refuses to run with a flag on, before `migrate`, with the wrong name, and to write while others are connected.
+- Damaged database on another server: `--source-from-env`, with the address in `RECOVERY_SOURCE_URL`. None at all: `--no-source`. If its last
+  writes may be missing: `--assume-withdrawn`, so that no consent and no confirmation counts. The source is opened read-only.
+- The output has only numbers of rows, no names or places. Keep it with the written decision.
+
+**Records of a person** settle what the databases cannot show. A file for `--records`, with the numbers of users and jobs:
+
+```json
+{
+  "accounts": {"12": "deleted", "15": "profile_deleted", "17": "kept"},
+  "locations": {"17": "removed", "21": "kept"},
+  "jobs": {"5": "deleted", "8": "kept"},
+  "complete": ["accounts"]
+}
+```
+
+`complete` counts only where the source has no readable table: it states that the file names **every** deletion or removal of this kind. Write down who said
+so and how they know. "Kept" against a deletion in the history stays open. An account that was blocked and turns out to be kept
+must be activated in the administration by hand, and a closed job opened by its employer.
 
 | Not reconciled | Stays suspended |
 |---|---|
-| Deleted accounts | everything that shows, matches or logs in restored accounts. The application cannot tell which ones were deleted, so in practice **the whole backend** |
+| Deleted accounts | everything that shows, matches or logs in restored accounts. The application cannot tell which ones were deleted, so in practice **the whole backend**. Blocking an account is not enough: employers still find the worker in earlier applications |
 | Removed locations | everything that uses or shows a saved location: both flags, and with them off also the recommendations and advice of workers (`/api/recommendations/jobs/`, `/api/recommendations/opportunities/`), browsing with an access token, and public jobs whose workplace may have been removed. If these cannot be blocked one by one, **the whole backend** |
-| Withdrawals | nothing more, after step 6 |
+| Withdrawals | nothing more, after step 6: what is not certain counts as withdrawn |
 
-**There is no tool for this, and no part of it was rehearsed or checked in operation.** The script, a switch or proxy rules to suspend single
-functions, the rehearsal and the check in operation are requirements of **Phase 3G**, before any release. Until then, restoring a
-backup means that the backend stays closed.
+**What the tool cannot do. A person has to:**
+
+- **Know until when the damaged database is complete.** A row that is there does not prove that nothing was removed after it was written. "No
+  open item" is therefore no proof, and the confirmation of step 8 is always needed.
+- **Tell people about other lost changes.** It does not bring back new accounts, jobs, applications, ratings and photos, nor changes of
+  **passwords, phone numbers, availability, profile texts and states of applications**: an old password works again, a worker who took back an application appears
+  as an applicant again, and one who stopped looking for work is listed again. If one of these matters, for example after a stolen password,
+  settle it by hand before step 8.
+- **Look at employers whose verification was taken back.** The tool names them and changes nothing.
+- **Remove single people from single functions.** There is no switch for this. Only stopping the whole backend is confirmed.
 
 ### 5. Reversing migrations
 
