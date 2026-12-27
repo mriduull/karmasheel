@@ -149,6 +149,9 @@ Do not repeat the evaluation for this.
 
 ## 6. Checklist for 3G.3, on localhost
 
+**Steps 1 to 8 were done on 2026-12-27. Steps 9 to 11 were replaced** by an isolated live check, and the flags stay off: see
+[PHASE_3G3_ROLLOUT.md](PHASE_3G3_ROLLOUT.md) for what really happened. The list below is the earlier plan.
+
 Only after 3G.3 was ordered. The primary installation is at `bd88f48` on `feature/bilingual-support`, with the database `karmasheel_db` and no
 routing tables. **`git merge --ff-only feature/road-routing` is possible; dependencies, taxonomy and `render.yaml` do not differ.**
 

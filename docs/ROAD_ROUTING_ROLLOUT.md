@@ -1,7 +1,7 @@
 # Rollout of road distances
 
-What is still needed before road distances can be used. Nothing here has been done on the development database, on
-Render or with real workers. First follow [INTEGRATION_ROLLOUT.md](INTEGRATION_ROLLOUT.md) for everything before this.
+What is still needed before road distances can be used. The development installation has the code and the migrations since
+2026-12-27, with both flags off ([PHASE_3G3_ROLLOUT.md](PHASE_3G3_ROLLOUT.md)). Nothing has been done on Render or with real workers. First follow [INTEGRATION_ROLLOUT.md](INTEGRATION_ROLLOUT.md) for everything before this.
 
 ## Who has to do what
 
@@ -11,7 +11,7 @@ Render or with real workers. First follow [INTEGRATION_ROLLOUT.md](INTEGRATION_R
 | Frontend | nothing known; built in Phase 3F ([PHASE_3F_HANDOFF.md](PHASE_3F_HANDOFF.md)), verified with the backend in 3G.1. **Release it together with the backend**, also with the flags off | - |
 | Recovery | the tool exists and was rehearsed locally in Phase 3G.2 ("Going back", section 4). Open: a rehearsal with the backups of the real host, and how to stop its backend | **any** production release |
 | Deployment | proxy count, routing key, cache secret, pruning, all below | switching routing on |
-| People | approval of texts and attribution ([ROAD_TEXT_REVIEW.md](ROAD_TEXT_REVIEW.md)), billing comparison | switching routing on for real workers. The confirmation texts: **any** release |
+| People | approval of texts and attribution ([ROAD_TEXT_REVIEW.md](ROAD_TEXT_REVIEW.md)); compare the bill of the live check of 3G.3 | switching routing on for real workers. The confirmation texts: **any** release |
 
 ## Settings
 
