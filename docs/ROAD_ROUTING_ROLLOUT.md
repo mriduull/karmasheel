@@ -35,6 +35,8 @@ hold. To confirm it: from two networks, use up the limit in one, and check that 
 
 ## Order
 
+The results of the integrated verification are in [PHASE_3G1_VERIFICATION.md](PHASE_3G1_VERIFICATION.md).
+
 1. **Stop the backend and back up** the database and the media folder. Restore the backup into an empty database and compare the
    counts. Write down the commits of the backend and frontend that run (see "Going back").
 2. **Migrate** before the new code starts:

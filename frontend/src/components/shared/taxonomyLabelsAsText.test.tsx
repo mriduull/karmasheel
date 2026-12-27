@@ -135,6 +135,12 @@ describe('on the page', () => {
       http.get(`${API_ROOT}/profiles/worker/me/`, () => HttpResponse.json(buildWorkerProfileFixture({ skills: [skill] }))),
       http.patch(`${API_ROOT}/profiles/worker/me/`, () =>
         HttpResponse.json({ ...buildWorkerProfileFixture({ skills: [skill] }), skill_matches: [{ ...match(name), method: 'exact_alias', confidence: 100 }] })),
+      // Asked for 350 ms after a skill is typed, so only if saving takes longer than that.
+      http.post(`${API_ROOT}/taxonomy/infer-job-category/`, () =>
+        HttpResponse.json({
+          category: null, category_name: null, subcategory: null, subcategory_name: null,
+          matched_terms: [], suggested_terms: [], confidence: 0,
+        })),
     )
     setAuthenticatedUser(user)
     const { container } = renderWithProviders(<WorkerProfile />)
