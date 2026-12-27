@@ -196,7 +196,7 @@ describe('signed-in screens', () => {
     expect(tokenStorage.getRefreshToken()).toBe('refresh')
     expect(localStorage.getItem(LANGUAGE_KEY)).toBe('ne')
 
-    await user.click(screen.getByRole('button', { name: 'लग आउट' }))
+    await user.click(await screen.findByRole('button', { name: 'लग आउट' }))
     await waitFor(() => expect(assignSpy).toHaveBeenCalledWith('/'))
     restore()
     expect(tokenStorage.getRefreshToken()).toBeNull()

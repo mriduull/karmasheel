@@ -27,6 +27,8 @@ interface NavShellProps {
    * landmark, same items, same breakpoint/overflow/logout behavior.
    */
   variant?: 'app' | 'public'
+  /** Whether a signed-in user sees their name and the logout button. */
+  showAccount?: boolean
 }
 
 /** How many items stay directly visible on the tablet top bar before the
@@ -42,7 +44,7 @@ const MOBILE_TAB_ITEMS = 5
  * tab bar on mobile (<768px). Every item is icon + text, always — no
  * icon-only navigation anywhere, per the design spec's explicit requirement.
  */
-export function NavShell({ items, brandHref, children, variant = 'app' }: NavShellProps) {
+export function NavShell({ items, brandHref, children, variant = 'app', showAccount = true }: NavShellProps) {
   const { t } = useTranslation()
   const { pathname } = useLocation()
   const user = useAuthStore((state) => state.user)
@@ -175,7 +177,7 @@ export function NavShell({ items, brandHref, children, variant = 'app' }: NavShe
 
           <LanguageSwitch />
 
-          {user && (
+          {user && showAccount && (
             <div className="flex shrink-0 items-center gap-3">
               <span className="hidden max-w-24 truncate text-sm text-text-secondary md:inline lg:max-w-32 min-[1600px]:max-w-64" title={displayName}>
                 {displayName} · {t(`common.role.${user.role}`)}

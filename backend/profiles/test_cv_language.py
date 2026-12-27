@@ -355,6 +355,18 @@ def pdf_pages(pdf):
     return text.rstrip("\f").split("\f")
 
 
+def downloaded_html(profile, language):
+    """What the download draws. Unlike the preview it brings its own Nepali fonts, so
+    the lines do not depend on the fonts of the computer."""
+
+    with (
+        patch.object(services, "_render_pdf_with_weasyprint", return_value=b"") as weasy,
+        patch.object(services, "_render_pdf_with_browser", return_value=b"") as browser,
+    ):
+        services.render_worker_cv_pdf(profile, language)
+    return (weasy.call_args or browser.call_args).args[0]
+
+
 def check_last_heading(test, render, skills):
     """Move the end of the page through the last heading, in steps smaller than it.
 
@@ -362,7 +374,8 @@ def check_last_heading(test, render, skills):
     """
 
     test.profile.skills.set(many_skills(test.profile.skills.first().subcategory, skills))
-    html = services.render_worker_cv_html(test.profile, "ne")
+    html = downloaded_html(test.profile, "ne")
+    test.assertIn("@font-face", html)
     # Copied Nepali text is not always exact, so the heading is found by a marker.
     heading = "HEADING"
     html = html.replace(f"<h2>{cv_text.LABELS['ne']['work']}</h2>", f"<h2>{heading}</h2>")
@@ -412,7 +425,7 @@ class WeasyPrintNepaliCVTests(CVLanguageBase):
 
     @needs_poppler
     def test_no_heading_is_left_at_the_end_of_a_page(self):
-        check_last_heading(self, lambda html: weasyprint.HTML(string=html).write_pdf(), 26)
+        check_last_heading(self, lambda html: weasyprint.HTML(string=html).write_pdf(), 24)
 
     def test_text_without_spaces_stays_on_the_page(self):
         self.user.first_name, self.user.last_name = "क" * 150, "ख" * 150
@@ -465,7 +478,7 @@ class BrowserNepaliCVTests(BrowserFontTests):
 
     @needs_poppler
     def test_no_heading_is_left_at_the_end_of_a_page(self):
-        check_last_heading(self, lambda html: services.print_to_pdf(self.browser, html), 12)
+        check_last_heading(self, lambda html: services.print_to_pdf(self.browser, html), 24)
 
 
 class RealTaxonomyTests(CVTestsBase):

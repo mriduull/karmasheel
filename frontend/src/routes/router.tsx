@@ -51,6 +51,13 @@ export const routeConfig = [
       { path: '/', element: <Landing /> },
       { path: '/jobs', element: <JobBrowse /> },
       { path: '/jobs/:id', element: <JobDetail /> },
+      { path: '/unauthorized', element: <Unauthorized /> },
+    ],
+  },
+  {
+    // Every `PublicOnly` route belongs here: a signed-in user only passes through.
+    element: <PublicLayout showAccount={false} />,
+    children: [
       {
         path: '/login',
         element: (
@@ -67,7 +74,6 @@ export const routeConfig = [
           </PublicOnly>
         ),
       },
-      { path: '/unauthorized', element: <Unauthorized /> },
     ],
   },
   {
