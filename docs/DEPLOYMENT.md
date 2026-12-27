@@ -372,4 +372,5 @@ database backup before migrations, review every migration, and prefer
 backward-compatible schema changes. Keep the previous frontend artifact and
 backend commit available. A code rollback does not automatically reverse a
 database migration; use a reviewed migration plan rather than blindly running
-`migrate <old-number>`.
+`migrate <old-number>`. After the release of road distances, not every earlier commit is
+acceptable: see "Going back" in [ROAD_ROUTING_ROLLOUT.md](ROAD_ROUTING_ROLLOUT.md).

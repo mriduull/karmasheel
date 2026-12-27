@@ -584,7 +584,69 @@ for workers and visitors while the flag is off, and in `prepare_defense_demo` an
 **Tests.** All 53 modules on SQLite: 1,708 tests, 64 of them skipped there because they need PostgreSQL. One failed:
 a migration test in `applications/test_commute_confirmations.py`, wrong since 3E.4: it measured a commute on an
 earlier schema, which today's code does not
-fit. Only the order in the test was changed. All 64 skipped tests were run on PostgreSQL. With
-`ROAD_MATCHING_ENABLED=True` for the general modules, 20 of 597 tests fail, all because they expect the earlier
-format, coordinates in the URL or the saved radius in the ordinary list. `config/ci_postgres_settings.py` and `config/test_settings.py`
-read the flag from the environment, so leave it off when running the suite.
+fit. Only the order in the test was changed. All 64 skipped tests were run on PostgreSQL.
+
+### Running the tests with a fixed flag
+
+`config/test_settings.py` and `config/ci_postgres_settings.py` switch off every outside provider, also Geoapify, whatever `.env` says. They do
+**not** fix `ROAD_MATCHING_ENABLED`: it comes from the environment or `.env`. So always give it.
+
+**Standard regression suite: `False`.** This is the one that has to pass, on both databases. From `backend/`:
+
+```
+ROAD_MATCHING_ENABLED=False python manage.py test --settings=config.test_settings
+ROAD_MATCHING_ENABLED=False python manage.py test --settings=config.ci_postgres_settings   # needs DB_*, see ci_postgres_settings.py
+```
+
+**Tests of the road contract: also `False`.** They switch on the flag and a mocked Geoapify themselves where they need it, and some check
+the answers without it. Run them on PostgreSQL too, because SQLite skips the tests of concurrent changes:
+
+```
+ROAD_MATCHING_ENABLED=False python manage.py test --settings=config.test_settings \
+  recommendations.test_ranking recommendations.test_ranking_changes recommendations.test_ranking_limits \
+  recommendations.test_road_advisory recommendations.test_browsing recommendations.test_candidates \
+  recommendations.test_candidate_privacy recommendations.test_commute_service recommendations.test_route_service \
+  recommendations.test_geoapify_matrix recommendations.test_geoapify_routing \
+  applications.test_commute_confirmations profiles.test_commute_consent
+```
+
+**The general modules with `True` are an examination, not a suite that has to pass.** Tests of the earlier contract fail there. Two such runs are known:
+
+| Run | Reported |
+|---|---|
+| 3E.5, by the developer | 597 tests in the modules `accounts.tests`, `applications.tests`, `applications.test_commute_confirmations`, `jobs.tests`, `recommendations.tests`, `recommendations.test_candidates`, `profiles.tests`, `profiles.test_commute_consent`, `profiles.test_cv_language`, `config.tests`, `config.test_api_messages`, `config.test_admin_language`: **20 did not pass**, listed below |
+| Independent review of 3E.5 | **21 representative failures** |
+
+**The two numbers have not been reconciled.** The review's list of tests is not in this repository, so it is not known which of them are the
+same or why the numbers differ. The explanation below is only for the 20.
+
+These 20 expect the earlier format, coordinates in the URL, or the saved radius in the ordinary list:
+
+```
+accounts.tests.SeedDemoRecommendationEndpointTests
+    test_opportunity_advisory_endpoint_has_near_miss_and_missing_skill_demo_data
+    test_primary_worker_top_three_recommendations_each_match_a_required_skill
+    test_worker_job_recommendations_are_ordered_by_score_descending
+    test_worker_job_recommendations_endpoint_has_demo_data
+    test_worker_without_a_location_still_gets_an_actionable_near_miss
+config.test_api_messages.EndpointTests
+    test_recommendation_codes_are_the_sentences_beside_them
+jobs.tests.ActiveJobBrowseFilterTests
+    test_browse_filters_by_subcategory
+    test_browse_only_returns_active_jobs_within_radius
+    test_browsing_from_another_place_does_not_change_the_saved_location
+    test_max_distance_km_query_param_overrides_profile_radius
+jobs.tests.PublicJobAccessTests
+    test_authenticated_worker_browse_behavior_unchanged
+    test_public_browse_with_explicit_coordinates_filters_by_distance
+recommendations.tests.OpportunityAdvisoryEndpointTests
+    test_full_match_job_with_default_thresholds_is_not_a_near_miss
+    test_job_already_applied_to_is_excluded_from_advisory
+    test_job_scoring_just_below_the_window_is_excluded
+    test_near_miss_job_and_its_missing_skill_are_surfaced
+recommendations.tests.WorkerJobRecommendationEndpointTests
+    test_closed_job_is_excluded
+    test_job_already_applied_to_is_excluded
+    test_limit_parameter_restricts_result_count
+    test_worker_receives_ranked_jobs_with_explanation
+```

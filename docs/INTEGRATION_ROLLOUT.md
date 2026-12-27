@@ -100,6 +100,9 @@ Set `API_NUM_PROXIES` first, and settle the database question below.
 
 ## Rollback
 
+Only for this integration, before road distances are released. Afterwards use "Going back" in
+[ROAD_ROUTING_ROLLOUT.md](ROAD_ROUTING_ROLLOUT.md): the earlier commits show employers distances to workers' homes.
+
 Choose by whether data written since the backup matters.
 
 - **Nothing to keep:** stop the backend. Restore `before.dump` into a new, empty database and point

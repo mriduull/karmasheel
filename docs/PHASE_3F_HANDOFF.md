@@ -14,14 +14,38 @@ backend and frontend must be released together even if the flag stays off.
 |---|---|---|
 | `GET /api/recommendations/jobs/` | list, as today | object with groups (section 4) |
 | `GET /api/recommendations/opportunities/` | `{near_miss_jobs, missing_skills}`, as today | object with groups (section 5) |
-| `GET /api/jobs/browse/` | list; coordinates in the URL allowed | list without a distance; object with `max_distance_km` (section 6) |
+| `GET /api/jobs/browse/` | list. The backend still accepts coordinates in the URL and filters by straight line: **do not use either** | list without a distance; object with `max_distance_km` (section 6) |
 | `POST /api/jobs/browse/road/` | 503 `road_browse_off` | object with groups |
 | Consent, `transport_preference`, commute confirmation, employer answers | **the same** | **the same** |
 
 There is no request that tells the flag. **Support both formats and decide by the answer:** a list is the old
 format, an object with `ranking` the new one. Then the flag can be switched, also back, without a new frontend.
-For browsing by place, try the `POST`; on 503 `road_browse_off` use the old `GET`. Never send coordinates in a URL
-after any other error.
+This is about reading the answers. It is no permission to use straight lines when road distances are missing: see below.
+
+### When road browsing is off or unavailable
+
+This holds for 503 `road_browse_off`, any other 5xx, a timeout and no connection.
+
+1. **Say that results by road distance are not available now** (`road_browse_off`, or an own text for a failed
+   connection). Never change to another list without saying so.
+2. **Offer jobs without a distance filter:** `GET /api/jobs/browse/` with `category`, `subcategory` and `work_type` only.
+   Take the distance out of the shown filters, so that nobody thinks it still applies.
+3. **Send this request without the access token** (`isPublic: true` in `apiFetch`). With the flag off, the backend filters the list of
+   a signed-in worker by straight line and the saved radius, even if no distance was asked for. The jobs are the same
+   objects for everybody, so nothing else is lost.
+4. **Never put the entered place in a `GET`,** and never replace a road distance by a straight line, neither from
+   the backend nor calculated in the browser. Forget the place, or keep it only in the open form.
+5. Do not repeat the `POST` automatically. The person can press the button again.
+
+**From the saved home** the flag can be off too: then `GET /api/jobs/browse/?max_distance_km=` answers with a *list*, filtered by straight line.
+If a request with `max_distance_km` is answered with a list, **do not show it**. Go to step 1.
+
+**With the flag on but routing switched off** the answer is 200 with `without_commute` or `interrupted`, and the jobs are in
+`not_verified`. Show them with the text of the state. No second request is needed.
+
+**Recommendations and advice** have no list without distances while the flag is off: their old format has straight lines in `distance_km` and
+in the score. Label that distance as a straight line, never "by road", and do not ask for the old format as a replacement
+when the new one fails.
 
 ## 2. Consent and way of travelling (workers)
 
@@ -39,6 +63,8 @@ after any other error.
 - `granted: false` with a `granted_at` can also mean that an older version was accepted.
 - `DELETE` withdraws. The saved location stays.
 - Saving a location, choosing a way of travelling or allowing the browser's location is **not** consent.
+- This consent is for the **saved home** only: recommendations, advice, and browsing with `max_distance_km`. A search from
+  another place has its own notice and needs no saved consent (section 6). Neither replaces the other.
 - After consent, its withdrawal, a new location, way or radius: discard the cached recommendations, advice and browsing.
 
 ## 3. The commute object and its states
@@ -132,7 +158,10 @@ consent and `transport_preference`. Any distance of 0 or more.
 - All of the first four are required. `max_distance_km` is at most **30**: today's choice of 50 km must go.
 - `mode` has no default: ask for it. Do not fill in a saved one without showing it.
 - Show `road_browse_notice` beside the button, and send only when it is pressed. Never while typing, on
-  page load, or when the browser has found a location.
+  page load, or when the browser has found a location. Pressing it allows **this one search**. Another place, way or distance needs
+  another press. The backend cannot see whether the notice was shown, so the page is responsible for it.
+- Signed-in workers can do this without the consent of section 2, also after withdrawing it. Do not ask for that consent here,
+  and do not record this search as consent.
 - Do not save the place, put it in the address of the page, or write it to logs or analytics.
 - 403 `workers_only` for employers: do not offer it to them. 400 with field errors for wrong values.
 
@@ -191,7 +220,7 @@ State: `job`, `job_title`, `employer_name`, `commute`, `confirmed_at`, `workplac
 - **Loading:** a first request can send two matrices, about 1.5 s in all and up to 10 s each before it is given up. Show that
   distances are being worked out, and do not send it twice.
 - **401** as today. **403, 404, 409, 400:** use `localization` (`API_MESSAGES.md`). **429:** `throttled_wait`.
-- **No answer or 5xx:** the ordinary list still works without a distance; offer it.
+- **No answer or 5xx when browsing by distance:** section 1, "When road browsing is off or unavailable".
 - **Empty:** tell apart "no jobs", "no jobs within this distance" (`outside_radius` above 0) and "no distances known" (only `not_verified`).
 
 ## 10. Texts
@@ -209,7 +238,8 @@ reviewed** (`NEPALI_TERMINOLOGY.md`).
 
 **Still to be written in both languages, as texts of the pages:** the headings of both groups, ways of travelling, "by road", "about N
 minutes, without traffic", `reduced`, `borderline`, the number outside the radius, the labels of `score_without_commute` and
-`non_commute_compatibility`, and the buttons for consent.
+`non_commute_compatibility`, the buttons for consent, "straight line" beside the distance of the old format, and
+road browsing that failed without an answer.
 
 ## 11. Attribution
 
@@ -224,7 +254,7 @@ rollout; this was not checked here.
 | `types/recommendation.ts` | separate types for the old worker row, the road row, advice and employer row. One shared `RecommendationResultBase` no longer fits |
 | `types/application.ts` | optional `commute` |
 | `types/profile.ts`, `validation/workerProfile.ts`, `pages/worker/Profile.tsx` | `transport_preference`, consent, "by road" beside the radius |
-| `types/job.ts`, `api/endpoints/jobs.ts` | `POST` for browsing by place; `buildJobBrowseSearchParams` puts coordinates in the URL; `fetchJobCandidates` has an old `max_distance_km` |
+| `types/job.ts`, `api/endpoints/jobs.ts` | `POST` for browsing by place; `buildJobBrowseSearchParams` puts coordinates in the URL and must stop doing so, with the flag off too; the ordinary list without a token (`browseJobs` sends it on purpose today); `fetchJobCandidates` has an old `max_distance_km` |
 | `api/endpoints/recommendations.ts`, `hooks/useWorkerJobRecommendations.ts`, `useOpportunityAdvisory.ts`, `useJobWorkerRecommendations.ts` | new formats |
 | `components/shared/RecommendationCard.tsx`, `MatchScoreBadge.tsx`, `ScoreBar.tsx`, `MutualFitBadge.tsx` | shared by workers and employers today. **For employers, `distance_km` is missing and not null, so `toFixed` fails** |
 | `pages/employer/Recommendations.tsx`, `Candidates.tsx`, `JobApplications.tsx`; `components/shared/ApplicantCard.tsx`, `CandidateCard.tsx` | compatibility, confirmation, no distance |
@@ -240,3 +270,7 @@ rollout; this was not checked here.
 Every state in both languages; both formats; no distance and no `final_score` on employer pages; no invented value for
 an unknown commute; no coordinate in any URL; nothing sent before a button is pressed; consent withdrawn while a page is open;
 409 of the confirmation; phone width.
+
+**With the flag off, and with the backend unreachable:** the page says that road distances are not available; the list shown is not filtered by distance, also
+for a signed-in worker with a saved location and radius; no request has `latitude` or `longitude` in its URL; no list that
+answers `max_distance_km` is shown; no straight line appears as a road distance.

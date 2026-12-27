@@ -18,7 +18,7 @@ All in `.env.example`. A change needs a restart of all processes.
 
 | Setting | Value |
 |---|---|
-| `GEOAPIFY_ROUTING_ENABLED` | `False` until the last step. **The switch that stops all sending** |
+| `GEOAPIFY_ROUTING_ENABLED` | `False` until the last step. **The switch that stops all routing requests of the backend** (not the map and address search of the browser) |
 | `GEOAPIFY_ROUTING_API_KEY` | a key only for the backend. Never the `VITE_` key, which every visitor can read |
 | `ROUTE_CACHE_HMAC_KEY` | at least 32 random characters, used for nothing else, the same in all processes. Not kept with database backups |
 | `ROUTE_CREDITS_PER_DAY`, `ROUTE_VISITOR_CREDITS_PER_DAY` | 2000, and 200 of these. The second cannot be raised |
@@ -34,7 +34,8 @@ hold. To confirm it: from two networks, use up the limit in one, and check that 
 
 ## Order
 
-1. **Back up**, restore the backup into an empty database, compare the counts.
+1. **Stop the backend and back up** the database and the media folder. Restore the backup into an empty database and compare the
+   counts. Write down the commits of the backend and frontend that run (see "Going back").
 2. **Migrate** before the new code starts:
 
    | Migration | Effect |
@@ -44,9 +45,10 @@ hold. To confirm it: from two networks, use up the limit in one, and check that 
    | `recommendations/0001` to `0009` | routing tables. 0006 is undone by 0007; 0008 deletes nothing in a new database |
 
    Nothing else changes. Rehearsed on 2026-12-27 on PostgreSQL from `bd88f48`, with made-up rows in all 35 tables: every old
-   row, column, constraint and index stayed the same. The code of `bd88f48` also works on the new schema, so there
-   is no hurry between this step and the next.
-3. **Release backend and frontend together**, with both flags off. Check employer pages, consent and confirmations.
+   row, column, constraint and index stayed the same. `bd88f48` also ran on the new schema there. That shows only that the
+   schema is compatible. **It does not make that code acceptable for production** (see "Going back").
+3. **Release backend and frontend together**, with both flags off. Check employer pages, consent and confirmations, and
+   that browsing says road distances are not available and shows a list without a distance filter.
 4. **Schedule** `python backend/manage.py prune_routes` once a day. Nothing else deletes old measurements and requests.
    It handles 1000 rows of each kind; use `--limit` if more expire in a day.
 5. **Set the proxy count** and check it.
@@ -54,30 +56,156 @@ hold. To confirm it: from two networks, use up the limit in one, and check that 
    counts more, lower `ROUTE_CREDITS_PER_DAY` first. Map and address search of the browser may use the same account
    and are not in our ledger.
 7. **Set key and secret, then** `GEOAPIFY_ROUTING_ENABLED=True` and `ROAD_MATCHING_ENABLED=True`. With only the second, everything
-   works and all commutes are unknown: a good test of the pages without sending anything.
+   works and all commutes are unknown: a good test of the pages without sending anything. Then check both paths below.
 8. **Watch** the outcomes in `RouteRequest`, the credits of the last 24 hours, and rows without `finished_at`
    (a crash during a request; see `GEOAPIFY_ROUTING.md`).
 
-## Consent
+## Two permissions to send a place
 
-`POLICY_VERSION` is 3. No worker has agreed to anything before the rollout, so nothing is sent until they do. If the meaning of
-`commute_consent_notice` changes, also in the review of its Nepali text, raise the version **before** workers are asked. All have to agree again after
-every change of the version.
+They are separate. Neither replaces the other, and neither has to do with the commute confirmation for an employer.
+
+| | From the saved home | From an entered place |
+|---|---|---|
+| Used by | recommendations, advice, browsing with `max_distance_km` | `POST /api/jobs/browse/road/` |
+| Who | signed-in workers | visitors and signed-in active workers. Employers are refused |
+| Permission | saved consent to the **current** `POLICY_VERSION` (3), after `commute_consent_notice` | pressing the button beside `road_browse_notice`, for **that one search** |
+| Stored | a row in `CommuteConsent`; can be withdrawn at any time | no consent and no place. Only a keyed fingerprint of the address, to limit searches |
+| Checked by | the backend, before sending and again before a result is accepted | **the page.** The backend takes the request itself as the permission and cannot see whether the notice was shown |
+| Without it | nothing is sent; jobs are shown with `no_consent` | the page does not send the request |
+| Limit | the shared credits | 200 of these, 5 searches a minute and 20 a day for each address |
+
+- **A worker without consent, or who has withdrawn it, can still search from an entered place.** The saved home is not used for that.
+- After the rollout nothing is sent for a saved home until its worker agrees. **Searches from an entered place can send at once**, also
+  for visitors, as soon as both flags are on.
+- If the meaning of `commute_consent_notice` changes, also in the review of its Nepali text, raise `POLICY_VERSION` **before** workers are
+  asked. All have to agree again after every change of the version.
+- `road_browse_notice` has no version, because nothing is kept: a new text counts from the next search. Both
+  languages must be reviewed before the flags are turned on.
+
+### Check both paths
+
+With test accounts and public places, never a real home. Steps marked * send requests and cost credits: a person decides when.
+
+**Saved home:**
+1. Worker with location and way of travelling, without consent: `no_consent`, no new row in `RouteRequest`.
+2. Agree*: distances appear.
+3. Withdraw: `no_consent` again, no new row, known distances are not shown.
+4. Consent to an earlier version (in a test database): treated as no consent, and the page asks again.
+
+**Entered place:**
+1. Open the page, type a place, allow the browser's location: no request before the button is pressed. The notice is beside it, in both languages.
+2. Visitor presses the button*: result, and no row in `CommuteConsent`.
+3. Worker without consent, and one who has withdrawn it*: the same, and their consent has not changed.
+4. Employer: 403 `workers_only`, and the page does not offer it.
+5. The place is in no URL, no server log and no table.
 
 ## Going back
 
-| Problem | Do |
-|---|---|
-| Costs, wrong distances, privacy question | `GEOAPIFY_ROUTING_ENABLED=False`. Nothing is sent any more. Known distances are not shown either; jobs are |
-| The new pages or format | also `ROAD_MATCHING_ENABLED=False`. Workers get straight lines again. Needs a frontend that supports both formats |
-| The release as a whole | earlier backend and frontend together. **Leave the schema as it is** |
+**The rule:** nothing that is started again may show employers what the accepted privacy rules forbid. Employers never see a
+distance, a score that contains one, or a worker's travel radius, and cannot filter by distance. Going back must not undo a
+worker's withdrawal either. Being offline for a while is better than breaking this rule.
 
-- **Avoid reversing the migrations.** It works (rehearsed), but deletes all consents, confirmations, ways of travelling and the
-  ledger. Workers must then be asked again, and spent credits are forgotten.
-- Earlier code does not know the new tables. While it runs on the new schema, deleting a worker, job or employer that has rows there
-  fails with a database error, and jobs that move do not end confirmations. Do not delete such records until the new
-  code runs again.
-- Requests that were sent cannot be called back.
+Use the first of these that solves the problem.
+
+| | When | Data |
+|---|---|---|
+| 1. Switch routing off | costs, wrong distances, doubt about what is sent | everything stays |
+| 2. Compatible earlier release | a fault in the new code | everything stays |
+| 3. Suspend what is affected | no compatible release, or not clear what is affected | everything stays |
+| 4. Restore the database | data is damaged or lost | **everything written since the backup is lost** |
+| 5. Reverse migrations | not a way of going back | **consents, confirmations and the ledger are deleted** |
+
+### 1. Switch routing off
+
+`GEOAPIFY_ROUTING_ENABLED=False` and restart all processes. This stops new routing requests for **both** paths. Known distances are not
+shown either; jobs are. Consents stay and can be withdrawn. Requests that were already sent cannot be called back.
+
+`ROAD_MATCHING_ENABLED=False` is a second, separate step, only if the new format itself is the problem. The recommendations and advice of
+workers then use the older straight-line calculation, which must be labelled so. Browsing follows "When road browsing is off or
+unavailable" in the handoff. Employer answers do not change with either flag.
+
+### 2. Compatible earlier release
+
+An earlier pair of backend and frontend is compatible only if all of this is true:
+
+- It was accepted **as a pair**, and has run on the present schema.
+- Its backend is `353368b` or a later accepted one, so the employer answers keep the rule above.
+- Its frontend is from Phase 3F or later and knows both formats.
+- Its consent notice has the present meaning and `POLICY_VERSION`.
+
+**No such pair exists before the first release of Phase 3F.** Until a second one has been accepted, a fault is handled by 1 or 3 and
+a corrected version. Write down the commits of every accepted pair, and return both together. Leave the schema as it is.
+
+**`bd88f48`, the bilingual version before routing, is not a rollback target for production.** The same is true for everything
+earlier, and for the commits of this branch before `353368b`, which were corrected later.
+
+- `bd88f48` gives employers the straight-line distance to a worker's home (`distance_km`), scores that contain it and the travel radius, and lets
+  them filter candidates by distance. With several jobs that can reveal where a worker lives.
+- It does not know consents or confirmations: workers cannot withdraw them, and a job that moves does not end a
+  confirmation. Deleting a worker, job or employer that has rows in the new tables fails with a database error.
+
+It ran in the rehearsal with made-up data. Use it only there, or in development without real workers.
+
+### 3. Suspend what is affected
+
+There is no switch in the application for this. Block the paths at the proxy with a 503:
+
+| Affected | Block |
+|---|---|
+| Road browsing or distances for workers | nothing: use 1 |
+| What employers see of workers | `/api/recommendations/jobs/<id>/workers/`, `/api/jobs/<id>/candidates/`; if `commute` is wrong, also `/api/jobs/<id>/applications/` and `/api/applications/<id>/status/` |
+| Confirmations | `POST /api/jobs/<id>/commute-confirmation/` |
+| Not clear, or the proxy cannot block single paths | the whole backend, with a notice on the frontend |
+
+**Keep withdrawing possible** if the backend runs: `DELETE` for the consent and for confirmations. Whether the host can block single paths
+was not checked. Lift the block only after a corrected version has been accepted.
+
+### 4. Restore the database
+
+**Needed only if the data itself is wrong or lost:** damaged storage, a migration that failed half way and cannot be completed, or rows that were
+wrongly changed or deleted and cannot be repaired. **Not** for a fault in the code, a wrong distance or an unwanted feature. If only a few rows are
+affected, repair them with a reviewed correction instead.
+
+**What happens to later writes.** Everything since the backup is gone: accounts, profiles, jobs, applications and their states, ratings, and
+photos no longer match their files. Some losses are worse than missing rows:
+
+| Lost since the backup | Effect |
+|---|---|
+| withdrawal of a consent | **the consent counts again** |
+| withdrawal of a confirmation, or its end after a job moved | **employers see it again** |
+| deleted accounts, removed locations | they are back |
+| ended sessions | old refresh tokens can work again until they expire |
+| routing requests | the ledger counts too few credits, so more than the limit can be spent |
+
+**Procedure.** It was not rehearsed as a whole. A named person decides, after the loss has been explained.
+
+1. Stop the backend, and everything else that writes. Set both flags to `False`.
+2. Back up the damaged database too, and keep it. It is the only source of the later writes.
+3. Restore the backup into a **new, empty** database. Do not overwrite the damaged one. Compare the counts.
+4. Bring its schema forward with `migrate`, to that of an accepted compatible release. Never fit the code to an old backup by
+   starting `bd88f48`.
+5. Carry over the later writes that can be read, **first of all withdrawals, deletions and removed locations**. This needs a reviewed
+   script; none exists.
+6. If withdrawals cannot be carried over with certainty, assume that they happened: raise `POLICY_VERSION`, so that all are asked again,
+   and delete the confirmations in the restored database, so that workers can confirm again.
+7. End all sessions by changing `DJANGO_SECRET_KEY`, which signs the tokens. Everybody has to log in again.
+8. Restore the media folder of the same time.
+9. Check the employer answers against the rule above. Then start with both flags off, and tell people what was lost.
+10. Leave routing off until at least 24 hours after the last request that was sent, because the ledger counts the last 24 hours. Compare
+    with Geoapify's dashboard before switching it on.
+
+### 5. Reversing migrations
+
+**Not part of any routine.** It would delete:
+
+- all consents **with their withdrawals**, so the record of what each worker agreed to
+- all commute confirmations and ways of travelling
+- the ledger, so credits that were spent are forgotten and could be spent again
+
+It also gains nothing. The new schema only adds tables and one column, so it is in nobody's way, and the code that would fit the old
+schema is not acceptable for production. Reversing was rehearsed with made-up data only; that shows that it works, not that it is safe.
+If it ever seems necessary, treat it like a restoration: routing off, backend stopped, a tested backup, and a named person who
+accepts the loss.
 
 ## Reviews by people
 
