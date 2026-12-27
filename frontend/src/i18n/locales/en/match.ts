@@ -11,7 +11,6 @@ export const match = {
     REJECTED: 'Verification not approved',
   },
   outOf100: 'out of 100 match',
-  kmAway: '{{distance}} km away',
   straightLine: '{{distance}} km away in a straight line',
   distanceUnknown: 'Distance unknown',
   why: 'Why this match?',

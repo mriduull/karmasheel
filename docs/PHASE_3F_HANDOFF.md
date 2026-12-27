@@ -296,4 +296,4 @@ answers `max_distance_km` is shown; no straight line appears as a road distance.
 - **Changing the place, way of travelling, radius or consent drops** recommendations and advice that were loaded before.
 - Recommendations and advice are not repeated automatically after an error, because each can cause lookups.
 - **With the flag off** the search by road distance is still offered, because nothing tells the flag. It then says that it is not available.
-- The example on the start page is in the old format, with a distance in a straight line. Change it when road distances are switched on.
+- **The examples on the start page** are made up and show a distance by road. The text beside the full example says that a road distance is shown only when it is known.

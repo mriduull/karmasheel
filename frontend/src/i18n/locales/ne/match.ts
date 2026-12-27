@@ -13,7 +13,6 @@ export const match: Translation<typeof en.match> = {
     REJECTED: 'प्रमाणित गरिएन',
   },
   outOf100: '100 मा कति मिल्छ',
-  kmAway: '{{distance}} किमि टाढा',
   straightLine: 'सिधा नाप्दा {{distance}} किमि टाढा',
   distanceUnknown: 'दूरी थाहा छैन',
   why: 'किन मिल्यो?',

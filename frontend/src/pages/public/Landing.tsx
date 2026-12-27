@@ -9,7 +9,7 @@ import { CheckCircle2, Clock, MapPin, Search, UserPlus } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { fetchTaxonomyTree } from '@/api/endpoints/taxonomy'
 import { browseJobs } from '@/api/endpoints/jobs'
-import type { JobRecommendation } from '@/types/recommendation'
+import type { RoadJobRecommendation } from '@/types/recommendation'
 import type { WorkType } from '@/types/job'
 import { Button } from '@/components/primitives/Button'
 import { SkeletonCard } from '@/components/primitives/SkeletonCard'
@@ -51,8 +51,21 @@ const EXAMPLE_MISSING_SKILL = {
   subcategory: 'Electrical',
 }
 
-const exampleJobRecommendation = (t: TFunction): JobRecommendation => ({
+const EXAMPLE_ROAD_KM = 2.4
+
+const exampleJobRecommendation = (t: TFunction): RoadJobRecommendation => ({
+  commute: {
+    state: 'verified',
+    mode: 'motorcycle',
+    confidence: 'normal',
+    radius: 'inside',
+    distance_km: EXAMPLE_ROAD_KM,
+    duration_minutes: 8,
+  },
+  score_basis: 'with_commute',
   final_score: 92,
+  score_without_commute: 92,
+  score_range: [92, 92],
   skill: {
     skill_score: 92,
     required_skill_coverage: 80,
@@ -66,15 +79,11 @@ const exampleJobRecommendation = (t: TFunction): JobRecommendation => ({
     missing_required_skills: [EXAMPLE_MISSING_SKILL],
     matched_preferred_skills: [],
   },
-  distance_km: 2.4,
   distance_score: 88,
   experience_score: 95,
   availability_preference_score: 90,
-  availability_sub_scores: {
-    is_available: true,
-    wage_compatibility_score: 90,
-    travel_radius_compatibility_score: 85,
-  },
+  wage_compatibility_score: 90,
+  travel_radius_compatibility_score: 90,
   reliability_verification_score: 96,
   reliability_sub_scores: {
     contact_verified: true,
@@ -86,7 +95,6 @@ const exampleJobRecommendation = (t: TFunction): JobRecommendation => ({
   reciprocal_preference_score: 88,
   reasons: [
     t('landing.explained.reasonSkills', { matched: 4, total: 5 }),
-    t('landing.explained.reasonDistance', { distance: 2.4 }),
     t('landing.explained.reasonAvailable'),
     t('landing.explained.reasonExperience', { years: 4 }),
   ],
@@ -213,7 +221,7 @@ export function Landing() {
                 {t('landing.example')}
               </span>
               <HeroExampleChip icon={CheckCircle2} label={t('landing.hero.exampleSkills', { matched: 4, total: 5 })} />
-              <HeroExampleChip icon={MapPin} label={t('match.kmAway', { distance: 2.4 })} />
+              <HeroExampleChip icon={MapPin} label={t('commute.byRoad', { distance: EXAMPLE_ROAD_KM })} />
               <HeroExampleChip icon={Clock} label={t('landing.hero.exampleAvailable')} />
             </div>
           </div>
