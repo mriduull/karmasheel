@@ -1,8 +1,8 @@
- % TU,IOE,HIMALAYA COLLEGE OF ENGINEERING,BEI,BCT MAJOR Project proposal Latex Template by Shreekrishna Timilsina,LECTURER,HCOE, DOECE, IOE, TU .
+% TU,IOE,HIMALAYA COLLEGE OF ENGINEERING,BEI,BCT MAJOR Project proposal Latex Template by Shreekrishna Timilsina,LECTURER,HCOE, DOECE, IOE, TU .
 \documentclass[12pt,a4paper]{report}
 \usepackage{xcolor}
 \usepackage[utf8]{inputenc}
-% IEEE-style numerical citations: [1], [2], [3] 
+% IEEE-style numerical citations: [1], [2], [3]
 \usepackage[numbers,sort&compress]{natbib}
 % Body margins: Top/Bottom/Right 1", Left 1.5"
 % Cover-page top margin is set separately to 1.25"
@@ -36,7 +36,7 @@
 \usepackage{tocloft} % Table of contents and list formatting
 
 % Keep hyperref near the end of the preamble
-\usepackage[hidelinks]{hyperref} 
+\usepackage[hidelinks]{hyperref}
 \hypersetup{ linktoc=all, bookmarksopen=true }
 
 
@@ -197,30 +197,16 @@
 \setstretch{1.5}
 \justifying
 
-Workforce Matching is a web-based workforce-matching and opportunity-advisory platform for
-blue-collar and local-service workers. The current final-progress implementation combines
-a React and TypeScript frontend with a Django REST Framework backend and PostgreSQL data
-model. The system supports role-based authentication, worker and employer profiles, job
-posting and browsing, applications and status tracking, ratings, automatic CV generation,
-worker-to-job and job-to-worker recommendations, and opportunity advisory. Matching uses
-a structured skill taxonomy, English and Romanized Nepali skill normalization, multi-criteria
-filtering, cosine similarity, Haversine distance, experience, availability and preference
-signals, reliability and verification indicators, and an explainable weighted score.
+Karmasheel is a web-based workforce-matching and opportunity-advisory system designed to connect blue-collar workers with suitable employment opportunities in Nepal. The system uses React, TypeScript, Django REST Framework, and PostgreSQL, integrating a structured local skill taxonomy with the European Skills, Competences, Qualifications and Occupations (ESCO) knowledge base. Multilingual occupational text processing is achieved through Groq, while multilingual E5 embeddings enable semantic skill retrieval. Contextual validation, disambiguation, and user confirmation improve skill normalization across English, Nepali, Romanized Nepali, and mixed-language inputs.
 
-The implemented taxonomy contains 12 categories, 53 subcategories, 330 standardized skills,
-and 436 aliases, including 110 Romanized Nepali aliases. The core user-facing workflows are
-now integrated through the frontend, while advanced extensions such as complaints,
-notifications, trusted-worker rehiring, richer analytics, and automated verification remain
-deferred. The final-progress stage therefore demonstrates a functional and explainable
-prototype, with the remaining effort focused on correcting a small number of demo-data test
-expectations, evaluation and weight tuning, interface polishing, deployment, and final
-defense preparation.
+The system employs explainable hybrid recommendation techniques combining multi-criteria filtering, required-skill coverage, cosine similarity, geographical distance, experience, availability, preferences, and reliability. It provides bidirectional recommendations, near-miss opportunity advisory, automatic CV generation, bilingual interfaces, and optional road-distance-based matching through Geoapify. Preliminary semantic retrieval evaluation achieved a Recall\@5 of 88.9\% and a Mean Reciprocal Rank of 0.847. The enhanced implementation improves occupational understanding and language accessibility while preserving deterministic, transparent, and explainable workforce recommendations.
+
 \par
 }
 \vspace{0.4cm}
 
 \noindent\textbf{Keywords:}
-\textit{Explainable recommendation, Hybrid recommendation, Opportunity advisory, Skill normalization, Skill taxonomy, Workforce matching}
+\textit{Explainable recommendation, Hybrid recommendation, Multilingual NLP, Opportunity advisory, Semantic retrieval, Workforce matching}
 
 
 % Table of Contents and lists with compact, consistent front-matter spacing.
@@ -298,10 +284,7 @@ The proposed platform is a web-based workforce-matching and opportunity-advisory
 to organize this process. Workers maintain structured profiles, while employers publish
 job requirements and review suitable applicants or recommended workers.
 
-The platform uses standardized skills, lightweight NLP-assisted normalization,
-multi-criteria filtering, distance calculation, and explainable weighted ranking. It also
-supports applications, ratings, automatic CV generation, verification, complaints, and
-opportunity advice.
+The platform uses a structured local skill taxonomy supplemented by ESCO, AI-assisted multilingual occupational text processing, semantic skill retrieval using multilingual E5 embeddings, contextual validation, and user-confirmed skill normalization. It employs multi-criteria filtering, geographical distance calculation, and explainable hybrid weighted ranking to provide bidirectional workforce recommendations. The platform also supports job applications, ratings, automatic CV generation, employer verification, opportunity advisory, English and Nepali bilingual interfaces, and optional road-distance-based matching through Geoapify.
 
 \section{Problem Statement}
 
@@ -318,9 +301,15 @@ structured comparison. The project addresses the following problems:
 
 \section{Objectives}
 
+% Yo dherai lamo bhayo jasto lagyo
+% \begin{itemize}
+%     \item To design and develop a responsive web-based workforce-matching platform that supports worker and employer profile management, job posting and discovery, applications, employer verification, CV generation, ratings, and skill-taxonomy administration.
+%     \item To implement an explainable bidirectional recommendation system that matches workers with suitable job opportunities and employers with suitable workers based on normalized skills and contextual factors such as location, availability, experience, wage preferences, and reliability, while providing workers with near-miss opportunity advice through ranked skill-improvement suggestions.
+% \end{itemize}
 \begin{itemize}
-    \item To design and develop a responsive web-based workforce-matching platform that supports worker and employer profile management, job posting and discovery, applications, employer verification, CV generation, ratings, and skill-taxonomy administration.
-    \item To implement an explainable bidirectional recommendation system that matches workers with suitable job opportunities and employers with suitable workers based on normalized skills and contextual factors such as location, availability, experience, wage preferences, and reliability, while providing workers with near-miss opportunity advice through ranked skill-improvement suggestions.
+    \item To design and develop a web-based workforce-matching platform for blue-collar workers and employers.
+
+    \item To implement an explainable bidirectional recommendation system with skill normalization and opportunity advisory for blue-collar workers.
 \end{itemize}
 
 \section{Scope and Applications}
