@@ -1,0 +1,1629 @@
+ % TU,IOE,HIMALAYA COLLEGE OF ENGINEERING,BEI,BCT MAJOR Project proposal Latex Template by Shreekrishna Timilsina,LECTURER,HCOE, DOECE, IOE, TU .
+\documentclass[12pt,a4paper]{report}
+\usepackage{xcolor}
+\usepackage[utf8]{inputenc}
+% IEEE-style numerical citations: [1], [2], [3] 
+\usepackage[numbers,sort&compress]{natbib}
+% Body margins: Top/Bottom/Right 1", Left 1.5"
+% Cover-page top margin is set separately to 1.25"
+\usepackage[
+    a4paper,
+    left=1.5in,
+    right=1.0in,
+    top=1.0in,
+    bottom=1.0in
+]{geometry}
+\usepackage{float}
+\usepackage{setspace} % Provides \setstretch
+
+% Line spacing set to 1.5 as per guidelines
+\setstretch{1.5}
+
+\usepackage{graphicx} % Figures
+\usepackage{rotating} % Landscape figures
+\usepackage{newtxtext,newtxmath} % Times-style text and mathematics
+\usepackage{amsmath} % Mathematics
+\usepackage{titlesec} %formatting chapters
+\usepackage{ulem} % For underlining
+\usepackage{chngcntr} % For counter control
+% \usepackage{svg} % Not using svg anymore
+\usepackage{url}
+\usepackage{pdflscape}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\setlist[itemize]{itemsep=1pt,topsep=3pt,parsep=0pt,partopsep=0pt}
+\usepackage{tocloft} % Table of contents and list formatting
+
+% Keep hyperref near the end of the preamble
+\usepackage[hidelinks]{hyperref} 
+\hypersetup{ linktoc=all, bookmarksopen=true }
+
+
+% Set paragraph spacing to 2pt as per guidelines
+\setlength{\parskip}{2pt}
+\setlength{\parindent}{0pt}
+
+% Triple line spacing above and below figures/tables
+\setlength{\intextsep}{1.5\baselineskip}
+\setlength{\textfloatsep}{1.5\baselineskip}
+% Header and Footer at 0.5 inch as per guidelines
+\usepackage{fancyhdr}
+\setlength{\headheight}{14.5pt}
+\setlength{\headsep}{0.5in}
+\setlength{\footskip}{0.5in}
+
+% old format, given by sir
+% % Chapter formatting: UPPER CASE, 16pt, Bold
+% \titleformat{\chapter}[hang]
+% {\normalfont\fontsize{16pt}{19.2pt}\selectfont\bfseries\uppercase}
+% {\chaptertitlename\ \thechapter.}{1em}{}
+
+% Chapter formatting: CHAPTER 1: INTRODUCTION
+\titleformat{\chapter}[hang]
+{\normalfont\fontsize{16pt}{19.2pt}\selectfont\bfseries}
+{CHAPTER \thechapter:}{1em}{\MakeUppercase}
+
+% Section formatting: Sentence Case, 14pt, Bold
+\titleformat{\section}[hang]
+{\normalfont\fontsize{14pt}{16.8pt}\selectfont\bfseries}{\thesection.}{1em}{}
+
+% Subsection formatting: Sentence Case, 13pt, Bold
+\titleformat{\subsection}[hang]
+{\normalfont\fontsize{13pt}{15.6pt}\selectfont\bfseries}{\thesubsection.}{1em}{}
+
+% Subsubsection formatting: Sentence Case, 12pt, Bold
+\titleformat{\subsubsection}[hang]
+{\normalfont\fontsize{12pt}{14.4pt}\selectfont\bfseries}{\thesubsubsection.}{1em}{}
+
+% Title spacing adjustments
+\titlespacing*{\chapter}{0pt}{0pt}{15pt}
+\titlespacing*{\section}{0pt}{10pt}{5pt}
+\titlespacing*{\subsection}{0pt}{8pt}{4pt}
+\titlespacing*{\subsubsection}{0pt}{6pt}{3pt}
+
+% \renewcommand{\chaptername}{} % Not used as the chapter format is different.
+\graphicspath{{Images/}}%image folder name
+
+% Final progress report metadata
+\newcommand{\ProjectTitle}{JOB MATCHING SYSTEM AND OPPORTUNITY-ADVISORY SYSTEM FOR BLUE-COLLAR WORKERS USING EXPLAINABLE HYBRID RECOMMENDATION TECHNIQUES}
+\newcommand{\ReportType}{FINAL PROGRESS REPORT}
+
+% Configure figure and table numbering (Chapter.Number format)
+\counterwithin{figure}{chapter}
+\counterwithin{table}{chapter}
+\renewcommand{\thefigure}{\thechapter.\arabic{figure}}
+\renewcommand{\thetable}{\thechapter.\arabic{table}}
+
+\usepackage{ragged2e}
+
+\usepackage{caption}
+\captionsetup[table]{skip=6pt}
+
+%Cover page contents
+% Manual cover page
+\begin{document}
+\pagenumbering{gobble} % suppress page numbering temporarily
+% Cover page
+\newgeometry{left=1.5in,right=1.0in,top=1.25in,bottom=1.0in}
+
+\begin{titlepage}
+    \centering
+    \setstretch{1.5}
+
+    \includegraphics[width=1.5in,height=1.5in]
+    {Images/TU LOGO SNIPPET PNG.PNG}\\[0.12cm]
+
+    {\fontsize{14pt}{16.8pt}\selectfont\textbf{Tribhuvan University}}\\[0.08cm]
+    {\fontsize{14pt}{16.8pt}\selectfont\textbf{Institute Of Engineering}}\\[0.08cm]
+    {\fontsize{14pt}{16.8pt}\selectfont\textbf{Himalaya College Of Engineering}}\\[0.10cm]
+
+    {\fontsize{12pt}{14.4pt}\selectfont\textbf{[Code: CT 707]}}\\[0.12cm]
+    {\fontsize{12pt}{14.4pt}\selectfont\textbf{A Final Progress Report On}}\\[0.12cm]
+
+    {\fontsize{12pt}{14.4pt}\selectfont\textbf{\ProjectTitle}}\\[0.18cm]
+
+    {\fontsize{12pt}{14.4pt}\selectfont\textbf{\underline{Submitted by:}}}\\[0.10cm]
+    {\fontsize{12pt}{14.4pt}\selectfont
+    Kriti Bhusal (HCE079BCT013)\\
+    Mridul Sharma (HCE079BCT019)\\
+    Riwaj Karki (HCE079BCT031)\\
+    Sitashma Budhathoki (HCE079BCT041)}\\[0.15cm]
+
+    {\fontsize{12pt}{14.4pt}\selectfont
+    A Final Progress Report Submitted To Department Of Electronics And Computer
+    Engineering In Partial Fulfillment Of The Requirement For Bachelor's Degree In
+    Computer Engineering}\\[0.15cm]
+
+    {\fontsize{13pt}{15.6pt}\selectfont\textbf{Department Of Electronics And Computer Engineering}}\\[0.10cm]
+    {\fontsize{12pt}{14.4pt}\selectfont\textbf{Lalitpur, Nepal}}\\[0.10cm]
+    {\fontsize{12pt}{14.4pt}\selectfont\textbf{December, 2026}}
+\end{titlepage}
+
+\restoregeometry
+
+% Title Page
+\begin{titlepage}
+    \centering
+    \setstretch{1.5}
+    \vspace*{0.5cm}
+
+    {\fontsize{18pt}{21.6pt}\selectfont\textbf{\ProjectTitle}}\\[0.7cm]
+    {\fontsize{14pt}{16.8pt}\selectfont\textbf{\ReportType}}\\[0.8cm]
+
+    {\fontsize{14pt}{16.8pt}\selectfont Submitted by}\\[0.35cm]
+    {\fontsize{12pt}{14.4pt}\selectfont
+    Kriti Bhusal (HCE079BCT013)\\
+    Mridul Sharma (HCE079BCT019)\\
+    Riwaj Karki (HCE079BCT031)\\
+    Sitashma Budhathoki (HCE079BCT041)}\\[0.45cm]
+
+    {\fontsize{14pt}{16.8pt}\selectfont\underline{PROJECT SUPERVISOR:}}\\[0.25cm]
+    {\fontsize{12pt}{14.4pt}\selectfont\textbf{Er. Hasina Shakya}}\\[0.65cm]
+
+    {\fontsize{14pt}{16.8pt}\selectfont
+    A Final Progress Report Submitted In Partial Fulfillment For The Requirement Of The
+    Bachelors' Degree In Computer Engineering}\\[0.8cm]
+
+    {\fontsize{14pt}{16.8pt}\selectfont Department Of Electronics And Computer Engineering}\\[0.25cm]
+    \uppercase{{\fontsize{14pt}{16.8pt}\selectfont\textbf{Himalaya College Of Engineering}}}\\[0.25cm]
+    {\fontsize{14pt}{16.8pt}\selectfont Tribhuvan University}\\[0.25cm]
+    {\fontsize{14pt}{16.8pt}\selectfont Lalitpur, Nepal}\\[0.65cm]
+    {\fontsize{14pt}{16.8pt}\selectfont December, 2026}
+\end{titlepage}
+
+% Start regular page numbering after title pages
+\newpage
+\pagenumbering{roman}
+\setcounter{page}{3}
+
+% Set up page style for proper pagination (bottom-center)
+\pagestyle{fancy}
+\fancyhf{} % Clear all header and footer fields
+\fancyfoot[C]{\thepage} % Page number at bottom center
+\renewcommand{\headrulewidth}{0pt} % Remove header rule
+\renewcommand{\footrulewidth}{0pt} % Remove footer rule
+
+% Abstract Page
+\newpage
+\begin{center}
+    {\fontsize{16pt}{19.2pt}\selectfont\textbf{ABSTRACT}}
+\end{center}
+\addcontentsline{toc}{chapter}{\numberline{}Abstract}
+\vspace{0.5cm}
+
+{
+\fontsize{12pt}{18pt}\selectfont
+\setstretch{1.5}
+\justifying
+
+Workforce Matching is a web-based workforce-matching and opportunity-advisory platform for
+blue-collar and local-service workers. The current final-progress implementation combines
+a React and TypeScript frontend with a Django REST Framework backend and PostgreSQL data
+model. The system supports role-based authentication, worker and employer profiles, job
+posting and browsing, applications and status tracking, ratings, automatic CV generation,
+worker-to-job and job-to-worker recommendations, and opportunity advisory. Matching uses
+a structured skill taxonomy, English and Romanized Nepali skill normalization, multi-criteria
+filtering, cosine similarity, Haversine distance, experience, availability and preference
+signals, reliability and verification indicators, and an explainable weighted score.
+
+The implemented taxonomy contains 12 categories, 53 subcategories, 330 standardized skills,
+and 436 aliases, including 110 Romanized Nepali aliases. The core user-facing workflows are
+now integrated through the frontend, while advanced extensions such as complaints,
+notifications, trusted-worker rehiring, richer analytics, and automated verification remain
+deferred. The final-progress stage therefore demonstrates a functional and explainable
+prototype, with the remaining effort focused on correcting a small number of demo-data test
+expectations, evaluation and weight tuning, interface polishing, deployment, and final
+defense preparation.
+\par
+}
+\vspace{0.4cm}
+
+\noindent\textbf{Keywords:}
+\textit{Explainable recommendation, Hybrid recommendation, Opportunity advisory, Skill normalization, Skill taxonomy, Workforce matching}
+
+
+% Table of Contents and lists with compact, consistent front-matter spacing.
+% The report class/tocloft defaults leave a large blank area above list titles;
+% these settings keep the titles close to the 1-inch body top margin while
+% preserving the required 16pt bold headings.
+\newpage
+\renewcommand{\contentsname}{\fontsize{16pt}{19.2pt}\selectfont\textbf{TABLE OF CONTENTS}}
+\begingroup
+\setstretch{1.20}
+\setlength{\cftbeforetoctitleskip}{0pt}
+\setlength{\cftaftertoctitleskip}{10pt}
+\setlength{\cftbeforechapskip}{4pt}
+\tableofcontents
+\endgroup
+
+% List of Figures with proper formatting
+\newpage
+\renewcommand{\listfigurename}{\fontsize{16pt}{19.2pt}\selectfont\textbf{LIST OF FIGURES}}
+\begingroup
+\setstretch{1.20}
+\setlength{\cftbeforeloftitleskip}{0pt}
+\setlength{\cftafterloftitleskip}{10pt}
+\listoffigures
+\endgroup
+\addcontentsline{toc}{chapter}{\numberline{}List of Figures}
+
+% List of Tables with proper formatting
+\newpage
+\renewcommand{\listtablename}{\fontsize{16pt}{19.2pt}\selectfont\textbf{LIST OF TABLES}}
+\begingroup
+\setstretch{1.20}
+\setlength{\cftbeforelottitleskip}{0pt}
+\setlength{\cftafterlottitleskip}{10pt}
+\listoftables
+\endgroup
+\addcontentsline{toc}{chapter}{\numberline{}List of Tables}
+
+% List of Abbreviations
+\newpage
+{\fontsize{16pt}{19.2pt}\selectfont\textbf{LIST OF ABBREVIATIONS}}
+\addcontentsline{toc}{chapter}{\numberline{}List of Abbreviations}
+\vspace{0.5cm}
+
+\begin{tabular}{p{3.0cm} p{10.0cm}}
+\textbf{API}       & Application Programming Interface \\[0.15cm]
+\textbf{CV}        & Curriculum Vitae \\[0.15cm]
+\textbf{DFD}       & Data Flow Diagram \\[0.15cm]
+\textbf{DRF}       & Django REST Framework \\[0.15cm]
+\textbf{JWT}       & JSON Web Token \\[0.15cm]
+\textbf{NLP}       & Natural Language Processing \\[0.15cm]
+\textbf{PAN}       & Permanent Account Number \\[0.15cm]
+\textbf{REST}      & Representational State Transfer \\[0.15cm]
+\textbf{SDLC}      & Software Development Life Cycle \\[0.15cm]
+\textbf{SQL}       & Structured Query Language \\[0.15cm]
+\textbf{UI}        & User Interface \\[0.15cm]
+\textbf{VAT}       & Value Added Tax \
+\end{tabular}
+
+
+
+% Main content starts here - Arabic numbering
+\newpage
+
+\chapter{Introduction}
+\pagenumbering{arabic}
+\setcounter{page}{1}
+\normalsize
+
+\section{Background Information}
+
+Blue-collar and local-service workers in Nepal often find employment through personal contacts, word of mouth, social-media posts, and direct workplace visits. These methods can make nearby, temporary, part-time, and urgent opportunities difficult to discover. Employers also face difficulty locating workers who have the required skills, are available at the required time, and can reasonably travel to the work location. This problem becomes more serious when an employer needs a worker immediately or within a short period but cannot quickly find a suitable and available person.
+
+The proposed platform is a web-based workforce-matching and opportunity-advisory system designed
+to organize this process. Workers maintain structured profiles, while employers publish
+job requirements and review suitable applicants or recommended workers.
+
+The platform uses standardized skills, lightweight NLP-assisted normalization,
+multi-criteria filtering, distance calculation, and explainable weighted ranking. It also
+supports applications, ratings, automatic CV generation, verification, complaints, and
+opportunity advice.
+
+\section{Problem Statement}
+
+Current local workforce matching is fragmented and provides limited support for
+structured comparison. The project addresses the following problems:
+
+\begin{itemize}
+    \item Local, short-term, and flexible jobs are scattered across informal channels.
+    \item Workers may lack structured profiles and formal CVs.
+    \item Employers cannot easily compare skills, availability, location, experience, and reliability.
+    \item Different English and Romanized Nepali terms may describe the same practical skill.
+    \item Existing methods provide limited verification, application tracking, and skill-gap guidance.
+\end{itemize}
+
+\section{Objectives}
+
+\begin{itemize}
+    \item To design and develop a responsive web-based workforce-matching platform that supports worker and employer profile management, job posting and discovery, applications, employer verification, CV generation, ratings, and skill-taxonomy administration.
+    \item To implement an explainable bidirectional recommendation system that matches workers with suitable job opportunities and employers with suitable workers based on normalized skills and contextual factors such as location, availability, experience, wage preferences, and reliability, while providing workers with near-miss opportunity advice through ranked skill-improvement suggestions.
+\end{itemize}
+
+\section{Scope and Applications}
+
+The project develops a responsive web platform for matching blue-collar and local-service
+workers with suitable employers and job opportunities.
+
+\textbf{Included in the Scope}
+
+\begin{itemize}
+    \item Registration, authentication, profiles, and employer verification.
+    \item Job posting, searching, filtering, applications, and status tracking.
+    \item Two-way recommendations using skills, location, availability, experience,
+    preferences, and reliability.
+    \item English and Romanized Nepali skill normalization through a structured taxonomy.
+    \item Explainable recommendations, CV generation, ratings, complaints, rehiring, and
+    opportunity advisory.
+    \item Administrative management of users, jobs, verification requests, complaints,
+    and skill records.
+\end{itemize}
+
+\textbf{Excluded from the Scope}
+
+\begin{itemize}
+    \item Employment guarantees, final hiring decisions, online payments, and fully automated government verification.
+    \item Complex deep-learning or large-scale trained NLP models.
+    \item Complete Nepali-language translation and a dedicated mobile application.
+\end{itemize}
+
+\textbf{Applications}
+
+The platform can support local, temporary, part-time, shift-based, and regular employment.
+It can help workers present their skills and discover nearby opportunities while helping
+employers find and compare relevant workers.
+
+\chapter{Literature Review}
+\label{chap:literature-review}
+
+Research on job recommender systems shows that recruitment matching commonly combines
+content-based, collaborative, knowledge-based, context-aware, and hybrid approaches.
+Ertugrul and Bitirim identify hybrid methods as useful because employment suitability
+depends on several factors rather than a single keyword or user action
+\cite{ertugrul2025jrs}. Cano and Morisio further explain that hybrid systems can reduce
+cold-start and data-sparsity limitations, which is important for a new platform with
+limited historical interaction data \cite{cano2017hybrid}.
+
+Vector-space methods provide a transparent baseline for comparing worker and job
+profiles. Cosine similarity measures the closeness of two vectors and can be applied to
+standardized skill vectors without model training \cite{manning2008ir}. It is useful for
+initial skill comparison but must be combined with contextual factors such as distance,
+availability, experience, and preferences.
+
+Large recruitment platforms use more advanced two-stage architectures. Zhao
+\textit{et al.} combine text, skill, and location embeddings for candidate retrieval and
+then rerank the retrieved candidates using contextual features \cite{zhao2021embedding}.
+Workforce Matching adopts the same general idea in a simpler form: multi-criteria filtering creates
+a candidate pool, and an explainable weighted score reranks the remaining matches.
+Deep-learning embeddings and specialized vector indexes remain future enhancements.
+
+Skill normalization is necessary because users may express the same skill differently.
+Javed \textit{et al.} normalize occupational skills extracted from resumes and job
+advertisements \cite{javed2017skills}. For the initial implementation, this
+idea is simplified into preprocessing, standardized names, synonym and Romanized Nepali
+alias lookup, RapidFuzz matching, and admin review of unmatched terms.
+
+Knowledge-graph and skill-recommendation studies show that relationships among
+occupations and skills can support career and training guidance
+\cite{degroot2021knowledgegraph,ong2023skillrec}. Building a large learned knowledge
+graph is beyond the current scope, so the project uses a structured taxonomy and analyzes
+near-miss jobs to rank commonly missing skills.
+
+Explainability and reciprocity are also important in recruitment. Explainable recommender
+systems improve transparency by presenting understandable reasons for ranked results
+\cite{zhang2020explainable}. Reciprocal systems consider the preferences of both sides,
+which is necessary because a worker must also accept the wage, schedule, location, and
+work type offered by an employer \cite{palomares2021reciprocal}.
+
+The Nepal Labour Force Survey reports that informal employment represents a substantial
+share of employment in Nepal, supporting the need for more organized workforce matching
+\cite{cbs2019nlfs}. Based on the reviewed work, the current implementation uses an achievable first-stage
+implementation: structured profiles, normalized skill tags, filtering, cosine similarity,
+Haversine distance, reciprocal preferences, explainable weighted ranking, and near-miss
+opportunity advice. Advanced embeddings, learned knowledge graphs, and interaction-based
+personalization are retained for future work.
+
+
+
+\chapter{Requirement Analysis and System Design}
+
+\section{Requirement Analysis}
+
+\subsection{Functional Requirements}
+
+Figure \ref{fig:use-case} shows the use-case
+diagram of the proposed system.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.96\textwidth,height=0.78\textheight,keepaspectratio]{Images/use_case.pdf}
+    \caption{Use-case diagram of the Workforce Matching platform}
+    \label{fig:use-case}
+\end{figure}
+From figure \ref{fig:use-case}, the general user actor represents common platform actions. A user can log in
+or log out, receive notifications, submit ratings after job completion, and
+report suspicious activities. A new worker can register, verify contact
+information, and create a worker profile. An registered worker can update the
+profile, browse and apply for jobs, view recommended jobs, manage applications,
+generate a CV, and view opportunity advice.
+
+A new employer can register and verify contact information. An employer can
+create or update a profile and submit a verification request. After approval,
+a verified employer can post jobs, view recommended workers, review
+applications, hire workers, send direct requests, confirm job completion, and
+save reliable workers for rehiring. The admin can review verification requests,
+moderate flagged content, manage the skill taxonomy, and view reports and
+analytics.
+\begin{longtable}{|>{\centering\arraybackslash}p{1.0cm}|p{3.7cm}|p{8.5cm}|}
+\caption{Functional Requirements}
+\label{tab:functional-requirements}\\
+\hline
+\textbf{ID} & \textbf{Requirement} & \textbf{Description} \\ \hline
+\endfirsthead
+
+\hline
+\textbf{ID} & \textbf{Requirement} & \textbf{Description} \\ \hline
+\endhead
+
+FR1 &
+User registration &
+The system shall allow new workers and new employers to create accounts using
+the required registration information. \\ \hline
+
+FR2 &
+Contact verification &
+The system shall verify the contact information provided during worker and
+employer registration.  \\ \hline
+
+FR3 &
+Authentication &
+The system shall allow users and the admin to log in and log out securely.  \\ \hline
+
+FR4 &
+Worker-profile management &
+The system shall allow workers to create and update profiles containing selected
+skills, entered skill phrases, experience, location, availability, travel radius,
+wage expectations, and optional certification details.  \\ \hline
+
+FR5 &
+Employer-profile management &
+The system shall allow employers to create and update profiles containing
+employer details, location, contact information, and verification information.  \\ \hline
+
+FR6 &
+Employer-verification request &
+The system shall allow employers to submit verification requests for admin
+review.  \\ \hline
+
+FR7 &
+Job posting and management &
+The system shall allow verified employers to create, update, and close job
+posts containing job title, required skills, preferred skills, entered skill
+phrases, location, schedule, duration, wage range, and other relevant
+information.  \\ \hline
+
+FR8 &
+Job browsing and application &
+The system shall allow registered workers to browse available jobs, apply
+filters, and submit applications.  \\ \hline
+
+FR9 &
+Recommended jobs &
+The system shall display ranked job recommendations to workers based on
+skills, location, availability, experience, preferences, and reliability
+indicators.  \\ \hline
+
+FR10 &
+Application management &
+The system shall allow workers to track application statuses such as applied,
+shortlisted, contacted, hired, rejected, withdrawn, and completed.  \\ \hline
+
+FR11 &
+Automatic CV generation &
+The system shall generate a downloadable CV using information stored in the
+worker profile.  \\ \hline
+
+FR12 &
+Opportunity advisory &
+The system shall identify near-miss jobs and suggest practical skills that may
+help workers qualify for additional opportunities.  \\ \hline
+
+FR13 &
+Recommended workers &
+The system shall provide verified employers with ranked worker
+recommendations for their job posts.  \\ \hline
+
+FR14 &
+Direct worker requests &
+The system shall allow verified employers to send direct requests to suitable
+workers after reviewing recommended profiles.  \\ \hline
+
+FR15 &
+Application review and hiring &
+The system shall allow verified employers to review applications, shortlist
+workers, contact applicants, and record hiring decisions.  \\ \hline
+
+FR16 &
+Completion and rehiring &
+The system shall allow verified employers to confirm job completion and save
+reliable workers for future rehiring.  \\ \hline
+
+FR17 &
+Notifications &
+The system shall notify users about important events such as applications,
+shortlisting, direct requests, hiring decisions, and verification updates.  \\ \hline
+
+FR18 &
+Ratings &
+The system shall allow workers and employers to submit ratings after a job has
+been marked as completed.  \\ \hline
+
+FR19 &
+Complaints and reports &
+The system shall allow users to report suspicious jobs, incorrect information,
+payment-related issues, or inappropriate behavior.  \\ \hline
+
+FR20 &
+Verification-request review &
+The system shall allow the admin to approve, reject, or request clarification
+for employer-verification requests.  \\ \hline
+
+FR21 &
+Flagged-content moderation &
+The system shall allow the admin to inspect reported job posts, complaints,
+and suspicious user activities.  \\ \hline
+
+FR22 &
+Skill-taxonomy management &
+The system shall allow the admin to manage categories, subcategories,
+standardized skill tags, English synonyms, Romanized Nepali aliases, and
+unmatched skill terms.  \\ \hline
+
+FR23 &
+Reports and analytics &
+The system shall allow the admin to view usage metrics such as active workers,
+jobs posted, application rates, hire rates, commonly missing skills, and
+frequently unmatched skill terms.  \\ \hline
+
+FR24 &
+Requirement-flexibility suggestion &
+The system shall suggest optional requirement adjustments when a job post has
+few or no eligible workers. The employer shall remain responsible for deciding
+whether to apply the suggestion.  \\ \hline
+
+FR25 &
+NLP-assisted skill normalization &
+The system shall process English and Romanized Nepali skill phrases entered by
+workers and employers and map them to standardized skill tags using text
+preprocessing, synonym lookup, alias mapping, fuzzy matching, and
+admin-reviewed taxonomy records.  \\ \hline
+
+\end{longtable}
+
+
+\subsection{Non-Functional Requirements}
+\vspace{-0.35cm}
+The non-functional requirements specify the expected quality of the platform.
+Table~\ref{tab:non-functional-requirements} summarizes these requirements.
+
+\begin{longtable}{|>{\centering\arraybackslash}p{1.0cm}|p{3.7cm}|p{8.5cm}|}
+\caption{Non-Functional Requirements}
+\label{tab:non-functional-requirements}\\
+\hline
+\textbf{ID} & \textbf{Requirement} & \textbf{Description} \\ \hline
+\endfirsthead
+
+\hline
+\textbf{ID} & \textbf{Requirement} & \textbf{Description} \\ \hline
+\endhead
+
+NFR1 &
+Usability &
+The system should provide clear navigation, understandable labels, structured
+forms, skill-selection options, and simple input fields suitable for users with
+limited experience using digital platforms. \\ \hline
+
+NFR2 &
+Performance &
+The system should retrieve filtered results, normalize skill phrases, and
+generate ranked recommendations within a reasonable response time. A
+provisional target is five seconds or less under the expected pilot workload. \\ \hline
+
+NFR3 &
+Security &
+The system should securely store passwords using hashing and enforce
+authentication and role-based authorization for worker, employer, and admin
+functions. \\ \hline
+
+NFR4 &
+Privacy &
+The system should collect only the information required for matching,
+verification, and communication. Sensitive information should not be exposed
+publicly without permission. \\ \hline
+
+NFR5 &
+Reliability &
+The system should preserve consistent records for profiles, applications,
+ratings, verification requests, job-completion statuses, and skill-normalization
+records. Invalid status transitions should be prevented. \\ \hline
+
+NFR6 &
+Maintainability &
+The backend should follow a modular structure so that profile management,
+recommendation logic, taxonomy management, NLP-assisted skill normalization,
+and verification workflows can be updated independently. \\ \hline
+
+NFR7 &
+Scalability &
+The system should support the initial pilot dataset while allowing additional
+workers, employers, job categories, skill aliases, and future recommendation
+improvements to be added gradually. \\ \hline
+
+NFR8 &
+Explainability &
+The system should display understandable reasons for recommendations, such as
+matched skills, distance, availability, experience, preferences, and verification
+status. \\ \hline
+
+NFR9 &
+Compatibility &
+The web-based platform should work on commonly used modern browsers and adapt
+to desktop and mobile-screen sizes. \\ \hline
+
+NFR10 &
+Language robustness &
+The system should handle common English and Romanized Nepali variations of
+skill terms and reduce duplicate skill records by mapping similar expressions
+to standardized skill tags. Low-confidence or unmatched terms should be
+available for admin review. \\ \hline
+
+\end{longtable}
+\subsection{Feasibility Analysis}
+
+The project is technically feasible using React, TypeScript, Django REST Framework,
+PostgreSQL, and lightweight deterministic services. It does not require specialized hardware
+or a large trained machine-learning model. The selected technologies are mainly open source,
+and the modular architecture allows the frontend, API, database, normalization, and
+recommendation components to be developed and tested incrementally. Employer and contact
+verification are presently handled through controlled administrative actions, which keeps the
+initial workflow achievable while avoiding unsupported claims of automated government-level
+verification.
+
+\section{System Design}
+
+\subsection{Data Flow Diagram Level 0}
+The Level-0 DFD treats Workforce Matching as a single process and shows the major exchanges with
+the worker, employer, and administrator.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.96\textwidth,height=0.76\textheight,keepaspectratio]{Images/dfd_Level_0_Workforce_Matching.pdf}
+    \caption{DFD Level 0 of the Workforce Matching platform}
+    \label{fig:dfd0}
+\end{figure}
+
+The Level-0 DFD presents the platform as a single high-level process:
+Workforce-Matching System with Recommendation and Opportunity Advisor.
+The diagram shows the interaction of the system with three external entities:
+the worker, the employer, and the admin.
+
+A worker provides registration details, skills, experience, and job
+preferences. In response, the platform provides the worker with account-status
+updates, generated CVs, available job listings, recommended jobs, and direct
+work requests.
+
+An employer provides registration details, PAN or VAT verification details,
+job-post information, and job-completion confirmations. The system returns
+verification-status updates, job-post status information, worker applications,
+recommended workers, and responses to direct requests.
+
+The admin receives verification requests, user and employer records, and
+reported issues from the system. After reviewing the submitted information,
+the admin provides employer-verification decisions, user-management actions,
+skill-category updates, and complaint-resolution decisions.
+
+As shown in Figure~\ref{fig:dfd0}, the Level-0 DFD provides an abstract
+view of the platform boundary. It does not describe internal modules or
+database tables. Its purpose is to show the major information exchanged between
+the system and its external users.
+
+\subsection{Data Flow Diagram Level 1}
+The Level-1 DFD separates the platform into profile and verification management, job
+matching and recommendation management, and application and work management.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.99\textwidth,height=0.80\textheight,keepaspectratio]{Images/dfd_level_1.drawio.pdf}
+    \caption{DFD Level 1 of the Workforce Matching platform}
+    \label{fig:dfd1}
+\end{figure}
+Figure~\ref{fig:dfd1} shows how the three internal processes exchange
+information with users and data stores. The following sections explain the
+responsibility of each process.
+
+% ------------------------------------------------------------
+% PROCESS 1.0
+% ------------------------------------------------------------
+
+\paragraph{Process 1.0: User Profile and Verification Management}
+
+The first process manages worker profiles, employer profiles, verification
+requests, and skill-category information. Workers submit profile details, while
+employers submit profile and verification details. The process returns profile
+status information to workers and account or verification-status information
+to employers.
+
+The admin receives pending verification requests and provides verification
+decisions or skill-category updates. Profile information is saved in
+D1 User Profile Records. Skill and category information is stored in
+D2 Skill Category Records. Verified profiles and user preferences are
+then passed to the job-matching process.
+
+% ------------------------------------------------------------
+% PROCESS 2.0
+% ------------------------------------------------------------
+
+\paragraph{Process 2.0: Job Matching and Recommendation Management}
+
+The second process manages job searching, job posting, matching, and
+recommendation generation. Workers submit search preferences and receive
+suitable jobs and opportunity advice. Employers submit job details and receive
+suitable-worker recommendations with understandable match reasons.
+
+The process retrieves worker profiles from D1 User Profile Records,
+standardized skills from D2 Skill Category Records, and available
+jobs from D3 Job Post Records. Newly created job posts are saved in
+D3 Job Post Records. Generated match results are stored in
+D4 Recommendation Records.
+
+After matching has been completed, selected job and match details are forwarded
+to the application-and-work-management process.
+
+% ------------------------------------------------------------
+% PROCESS 3.0
+% ------------------------------------------------------------
+
+\paragraph{Process 3.0: Application and Work Management}
+
+The third process manages applications, employer responses, hiring decisions,
+job-completion records, ratings, feedback, and reported cases. Workers submit
+applications, responses, and feedback. The process returns application-status
+and work-status updates to workers.
+
+Employers receive applications and worker responses. They submit hiring
+decisions and feedback after reviewing applicants or completing a job.
+Application and work records are saved in D5 Application and Work
+Records. The process also retrieves match details from D4
+Recommendation Records and updates feedback-related information when work has
+been completed.
+
+Reported cases are forwarded to the admin for review. After examining the
+issue, the admin provides a review decision. Work outcomes and feedback are
+also passed back to the recommendation process so that recommendation records
+can be updated.
+
+% ------------------------------------------------------------
+% SUMMARY OF LEVEL 1 DFD
+% ------------------------------------------------------------
+
+The Level-1 DFD maintains a clear separation of responsibilities. Profile and
+verification information is handled by Process~1.0, matching and
+recommendations are handled by Process~2.0, and applications and completed-work
+records are handled by Process~3.0.
+
+The diagram also avoids dead-end data flows. Each data store receives
+information from a process and returns relevant records when required. This
+reflects the practical behavior of the system: records are not only stored but
+are also retrieved and used by the appropriate modules.
+
+\subsection{Workflow Diagrams}
+
+
+
+% ------------------------------------------------------------
+% 3.3.5.1 ADMIN WORKFLOW
+% ------------------------------------------------------------
+
+\subsubsection{Admin Workflow}
+
+The admin workflow describes the major activities performed through the admin
+dashboard. The admin begins by logging into the system and accessing the
+dashboard. From the dashboard, the admin selects an administrative task. The
+available tasks include reviewing employer-verification requests, reviewing
+flagged cases, viewing reports and analytics, and managing categories and
+skills.
+
+When reviewing an employer-verification request, the admin examines the
+submitted employer details and decides whether the request should be approved,
+rejected, or returned for clarification. The system then updates the
+verification status accordingly.
+
+When reviewing flagged cases, the admin examines the case details and the
+reason for the flag. A flagged case may involve repeated complaints,
+suspicious accounts, misleading job information, or reported job posts. If no
+action is required, the admin marks the case as reviewed. Otherwise, the admin
+selects an appropriate action, such as issuing a warning, restricting an
+account, suspending an account, removing inappropriate content, or correcting
+information. The decision is then recorded by the system.
+
+The admin can also view reports and analytics to monitor the overall condition
+of the platform. The displayed information may include the number of active
+workers, verified employers, job posts, applications, hires, complaints, and
+frequently missing skills.
+
+The category-and-skill management workflow allows the admin to view existing
+entries and add, edit, or remove approved categories, subcategories, skill
+tags, and alternative skill terms. This is important because the structured
+skill taxonomy is used during worker-profile creation, job posting, matching,
+and opportunity advisory.
+
+After completing an administrative task, the admin can return to the dashboard
+and select another task or log out of the system.
+% \begin{figure}[H]
+%     \centering
+%     \includesvg[
+%         width=\textwidth,
+%         height=0.88\textheight,
+%         keepaspectratio,
+%         inkscapelatex=false
+%     ]{Images/admin_workflow}
+%     \caption{Admin workflow of the platform}
+%     \label{fig:admin-workflow}
+% \end{figure}
+\begin{figure}[H]
+    \centering
+    \includegraphics[
+        width=\textwidth,
+        height=\textheight,
+        keepaspectratio
+    ]{Images/admin_workflow.pdf}
+    \caption{Admin workflow of the platform}
+    \label{fig:admin-workflow}
+\end{figure}
+
+As shown in Figure~\ref{fig:admin-workflow}, the admin dashboard acts as the
+central point for administrative operations. Each completed activity returns
+the admin to the dashboard so that another task can be selected. This prevents
+dead-end paths and represents the repeated nature of platform monitoring and
+maintenance.
+
+% ------------------------------------------------------------
+% 3.3.5.2 WORKER AND EMPLOYER WORKFLOW
+% ------------------------------------------------------------
+
+\subsubsection{Worker and Employer Workflow}
+
+The worker-and-employer workflow presents the connected activities of the two
+main platform users. It begins when a user selects a user type: worker or
+employer. The workflow then separates into two branches and later reconnects
+when a worker is hired and the work is performed.
+
+On the worker side, a new worker registers and creates a structured profile.
+The profile may include skills, experience, location, availability, preferred
+work type, and expected wage range. A registered worker can log in and explore
+available opportunities. The worker may search for jobs, apply filters, view
+recommended jobs, and inspect job details.
+
+When the worker is interested in a suitable job, the worker submits an
+application and tracks its progress. The application status may change through
+stages such as applied, shortlisted, accepted, rejected, or completed. The
+worker can also generate a CV automatically from the stored profile data and
+view skill-improvement suggestions generated by the opportunity-advisory
+module.
+
+A worker may also receive a direct job request from an employer. The worker can
+accept or reject the request. If the request is accepted, the worker proceeds
+with the job. If the request is rejected, the worker can return to the job
+exploration process.
+
+On the employer side, a new employer registers, creates a profile, and submits
+verification details. The employer must wait for the admin to review the
+submitted information. If the details are rejected or require clarification,
+the employer updates or resubmits the information. Once verified, the employer
+can post a job requirement.
+
+A job requirement may include the required and preferred skills, job location,
+work schedule, wage range, and number of workers needed. After the job is
+posted, the employer views suitable workers recommended by the platform. The
+employer may also review applicants and inspect why each worker is considered
+suitable.
+
+If no suitable worker is found, the platform may suggest optional changes to
+the job requirements. For example, it may recommend moving a less essential
+skill from the required list to the preferred list. The employer remains
+responsible for deciding whether the suggestion should be accepted.
+
+When a suitable worker is found, the employer shortlists or selects the worker.
+The employer may hire a worker by accepting an application or by sending a
+direct request. After the worker is hired, the work is performed.
+
+When the work has been completed, the employer and worker confirm completion
+and rate each other. The employer may also save a reliable worker to a trusted
+list for future jobs. The workflow then ends.
+
+    % \begin{figure}[p]
+    %     \centering
+    %     \includesvg[
+    %         width=0.96\linewidth,
+    %         height=0.90\textheight,
+    %         keepaspectratio,
+    %         inkscapelatex=false
+    %     ]{Images/worker_employer_workflow}
+    %     \caption{Worker and employer workflow of the platform}
+    %     \label{fig:worker-employer-workflow}
+    % \end{figure}
+    \begin{figure}[H]
+    \centering
+    \includegraphics[
+        width=\linewidth,
+        height=\textheight,
+        keepaspectratio
+    ]{Images/worker_employer_workflow.drawio.pdf}
+    \caption{Worker and employer workflow of the platform}
+    \label{fig:worker-employer-workflow}
+    \end{figure}
+
+
+As illustrated in Figure~\ref{fig:worker-employer-workflow}, the worker and
+employer activities are connected through the job-matching process. The
+platform does not merely provide a job-posting facility. It supports profile
+creation, employer verification, job exploration, recommendations,
+applications, direct requests, hiring, work completion, ratings, and trusted
+worker rehiring. The diagram also shows that workers and employers can return
+to earlier activities when a job, request, or candidate is not suitable.
+
+\chapter{Methodology}
+
+\section{Basic System Architecture}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth,height=0.80\textheight,keepaspectratio]{Images/architecture.drawio.pdf}
+    \caption{Basic system architecture of the Workforce Matching platform}
+    \label{fig:architecture}
+\end{figure}
+
+As shown in Figure \ref{fig:architecture}, the platform follows a layered architecture consisting of the presentation, application, and database layers. At the top of the architecture, the main users are workers, employers, administrators, and public visitors. Each user interacts with the system through an appropriate interface in the presentation layer. Workers, employers, and administrators access their respective dashboards, while public visitors access the public page.
+
+The application layer contains the main business logic of the platform. The worker module supports profile management, CV generation, job searching and filtering, application tracking, recommended jobs, opportunity advice, and the submission of ratings. The employer module manages employer profiles and verification requests, job posting, worker recommendations, application shortlisting, hiring, and ratings. The admin module enables administrators to review employer verification requests, moderate users and job posts, manage the skill taxonomy, and monitor platform records.
+
+The application layer also includes shared core services, such as authentication and role management, the recommendation engine, location processing, and rule-based skill normalization. Public visitors can browse and search for jobs, register or log in, and access platform information through the public access module. The database layer uses PostgreSQL to store and manage the platform's data, including user accounts, profiles, jobs, applications, ratings, verification records, and the skill taxonomy. The arrows between the layers indicate the flow of requests and data throughout the system.
+
+\section{Operational Block Diagram}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.90\textwidth,height=0.78\textheight,keepaspectratio]{Images/operational_block_diagram.drawio.pdf}
+    \caption{Operational flow of matching and opportunity advisory}
+    \label{fig:operational}
+\end{figure}
+
+Figure \ref{fig:operational} summarizes the implemented workforce-matching methodology. The process is deterministic and explainable: worker and job information is standardized, clearly unsuitable pairs are removed, eligible pairs are scored using skill and contextual factors, and the resulting jobs or workers are ranked with understandable reasons. The worker-side branch additionally analyzes near-miss jobs to identify missing skills. On the employer side, when no eligible worker remains after filtering, the current system returns an empty or insufficient-candidate result rather than automatically changing the employer's requirements. Formal requirement-relaxation suggestions remain a future enhancement.
+
+\subsection{Worker Profile and Employer Job Post}
+
+The matching process begins with structured information from both sides. A worker profile provides standardized skills, location, work experience, availability, expected wage and work preferences, and available verification or rating information. An employer job post provides the job category and subcategory, required and preferred skills, job location, minimum experience, offered wage, schedule, and other employment conditions.
+
+These records provide comparable inputs for the recommendation process. The methodology is bidirectional: the same underlying worker--job pair can be evaluated when recommending jobs to a worker or when recommending workers for a job.
+
+\subsection{Rule-Based Skill Normalization}
+
+Workers and employers may enter different phrases for the same practical competency. For example, ``house wiring'', ``house-wiring'', ``ghar wiring'', and similar spelling variants should not be treated as unrelated skills. Before recommendation scoring, entered skill phrases are therefore processed by a deterministic rule-based normalization service.
+
+For each entered phrase, the service performs the following sequence:
+\begin{enumerate}
+    \item convert the text to lowercase and clean unnecessary punctuation;
+    \item normalize extra whitespace;
+    \item search for an exact standardized-skill name;
+    \item search the English and Romanized Nepali alias records;
+    \item use RapidFuzz as a fallback for spelling variations;
+    \item accept a fuzzy result only when its confidence reaches the configured threshold; and
+    \item store unresolved or low-confidence terms for later administrative review.
+\end{enumerate}
+
+No trained NLP or machine-learning model is used in this stage. The implementation relies on preprocessing, explicit aliases, standardized taxonomy records, and fuzzy string matching, which keeps the normalization process transparent and reproducible.
+
+The current taxonomy contains 12 categories, 53 subcategories, 330 standardized skills, and 436 aliases, including 110 Romanized Nepali aliases. A simplified example is shown in Table \ref{tab:normalization-example}.
+
+\begin{table}[H]
+\centering
+\caption{Example Skill Normalization}
+\label{tab:normalization-example}
+\begin{tabular}{|p{4.2cm}|p{4.3cm}|p{4.3cm}|}
+\hline
+\textbf{User Input} & \textbf{Standardized Skill} & \textbf{Method} \\
+\hline
+home wiring & house wiring & alias lookup \\
+\hline
+ghar wiring & house wiring & Romanized Nepali alias \\
+\hline
+fan instalation & fan installation & fuzzy matching \\
+\hline
+unknown term & unmatched term & admin review \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Standardized Skill Representation}
+
+After normalization, worker and job skill expressions refer to common standardized skill records. The taxonomy follows the hierarchy
+\[
+\text{Category} \rightarrow \text{Subcategory} \rightarrow \text{Standardized Skill}.
+\]
+For example, a worker-entered alias such as ``ghar wiring'' and a job requirement stored as ``house wiring'' resolve to the same standardized skill record. This common representation allows direct set comparison and vector-based skill comparison without treating equivalent phrases as separate competencies.
+
+\subsection{Multi-Criteria Filtering}
+
+Before detailed scoring, the system removes clearly unsuitable records to create a relevant candidate pool. Filtering reduces unnecessary comparisons and prevents obviously irrelevant results from entering the final ranking. Depending on the recommendation direction and the data available for a record, the applicable conditions include active job status, category or subcategory relevance, worker availability, geographic limits, and other profile or job conditions.
+
+Filtering does not determine the final order of results. It only establishes which worker--job pairs are eligible for further comparison. Certification is not treated as a complete verified filtering workflow in the current implementation; a formal certificate-verification mechanism would require additional storage and verification logic.
+
+\subsection{Skill Matching}
+
+After filtering, the remaining worker--job pairs are compared using their standardized skill records. Required-skill coverage measures how many essential job skills are present in the worker's skill set:
+
+\begin{equation}
+S_{required}=\frac{|S_w\cap R_j|}{|R_j|}\times 100,
+\label{eq:required-coverage}
+\end{equation}
+where $S_w$ is the worker's standardized skill set and $R_j$ is the job's required-skill set.
+
+The system also represents standardized worker and job skills as binary vectors and calculates cosine similarity:
+
+\begin{equation}
+S_{cosine}=\frac{\mathbf{W}\cdot\mathbf{J}}
+{\|\mathbf{W}\|\,\|\mathbf{J}\|}\times 100,
+\label{eq:cosine-similarity}
+\end{equation}
+where $\mathbf{W}$ and $\mathbf{J}$ are the worker and job skill vectors. Required-skill coverage emphasizes essential requirements, while cosine similarity captures broader overlap across the standardized skill space.
+
+The implemented skill component combines both measures:
+
+\begin{equation}
+S_{skill}=0.70S_{required}+0.30S_{cosine}.
+\label{eq:skill-score}
+\end{equation}
+
+This prevents broad similarity from overriding the importance of skills explicitly marked as required by the employer.
+
+\subsection{Contextual Scoring}
+
+Skill similarity alone is not sufficient for local workforce matching. A worker may possess suitable skills but be too far from the workplace, have insufficient experience, be unavailable for the required schedule, or have wage and travel preferences that do not fit the job. The methodology therefore adds contextual scoring for distance, experience, availability and preference fit, wage compatibility, and reliability or verification indicators.
+
+Geographical distance is calculated from worker and job coordinates using the Haversine formula:
+
+\begin{equation}
+d=2R\arcsin\left(\sqrt{\sin^2\left(\frac{\Delta\phi}{2}\right)+
+\cos\phi_1\cos\phi_2\sin^2\left(\frac{\Delta\lambda}{2}\right)}\right),
+\label{eq:haversine}
+\end{equation}
+where $R$ is the radius of the Earth, $\phi_1$ and $\phi_2$ are the latitudes, and $\Delta\lambda$ is the longitude difference. Smaller practical distances receive stronger distance scores, while records outside applicable geographic limits may be removed during filtering.
+
+Experience is evaluated by comparing the worker's recorded experience with the job requirement. Availability and preference scoring uses the available schedule, wage-fit, travel-radius comfort, and related worker preferences. Reliability and verification scoring uses the supporting signals available in the current platform, such as profile completeness, verification status, completed work records, and received ratings. These factors supplement skill matching rather than replacing it.
+
+\subsection{Explainable Hybrid Weighted Ranking}
+
+The skill and contextual components are combined into a final 0--100 recommendation score. The current configurable weighting is:
+
+\begin{equation}
+S_{final}=0.40S_{skill}+0.20S_{distance}+0.15S_{experience}
++0.15S_{availability}+0.10S_{reliability}.
+\label{eq:final-score}
+\end{equation}
+
+\begin{table}[H]
+\centering
+\caption{Current Match-Score Components}
+\label{tab:score-components}
+\begin{tabular}{|p{4.0cm}|p{2.3cm}|p{6.0cm}|}
+\hline
+\textbf{Component} & \textbf{Weight} & \textbf{Purpose} \\
+\hline
+Skill score & 0.40 & Required-skill coverage and cosine similarity. \\
+\hline
+Distance score & 0.20 & Practical closeness between worker and job. \\
+\hline
+Experience score & 0.15 & Worker experience compared with the job requirement. \\
+\hline
+Availability/preference score & 0.15 & Availability, wage compatibility, travel-radius comfort, and related profile signals. \\
+\hline
+Reliability/verification score & 0.10 & Verification, profile completeness, completed work, and received ratings. \\
+\hline
+\end{tabular}
+\end{table}
+
+The approach is described as hybrid because it combines eligibility filtering, content-based skill comparison, geographical scoring, experience comparison, preference compatibility, and reliability indicators. It is explainable because the interface can present the factors that influenced a result, such as matched and missing skills, distance, experience suitability, availability, and wage fit. The method is deterministic: the same records and configuration produce the same score.
+
+A separate reciprocal-preference measure combines employer-side and worker-side suitability using a 60/40 weighting. It is displayed as an explanatory mutual-fit measure and is deliberately not fed back into Equation \ref{eq:final-score}; this avoids counting the same underlying conditions twice.
+
+\subsection{Worker-Side Job Recommendation and Opportunity Advisory}
+
+For worker-side recommendation, the platform retrieves active jobs in relevant categories, applies the applicable hard filters, calculates the skill and contextual components, and orders the remaining jobs by the final score. The worker receives ranked jobs together with match reasons rather than an unexplained percentage alone.
+
+Some jobs may not be strong recommendations but may still be close to the worker's current profile. Jobs whose final scores fall within the configurable near-miss range are analyzed separately. The current default near-miss range is 40--75. For these jobs, the system identifies required skills that the worker does not possess and groups recurring missing skills across relevant opportunities.
+
+Conceptually, the importance of a missing skill $s$ can be expressed as:
+
+\begin{equation}
+Priority(s)=\sum_{j\in N_s} Relevance(j),
+\label{eq:skill-priority}
+\end{equation}
+where $N_s$ is the set of relevant near-miss jobs requiring skill $s$. In the current implementation, recurrence and relevance are used to rank the missing skills so that the worker can see which practical addition may unlock more suitable opportunities. This produces opportunity advice such as indicating that learning a frequently missing electrical skill may improve eligibility for several nearby jobs.
+
+\subsection{Employer-Side Worker Recommendation}
+
+The same methodology is applied in the opposite direction for an employer's job post. The system retrieves workers from relevant categories, applies the applicable filters, calculates skill, distance, experience, availability and preference, and reliability components, and ranks the eligible workers using the same final scoring framework. The employer can review the matched and missing required skills, overall skill alignment, distance, experience, availability, wage compatibility, and supporting reliability information for each candidate.
+
+If no worker satisfies the applicable filters or minimum suitability conditions, the current system returns an empty or insufficient-candidate result. This may occur when the job is too restrictive in relation to available skills, distance, experience, availability, or wage expectations. The system does not currently generate a formal automated requirement-relaxation suggestion; that capability remains a proposed future enhancement.
+
+\section{Core Feature Implementation}
+
+\subsection{Frontend and API Integration}
+
+The user-facing application is implemented with React, TypeScript, Vite, React Router, React Query, React Hook Form, Zod, and Tailwind CSS. Public routes provide landing, registration, login, job browsing, and job-detail pages. Worker routes provide dashboard, profile, applications, recommendations, opportunity advice, CV, and ratings. Employer routes provide dashboard, profile, job management, applications, candidates, recommendations, and ratings. Role guards prevent workers and employers from entering inappropriate routes, while verified-employer guards protect job creation and ranked worker recommendations.
+
+\subsection{Structured Data and Skill Normalization}
+
+The recommendation services operate on standardized taxonomy records rather than comparing raw skill strings directly. The normalization service is kept separate from recommendation scoring so that new aliases or adjusted fuzzy thresholds can be introduced without changing the scoring equations. Exact standardized names and aliases are preferred before the RapidFuzz fallback, and unresolved terms remain available for administrator review instead of being forced into an uncertain skill mapping.
+
+\subsection{Jobs, Applications, Ratings, and Verification}
+
+Verified employers can create and manage jobs containing required and preferred skills, location, schedule, wage, and experience requirements. Job browsing applies structured filters and location logic. Applications use a controlled state machine so that only valid transitions such as applied, shortlisted, contacted, hired, completed, rejected, withdrawn, and cancelled are accepted. Ratings are permitted after completed work. Employer PAN/VAT values are validated for format and uniqueness, and employer/contact verification statuses are managed through the administrative interface.
+
+\subsection{Recommendation Output and Explanations}
+
+The recommendation service returns the final score together with the component information required to explain the result. This allows the frontend to show why a job or worker was recommended, including matched skills, missing skills, distance, experience suitability, availability and preference fit, wage compatibility, and reliability or verification indicators. Worker-to-job and job-to-worker recommendations therefore use a consistent scoring basis while presenting explanations appropriate to the user viewing the result.
+
+\subsection{Opportunity Advisory and CV Generation}
+
+The opportunity-advisory service consumes near-miss recommendation results and produces ranked missing-skill guidance for the worker. It does not alter the worker's profile automatically; it only presents development information derived from relevant job requirements. The CV module uses structured worker-profile data to create a preview and downloadable PDF including contact, location, skills, experience, availability, verification information, and an optional profile photo.
+
+\section{Incremental Development Model}
+
+The project uses an incremental development model. Backend modules were implemented and tested first, followed by the React frontend and role-specific integration. This allowed the team to stabilize authentication, taxonomy, jobs, applications, recommendations, ratings, CV generation, and opportunity advisory before connecting the user-facing pages. The recommendation methodology was likewise developed in stages: structured data and skill normalization were established first, followed by filtering, scoring, bidirectional ranking, and near-miss opportunity analysis.
+
+\section{Tools Used}
+
+\begin{table}[H]
+\centering
+\caption{Main Development Tools}
+\label{tab:tools}
+\begin{tabular}{|p{4.0cm}|p{8.7cm}|}
+\hline
+\textbf{Tool} & \textbf{Use} \\
+\hline
+Python, Django, DRF & Backend models, APIs, permissions, services, administration, and tests. \\
+\hline
+PostgreSQL & Relational storage for platform records. \\
+\hline
+React, TypeScript, Vite & User-facing public, worker, and employer interfaces. \\
+\hline
+Tailwind CSS & Responsive frontend styling and reusable interface layout. \\
+\hline
+RapidFuzz & Deterministic fuzzy-string fallback for rule-based skill normalization. \\
+\hline
+Vitest and Django Test Framework & Frontend and backend automated test suites. \\
+\hline
+Git and GitHub & Version control and team collaboration. \\
+\hline
+Draw.io and Overleaf & Diagrams and report preparation. \\
+\hline
+\end{tabular}
+\end{table}
+
+\chapter{Results and Analysis}
+
+The current implementation was reviewed against the functions planned in the project proposal and
+against the integrated repository state reached during the latest development period. The results
+show that the main technical contribution---structured workforce data, deterministic skill
+normalization, bidirectional explainable recommendation, and worker-side opportunity advice---is
+implemented and connected to a substantially improved web interface. The most recent work also
+strengthened location handling, skill review, job validation, CV generation, deployment readiness,
+and implementation evidence. This chapter separates completed work from partially completed and
+remaining work so that unimplemented proposal features are not presented as finished.
+
+\section{Work Completed or Work Accomplished}
+
+\subsection{Core Platform and User Workflows}
+
+The system supports worker and employer registration, login, token refresh, logout, role-based
+access control, and protected worker, employer, and administrator operations. Workers can create
+and update structured profiles containing contact information, profile photographs, location,
+skills, work experience, availability, wage expectations, and travel preferences. Employers can
+maintain organization profiles containing contact, location, and PAN/VAT information.
+
+Verified employers can create, update, close, and manage job posts and define required and
+preferred skills. Workers and public visitors can browse active jobs, view job details, and use
+search and filtering. Workers can apply for jobs, while employers can review applications and move
+them through valid states including applied, shortlisted, contacted, hired, completed, rejected,
+and withdrawn. Duplicate applications and invalid status transitions are prevented by the backend
+workflow.
+
+\subsection{Frontend Redesign and Location-Aware User Experience}
+
+The public-facing interface was substantially redesigned during the latest development period. The
+landing page now presents the platform as a workforce-matching service using a dedicated public
+header, workforce imagery, category and work-type search, recent-job cards, worker and employer
+value sections, and an example explaining how recommendations are produced. The global typography
+scale and several responsive layouts were also refined.
+
+A reusable Leaflet and Geoapify location picker now replaces basic address and coordinate entry in
+important profile and job workflows. It supports address autocomplete, reverse geocoding, browser
+geolocation, map clicks, draggable markers, clearing and recentering, loading/error states, and
+atomic updates of address, latitude, and longitude. Employer location can also be reused while
+creating a job. Worker job discovery can save the worker's location when a distance filter is used,
+and geolocation-based filtering defaults to a practical 10 km radius.
+
+Worker and employer forms received additional usability and validation improvements. Profile-photo
+upload and preview are available on the worker profile and CV interfaces. Username validation now
+limits usernames to 30 characters and requires at least one letter, browser-autofill metadata was
+corrected, long usernames are displayed safely, and employer-profile forms no longer remain stale
+after saving or refetching data.
+
+\subsection{Structured Skill Taxonomy, Normalization, and Skill Review}
+
+A production-sized taxonomy has been prepared with 12 employment categories, 53 occupational
+subcategories, 330 standardized skills, and 436 English and Romanized-Nepali aliases. The taxonomy
+provides a common representation for worker profiles, job posts, recommendations, CV generation,
+and opportunity advice.
+
+The implemented normalization pipeline is deterministic and rule based. It performs text
+preprocessing, exact standardized-name matching, exact alias matching, RapidFuzz-based fuzzy
+matching, confidence-threshold checking, unmatched-term recording, and administrator review. Fuzzy
+matching was further hardened by requiring both an acceptance threshold and a sufficient lead over
+the next candidate. Additional English and Romanized-Nepali aliases were also corrected and
+expanded.
+
+Skill handling is now integrated more deeply into the frontend and API. Typed skill drafts are
+committed when forms are saved, live debounced matching feedback is shown, fuzzy and alias matches
+can be reviewed, and users can select skills manually through category, subcategory, and skill
+levels. Suggested standardized skills and alternatives are exposed to the user. A proposed match
+can be rejected so that the original phrase is routed for administrative review instead of being
+silently accepted.
+
+\subsection{Job Posting, Discovery, Validation, and Taxonomy Inference}
+
+Job management now includes duplication of an existing post. Reusable job information, selected
+skills, and location can be copied into a new draft while scheduled dates and application deadlines
+are intentionally cleared. This reduces repetitive employer data entry without accidentally
+reusing time-sensitive fields.
+
+Application-deadline consistency is validated in both the frontend and backend so that a deadline
+cannot occur after the scheduled job start. Coordinate pairs are also validated together, including
+partial updates: latitude and longitude must either be supplied as a valid pair or cleared as a
+pair.
+
+A side-effect-free taxonomy-inference API has been added for job creation. Required skills receive
+the greatest weight, preferred skills receive secondary weight, and job-title or description
+matches provide supporting evidence. The API can return the inferred category and subcategory,
+match method, confidence, matched terms, and alternatives. This supports automatic job-category
+selection while keeping the result inspectable.
+
+\subsection{Bidirectional Hybrid Recommendation and Explainability}
+
+The central recommendation module is implemented in both directions: worker-to-job and
+job-to-worker. It combines required-skill coverage, cosine similarity over standardized skill
+vectors, Haversine geographic distance, experience suitability, availability and wage
+compatibility, reciprocal preferences, and reliability/verification indicators. The configurable
+final weighting currently follows the project design: 40\% skill matching, 20\% distance, 15\%
+experience, 15\% availability and preference fit, and 10\% reliability and verification.
+
+The system handles cold-start users without automatically treating the absence of rating history as
+unreliability. Available profile and verification information is used first, and rating history
+contributes as evidence becomes available. Recommendation results include understandable reasons
+such as matched and missing required skills, required-skill coverage, estimated distance,
+experience suitability, availability and wage compatibility, and verification or reliability
+warnings. Empty worker recommendation states now also provide a direct path to browse available
+jobs rather than ending in a dead end.
+
+\subsection{Opportunity Advisory, Ratings, and Automatic CV Generation}
+
+The worker-side opportunity-advisory module is operational. It identifies near-miss jobs, extracts
+missing required and preferred skills, ranks missing skills according to their opportunity impact,
+and considers the relevance and geographic proximity of the affected jobs. The updated interface
+separates near-miss opportunities from skill-gap guidance so that the basis of each suggestion is
+clearer.
+
+Ratings and reviews are supported after a completed engagement. The implementation validates
+rating eligibility, allows one rating in each direction for a completed application, calculates
+rating summaries and averages, and makes rating history available to reliability scoring.
+
+Automatic CV generation has also been strengthened. In addition to the template-based workflow,
+the backend now provides a styled A4 ReportLab PDF fallback with profile photographs, named
+sections, skill chips, text wrapping, and multipage handling. Generated CV responses use private,
+no-store cache behavior, and the generator degrades safely when an optional PDF engine is not
+available.
+
+\subsection{Backend and API Hardening}
+
+Worker profile-photo storage is supported through the database migration added for profile images.
+Image uploads are validated for a maximum 2 MB size, accepted JPG/PNG/WebP formats, actual image
+bytes, MIME-type and extension agreement, maximum pixel dimensions, and maximum image area. These
+checks reduce the risk of malformed or unexpectedly large uploads.
+
+The API now exposes a public index, a liveness endpoint, and a database-backed readiness endpoint.
+Worker and employer skill-review responses expose explicit skill identifiers, match summaries,
+suggestions, selection state, and administrative-review routing. The backend also enforces the
+same coordinate-pair and job-deadline consistency rules used by the frontend.
+
+\subsection{Administration, Testing, Security, and Deployment Preparation}
+
+The Django administration interface supports user and profile monitoring, employer verification,
+job and application inspection, rating management, taxonomy management, unmatched-skill review,
+alias approval, and taxonomy correction. Employer organization, address, PAN/VAT, and verification
+fields have been made easier to manage from the administration interface. Demonstration data has
+also been expanded for recommendation, opportunity-advisory, and job-duplication walkthroughs.
+
+The project now includes a broader GitHub Actions pipeline covering Django checks, migration-drift
+checking, SQLite and PostgreSQL 16 tests, dependency auditing, production settings, static assets,
+WSGI smoke checks, frontend linting, frontend tests, and production builds. Production settings
+include required secret/host configuration, PostgreSQL and optional TLS support, WhiteNoise static
+serving, secure cookies, HTTPS redirects, HSTS, frame denial, restricted CORS, API throttling,
+structured logging, and configurable media paths. A Render Blueprint is included for PostgreSQL,
+Django/Gunicorn, and the Vite frontend, and production frontend builds validate that the configured
+API base URL is a valid HTTP(S) origin.
+
+The repository also contains refreshed setup/deployment documentation, defense helper commands, and
+new report screenshots captured from the current integrated interface. Table
+\ref{tab:completed-work} summarizes the main completed results.
+
+\begin{longtable}{|p{4.0cm}|p{2.2cm}|p{6.6cm}|}
+\caption{Summary of Completed Work}\label{tab:completed-work}\\
+\hline
+\textbf{Area} & \textbf{Status} & \textbf{Implemented Result} \\
+\hline
+\endfirsthead
+\hline
+\textbf{Area} & \textbf{Status} & \textbf{Implemented Result} \\
+\hline
+\endhead
+Authentication and profiles & Completed & Worker/employer authentication, role protection, structured profiles, profile-photo upload, and improved form validation are available. \\
+\hline
+Location handling & Completed for prototype & Leaflet/Geoapify map selection, geolocation, address handling, draggable markers, coordinate validation, and distance-based discovery are integrated. \\
+\hline
+Skill taxonomy and normalization & Completed & 12 categories, 53 subcategories, 330 standardized skills, 436 aliases, safer fuzzy matching, live skill review, manual selection, and unmatched-term review are implemented. \\
+\hline
+Jobs and applications & Completed & Verified-employer job management, duplication, taxonomy inference, job discovery, deadline validation, applications, duplicate prevention, and validated status transitions are implemented. \\
+\hline
+Recommendation system & Completed & Worker-to-job and job-to-worker recommendation using skill, distance, experience, availability/preference, reliability, and reciprocal-fit information is implemented. \\
+\hline
+Explainability and cold start & Completed & Match reasons and warnings are exposed, while new users can be scored using available profile and verification evidence before rating history exists. \\
+\hline
+Opportunity advisory & Completed & Near-miss detection and missing-skill prioritization are implemented for workers. \\
+\hline
+Ratings and CV generation & Completed & Post-completion ratings and improved A4 worker CV generation with photo and multipage support are implemented. \\
+\hline
+Frontend and administration & Core completed & Redesigned public, worker, and employer React interfaces are integrated; current moderation, verification, and taxonomy tasks are supported through Django administration. \\
+\hline
+API, testing, and deployment preparation & Implemented foundation & Health/readiness endpoints, upload hardening, CI across backend/frontend, PostgreSQL/Gunicorn support, production security settings, Render configuration, and deployment documentation are present. \\
+\hline
+\end{longtable}
+
+\section{Work Remaining or Remaining Tasks}
+
+The remaining work is now concentrated mainly in supporting marketplace functions, deeper
+verification and analytics, empirical recommendation evaluation, and production deployment
+hardening. The employer-side requirement-relaxation branch shown in the operational block diagram
+is retained as part of the proposed methodology, but its automated suggestion engine is not yet
+implemented and therefore remains in this section.
+
+\subsection{Partially Completed Components}
+
+\begin{longtable}{|p{4.0cm}|p{2.3cm}|p{6.5cm}|}
+\caption{Partially Completed Components}\label{tab:partial-work}\\
+\hline
+\textbf{Component} & \textbf{Current State} & \textbf{Remaining Work} \\
+\hline
+\endfirsthead
+\hline
+\textbf{Component} & \textbf{Current State} & \textbf{Remaining Work} \\
+\hline
+\endhead
+Contact verification & Manual/partial & Contact-verification status exists, but SMS OTP or email-link delivery, code generation, expiry/retry handling, and rate limiting for verification attempts are not implemented. \\
+\hline
+Employer verification & Manual/partial & PAN/VAT format checking, verification states, and administrator decisions work; supporting-document upload/review, clarification handling, and external registry integration remain. \\
+\hline
+Multi-criteria filtering & Core available & Category, subcategory, availability, location, and distance logic are available; certificate-based hard filtering, verified certificate requirements, and more detailed shift/schedule overlap remain. \\
+\hline
+Administrative monitoring & Partial & Django administration supports record inspection and moderation, but a dedicated analytics dashboard for recommendation quality, labour-market metrics, and consolidated operational trends is not implemented. \\
+\hline
+Production location configuration & Development-ready & Geoapify-backed search/reverse geocoding is implemented, but the production API key still needs to be wired into the deployed environment; the picker degrades when that key is unavailable. \\
+\hline
+Production deployment and scalability & Prototype-ready & The Render configuration exists, but automatic migrations/taxonomy seeding, persistent media storage, backup/restore procedures, large-list pagination, shared rate limiting, and external uptime/error monitoring still require production hardening. \\
+\hline
+Brand consistency & Partial & Most of the repository uses the Workforce Matching name, but a small number of visible or deployment/document references still use the earlier Karmasheel name and should be reconciled before final submission. \\
+\hline
+\end{longtable}
+
+\subsection{Remaining Components}
+
+The following proposal features are not yet implemented as complete user-facing workflows:
+
+\begin{itemize}
+    \item \textbf{Complaint and dispute resolution:} complaint records, categories, evidence,
+    review states, warnings/restrictions, suspension actions, and complaint-informed reliability.
+    \item \textbf{Trusted-worker and rehire support:} trusted-worker relationships, save/remove
+    operations, trusted-worker lists, rehire invitations, and worker acceptance or rejection.
+    \item \textbf{Direct employer-to-worker requests:} invitation records, employer request
+    interface, worker accept/reject actions, expiry, and conversion into an application or engagement.
+    \item \textbf{Notifications:} in-application, email, SMS, or push notifications for application,
+    shortlisting, hiring, verification, direct-request, opportunity, and rating events.
+    \item \textbf{Employer-side requirement-relaxation suggestions:} automatic testing of relaxed
+    requirements and formal suggestions when few or no suitable workers are found. This remains the
+    planned final branch of the employer-side flow shown in the operational block diagram.
+    \item \textbf{Certificates and training records:} certificate/training models, document upload,
+    issuer and expiry information, administrator verification, job certificate requirements, and
+    certificate-based filtering/scoring.
+    \item \textbf{Saved and viewed jobs:} worker bookmarks and dedicated job-view history.
+    \item \textbf{Advanced analytics:} consolidated metrics for active users, verified employers,
+    applications, shortlist/hire/completion rates, recommendation coverage, category demand,
+    missing skills, no-candidate jobs, and moderation activity.
+    \item \textbf{Empirical recommendation evaluation:} evaluation with real or manually labelled
+    scenarios using measures such as Precision@5, recommendation coverage, near-miss accuracy,
+    skill-normalization accuracy, unmatched-term/admin-review rates, expert assessment, and
+    weight/threshold tuning.
+    \item \textbf{Password recovery:} forgot-password and password-reset workflow.
+\end{itemize}
+
+\subsection{Immediate Finalization and Deployment Tasks}
+
+Before the final submission or a longer-running public deployment, the team should also complete a
+small set of operational tasks: reconcile the remaining legacy project-name references, configure
+the Geoapify key in the production environment, ensure database migrations and taxonomy seeding are
+run reliably during deployment, provide persistent media storage for uploaded profile photographs,
+and rerun the complete backend/frontend test suites on the exact commit selected for the defense.
+These are finalization and deployment-quality tasks rather than missing parts of the core matching
+methodology.
+
+\subsection{Overall Progress Analysis}
+
+The current system can be described as a functional and demo-ready workforce-matching prototype
+whose core recommendation methodology is implemented. The strongest completed contribution is the
+integrated pipeline: structured worker and job data, a shared skill taxonomy, deterministic
+normalization and user review, multi-criteria filtering, multi-factor bidirectional ranking,
+explainable match evidence, location-aware interaction, and worker-side near-miss skill advice.
+
+The latest development period moved the project beyond core functionality by substantially
+improving the public and authenticated interfaces, location entry, job authoring, skill-review
+interaction, CV output, validation, API hardening, CI, and deployment preparation. Remaining work is
+therefore concentrated mainly in marketplace support functions and production maturity rather than
+in the main recommendation engine. Features that are still absent---including requirement
+relaxation, complaints, notifications, direct requests, trusted-worker rehiring, certificate
+management, and advanced analytics---should continue to be reported as remaining work until their
+complete workflows are implemented.
+
+\chapter{Conclusion}
+
+The final-progress version of Workforce Matching has moved from a backend-oriented prototype to an
+integrated web application with public, worker, and employer interfaces. The system now
+supports the main project workflow: structured profiles and skills, job posting and browsing,
+applications and ratings, two-way explainable recommendations, opportunity advisory, and
+automatic CV generation. The structured taxonomy and Romanized Nepali aliases provide a
+practical normalization layer without requiring a large trained language model.
+
+The core architecture and recommendation methodology are therefore sufficiently implemented
+to support the final defense. The remaining work is focused on validation and hardening:
+correcting the current demo-data test expectations, evaluating recommendation quality,
+polishing the interface, finalizing deployment, and updating all evidence so that the report,
+presentation, and source code remain consistent. Advanced features such as complaints,
+notifications, trusted-worker rehiring, automated external verification, and semantic
+embedding models remain future enhancements rather than claims of the current version.
+
+% References section with proper formatting
+\cleardoublepage
+\phantomsection
+\renewcommand{\bibname}{REFERENCES}
+\addcontentsline{toc}{chapter}{REFERENCES}
+\vspace{0.5cm}
+
+% Use IEEE citation format as specified in guidelines
+\bibliographystyle{IEEEtran}
+\bibliography{ref}
+
+\appendix
+\titleformat{\chapter}[hang]
+{\normalfont\fontsize{16pt}{19.2pt}\selectfont\bfseries}
+{APPENDIX \thechapter:}{1em}{\MakeUppercase}
+
+
+
+\chapter{Project Timeline / Gantt Chart}
+
+The original development timeline is retained as the planning reference. Actual completion
+status and remaining work are reported in Chapter 5.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth,height=0.82\textheight,keepaspectratio]{Images/workforce_matching_gantt_chart.pdf}
+    \caption{Project development timeline}
+    \label{fig:progress-gantt-chart}
+\end{figure}
+
+\chapter{Implementation Evidence}
+
+This appendix presents refreshed implementation evidence captured from the current integrated
+interface on August 24, 2026 using demonstration data. The figures replace the earlier screenshot
+set and cover the redesigned public interface, worker profile and location tools, bidirectional
+recommendations, opportunity advice, applications and ratings, automatic CV generation, employer
+workflows, administrator moderation, and responsive mobile job discovery. Features that remain in
+Section 5.2 are not presented as completed evidence.
+
+\newcommand{\evidencescreenshot}[3]{%
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.96\textwidth,height=0.72\textheight,keepaspectratio]{#1}
+    \caption{#2}
+    \label{#3}
+\end{figure}
+}
+
+\section{Public and Worker-Side Outputs}
+
+\evidencescreenshot
+{Images/Appendix/c01-public-landing.png}
+{Redesigned public landing page for workers and employers}
+{fig:evidence-public-landing}
+
+\evidencescreenshot
+{Images/Appendix/c02-public-job-discovery.png}
+{Public job discovery with structured filtering and current job cards}
+{fig:evidence-public-job-discovery}
+
+\evidencescreenshot
+{Images/Appendix/c03a-worker-profile-photo-basics.png}
+{Worker profile with profile-photo upload and basic profile information}
+{fig:evidence-worker-profile-basics}
+
+\evidencescreenshot
+{Images/Appendix/c03b-worker-profile-location-skills.png}
+{Worker profile location picker and standardized skill-management interface}
+{fig:evidence-worker-location-skills}
+
+\evidencescreenshot
+{Images/Appendix/c04-worker-job-recommendations.png}
+{Worker-side explainable job recommendations with component evidence}
+{fig:evidence-worker-recommendations}
+
+\evidencescreenshot
+{Images/Appendix/c05a-opportunity-near-miss.png}
+{Opportunity advisory showing near-miss job opportunities}
+{fig:evidence-worker-near-miss}
+
+\evidencescreenshot
+{Images/Appendix/c05b-opportunity-skill-gap.png}
+{Opportunity advisory showing prioritized missing-skill guidance}
+{fig:evidence-worker-skill-gap}
+
+\evidencescreenshot
+{Images/Appendix/c06-worker-applications-ratings.png}
+{Worker application tracking and post-completion rating workflow}
+{fig:evidence-worker-applications-ratings}
+
+\evidencescreenshot
+{Images/Appendix/c07-generated-worker-cv.png}
+{Generated worker CV with structured profile information and photograph}
+{fig:evidence-worker-cv}
+
+\section{Employer-Side Outputs}
+
+\evidencescreenshot
+{Images/Appendix/c08-employer-job-management.png}
+{Employer job-management interface with active job listings}
+{fig:evidence-employer-jobs}
+
+\evidencescreenshot
+{Images/Appendix/c09-employer-application-lifecycle.png}
+{Employer application lifecycle and candidate status management}
+{fig:evidence-employer-applications}
+
+\evidencescreenshot
+{Images/Appendix/c10-employer-worker-recommendations.png}
+{Employer-side explainable worker recommendations for a selected job}
+{fig:evidence-employer-recommendations}
+
+\evidencescreenshot
+{Images/Appendix/c11-pending-employer-boundary.png}
+{Verification guard restricting protected actions for a pending employer}
+{fig:evidence-employer-verification-guard}
+
+\section{Administration and Responsive Output}
+
+\evidencescreenshot
+{Images/Appendix/c12a-admin-employer-moderation.png}
+{Django administration for employer-profile and verification moderation}
+{fig:evidence-admin-employer-verification}
+
+\evidencescreenshot
+{Images/Appendix/c12b-admin-taxonomy-moderation.png}
+{Django administration for skill-taxonomy and unmatched-term moderation}
+{fig:evidence-admin-taxonomy}
+
+\evidencescreenshot
+{Images/Appendix/c13-mobile-job-discovery.png}
+{Responsive worker job-discovery interface on a mobile screen}
+{fig:evidence-mobile-job-discovery}
+
+\end{document}
+

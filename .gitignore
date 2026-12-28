@@ -56,7 +56,22 @@ backend/var/
 karmasheel-evaluation/
 
 # Editor settings
-.vscode/
+**/.vscode/*
+!/.vscode/settings.json
+
+# Report output, including files from manual builds beside main.tex
+/docs/Latex/Workforce_Matching_Final_Progress_Report/build/
+/docs/Latex/Workforce_Matching_Final_Progress_Report/main.pdf
+/docs/Latex/Workforce_Matching_Final_Progress_Report/main.aux
+/docs/Latex/Workforce_Matching_Final_Progress_Report/main.bbl
+/docs/Latex/Workforce_Matching_Final_Progress_Report/main.blg
+/docs/Latex/Workforce_Matching_Final_Progress_Report/main.fdb_latexmk
+/docs/Latex/Workforce_Matching_Final_Progress_Report/main.fls
+/docs/Latex/Workforce_Matching_Final_Progress_Report/main.lof
+/docs/Latex/Workforce_Matching_Final_Progress_Report/main.lot
+/docs/Latex/Workforce_Matching_Final_Progress_Report/main.out
+/docs/Latex/Workforce_Matching_Final_Progress_Report/main.synctex.gz*
+/docs/Latex/Workforce_Matching_Final_Progress_Report/main.toc
 
 # Operating-system files
 .DS_Store
