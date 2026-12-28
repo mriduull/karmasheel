@@ -20,7 +20,7 @@ Team members setting up the ESCO and optional Gemini integrations should use
 keys, checksum-verified ESCO acquisition/import, and clean-checkout testing;
 Gemini remains disabled by default.
 
-For a Windows demo using the included local SQLite settings, see
+For a quick Windows demo using local PostgreSQL, see
 [`setup.md`](setup.md). Production operators should follow
 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md); defense-report figures should
 follow [`docs/DEFENSE_SCREENSHOTS.md`](docs/DEFENSE_SCREENSHOTS.md).
