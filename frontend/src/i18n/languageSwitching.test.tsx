@@ -66,6 +66,7 @@ describe('language switch', () => {
     await user.click(nepali())
     expect(screen.getByRole('heading', { name: 'लग इन' })).toBeInTheDocument()
     expect(within(screen.getByRole('navigation', { name: 'मुख्य मेनु' })).getAllByText('खाता खोल्नुहोस्')[0]).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'पासवर्ड देखाउनुहोस्' })).toBeInTheDocument()
     expect(document.documentElement).toHaveAttribute('lang', 'ne')
     expect(localStorage.getItem(LANGUAGE_KEY)).toBe('ne')
 
@@ -196,7 +197,9 @@ describe('signed-in screens', () => {
     expect(tokenStorage.getRefreshToken()).toBe('refresh')
     expect(localStorage.getItem(LANGUAGE_KEY)).toBe('ne')
 
-    await user.click(await screen.findByRole('button', { name: 'लग आउट' }))
+    await user.click(await screen.findByRole('button', { name: 'प्रोफाइल मेनु' }))
+    expect(nepali()).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'लग आउट' }))
     await waitFor(() => expect(assignSpy).toHaveBeenCalledWith('/'))
     restore()
     expect(tokenStorage.getRefreshToken()).toBeNull()

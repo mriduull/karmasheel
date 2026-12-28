@@ -6,6 +6,7 @@ export const nav: Translation<typeof en.nav> = {
   login: 'लग इन',
   register: 'खाता खोल्नुहोस्',
   logout: 'लग आउट',
+  profileMenu: 'प्रोफाइल मेनु',
   more: 'थप',
   primary: 'मुख्य मेनु',
   bottomNavigation: 'तलको मेनु',

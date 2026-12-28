@@ -1,6 +1,8 @@
 export const auth = {
   phoneNumber: 'Phone number',
   password: 'Password',
+  showPassword: 'Show password',
+  hidePassword: 'Hide password',
   login: {
     title: 'Log In',
     identifierHint: 'Existing accounts can also use their username.',

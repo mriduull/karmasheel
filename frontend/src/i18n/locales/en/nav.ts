@@ -3,6 +3,7 @@ export const nav = {
   login: 'Log In',
   register: 'Register',
   logout: 'Log out',
+  profileMenu: 'Profile menu',
   more: 'More',
   primary: 'Primary',
   bottomNavigation: 'Bottom navigation',

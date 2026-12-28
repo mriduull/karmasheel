@@ -4,6 +4,8 @@ import type * as en from '../en/auth'
 export const auth: Translation<typeof en.auth> = {
   phoneNumber: 'फोन नम्बर',
   password: 'पासवर्ड',
+  showPassword: 'पासवर्ड देखाउनुहोस्',
+  hidePassword: 'पासवर्ड लुकाउनुहोस्',
   login: {
     title: 'लग इन',
     identifierHint: 'पहिले नै खाता छ भने युजरनेम लेखे पनि हुन्छ।',

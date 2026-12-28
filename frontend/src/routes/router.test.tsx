@@ -126,12 +126,8 @@ describe('router', () => {
     renderAt('/worker')
     await screen.findByRole('heading', { name: /welcome/i })
 
-    // A single "Primary" landmark (desktop and tablet item sets share it,
-    // per the no-duplicate-landmarks fix — both variants' links exist in
-    // the DOM at once in jsdom, only one visible per real breakpoint), so
-    // compare the unique set of hrefs rather than an exact-order array.
-    const nav = screen.getByRole('navigation', { name: 'Primary' })
-    const links = nav.querySelectorAll('a')
+    await userEvent.click(screen.getByRole('button', { name: 'Profile menu' }))
+    const links = screen.getByRole('banner').querySelectorAll('nav a')
     const hrefs = new Set(Array.from(links).map((link) => link.getAttribute('href')))
 
     expect(hrefs).toEqual(
@@ -165,6 +161,7 @@ describe('router', () => {
     renderAt('/worker')
     await screen.findByRole('heading', { name: /welcome/i })
 
+    await user.click(screen.getByRole('button', { name: 'Profile menu' }))
     await user.click(screen.getByRole('button', { name: /log out/i }))
 
     await waitFor(() => expect(assignSpy).toHaveBeenCalledWith('/'))

@@ -30,15 +30,15 @@ beforeEach(() => {
   )
 })
 
-/** Every logout button that is added to the page from now on. The records also keep
+/** Every profile button that is added to the page from now on. The records also keep
  * those that are gone again before anybody could look. */
-function watchLogoutButtons() {
+function watchProfileButtons() {
   const shown = new Set<Element>()
   const read = (records: MutationRecord[]) => {
     for (const node of records.flatMap((record) => [...record.addedNodes])) {
       if (!(node instanceof Element)) continue
       for (const button of [node, ...node.querySelectorAll('button')]) {
-        if (button.matches('button') && button.textContent === 'Log out') shown.add(button)
+        if (button.matches('button') && button.getAttribute('aria-label') === 'Profile menu') shown.add(button)
       }
     }
   }
@@ -70,7 +70,7 @@ it.each([
   { role: 'EMPLOYER', home: '/employer', from: '/LOGIN' },
   { role: 'WORKER', home: '/worker', from: '/%6Cogin' },
   { role: 'EMPLOYER', home: '/employer', from: '/%6Cogin' },
-] as const)('$role from $from: the first logout button after login stays and works', async ({ role, home, from }) => {
+] as const)('$role from $from: the first profile button after login stays and works', async ({ role, home, from }) => {
   server.use(http.get(`${API_ROOT}/auth/me/`, () => HttpResponse.json(account(role))))
   const { assignSpy, restore } = mockWindowLocationAssign()
   const user = userEvent.setup()
@@ -78,16 +78,17 @@ it.each([
   await user.type(screen.getByLabelText('Phone number'), '9811100011')
   await user.type(screen.getByLabelText('Password'), 'some-password')
 
-  const { shown, stop } = watchLogoutButtons()
+  const { shown, stop } = watchProfileButtons()
   await user.click(screen.getByRole('button', { name: 'Log In' }))
   await screen.findByRole('heading', { level: 1, name: /welcome/i })
   stop()
 
-  const logout = screen.getByRole('button', { name: 'Log out' })
-  expect([...shown]).toEqual([logout])
+  const profile = screen.getByRole('button', { name: 'Profile menu' })
+  expect([...shown]).toEqual([profile])
   expect(router.state.location.pathname).toBe(home)
 
-  await user.click(logout)
+  await user.click(profile)
+  await user.click(screen.getByRole('button', { name: 'Log out' }))
   await waitFor(() => expect(assignSpy).toHaveBeenCalledWith('/'))
   restore()
   expect(tokenStorage.getRefreshToken()).toBeNull()
@@ -97,21 +98,22 @@ it.each([
 it.each([
   '/login', '/login/', '/LOGIN', '/%6Cogin',
   '/register', '/register/', '/REGISTER', '/regist%65r/',
-])('a user who becomes signed in on %s sees only the logout button of the dashboard', async (url) => {
+])('a user who becomes signed in on %s sees only the profile button of the dashboard', async (url) => {
   const router = renderRoutes(url)
   expect(screen.getByLabelText('Password')).toBeInTheDocument()
-  const { shown, stop } = watchLogoutButtons()
+  const { shown, stop } = watchProfileButtons()
   act(() => useAuthStore.setState({ accessToken: 'access', user: account('WORKER') }))
   await screen.findByRole('heading', { level: 1, name: /welcome/i })
   stop()
 
   expect(router.state.location.pathname).toBe('/worker')
-  expect([...shown]).toEqual([screen.getByRole('button', { name: 'Log out' })])
+  expect([...shown]).toEqual([screen.getByRole('button', { name: 'Profile menu' })])
 })
 
-it.each(['/', '/jobs', '/jobs/', '/unauthorized'])('a signed-in user keeps logout on %s', (url) => {
+it.each(['/', '/jobs', '/jobs/', '/unauthorized'])('a signed-in user keeps logout on %s', async (url) => {
   useAuthStore.setState({ accessToken: 'access', user: account('WORKER') })
   renderRoutes(url)
 
+  await userEvent.click(screen.getByRole('button', { name: 'Profile menu' }))
   expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument()
 })

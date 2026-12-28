@@ -3,6 +3,7 @@ import {
   buildCommuteConfirmationFixture,
   buildCommuteConsentFixture,
   buildEmployerProfileFixture,
+  buildWorkerProfileFixture,
 } from '@/test/fixtures'
 
 export const API_ROOT = `${import.meta.env.VITE_API_BASE_URL}/api`
@@ -41,6 +42,8 @@ export const handlers = [
   // default; tests that do (Dashboard, Jobs, EmployerLayout, etc.) already
   // override it per-scenario via `server.use(...)`, which always wins.
   http.get(`${API_ROOT}/profiles/employer/me/`, () => HttpResponse.json(buildEmployerProfileFixture())),
+  // The signed-in navbar also reads the worker photo on public routes.
+  http.get(`${API_ROOT}/profiles/worker/me/`, () => HttpResponse.json(buildWorkerProfileFixture())),
   // Default: a worker who has neither agreed to road distances nor confirmed a commute.
   http.get(`${API_ROOT}/profiles/worker/me/commute-consent/`, () =>
     HttpResponse.json(buildCommuteConsentFixture()),
