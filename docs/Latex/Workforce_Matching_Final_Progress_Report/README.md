@@ -14,19 +14,14 @@ This archive contains the revised LaTeX source for the **Final Progress Report**
 
 Follow the [team setup and build instructions](../../report/README.md) for `main.tex`.
 
-## Major revisions in this version
+## Results and screenshots
 
-- changed both cover and title page to **Final Progress Report**;
-- updated the project title to the final approved title and updated the date to August 2026;
-- removed stale mid-term/backend-only wording;
-- updated the report to reflect the integrated React + Django implementation;
-- corrected the current recommendation formula and distinguished reciprocal fit from the final score;
-- added the current taxonomy counts: 12 categories, 53 subcategories, 330 skills, and 436 aliases;
-- removed unsupported current-version claims for complaints, notifications, and trusted-worker rehiring;
-- shortened the Results and Analysis chapter into implementation status, key results, testing, and remaining work;
-- removed the outdated 317-test claim and documented the current backend test state;
-- replaced the earlier implementation screenshots with the August 24, 2026 evidence set;
-- retained the required report structure: Introduction, Literature Review, Requirement Analysis and System Design, Methodology, Results and Analysis, Conclusion, References, and Appendices.
+Chapter 5 covers Work Completed and Work Remaining. The figure references
+in Work Completed link to 23 screenshots in Appendix A, Implementation
+Evidence. The screenshots use synthetic demo data from revision `706b803`
+captured on December 29, 2026. The [checklist](SCREENSHOT_CHECKLIST.md)
+explains which views to keep together.
 
-- restored the original operational block diagram, including the proposed requirement-relaxation branch;
-- updated Chapter 5 to reflect the August 21-24 implementation progress and current remaining scope.
+For an editable upload, include `main.tex`, `ref.bib`, the referenced diagrams
+and logo in `Images/`, and the PNGs in `Images/Appendix/`. Keep the folder
+names and capitalization intact. The PDF preview is `build/main.pdf`.
