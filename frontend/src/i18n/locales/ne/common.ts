@@ -3,7 +3,7 @@ import type * as en from '../en/common'
 
 export const common: Translation<typeof en.common> = {
   brand: {
-    name: 'Karmasheel',
+    name: 'कर्मशील',
   },
   language: {
     /** Tells code that has only `t` which language it writes. */
@@ -12,10 +12,10 @@ export const common: Translation<typeof en.common> = {
   },
   common: {
     loading: 'एकछिन पर्खनुहोस्',
-    loadingApp: 'Karmasheel खुल्दै छ, एकछिन पर्खनुहोस्',
+    loadingApp: 'कर्मशील खुल्दै छ, एकछिन पर्खनुहोस्',
     retry: 'फेरि प्रयास गर्नुहोस्',
     cancel: 'रद्द गर्नुहोस्',
-    backHome: 'Karmasheel मा फर्कनुहोस्',
+    backHome: 'कर्मशीलमा फर्कनुहोस्',
     unknown: 'थाहा छैन',
     role: {
       WORKER: 'कामदार',

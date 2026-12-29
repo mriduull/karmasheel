@@ -69,11 +69,15 @@ describe('language switch', () => {
     expect(screen.getByRole('button', { name: 'पासवर्ड देखाउनुहोस्' })).toBeInTheDocument()
     expect(document.documentElement).toHaveAttribute('lang', 'ne')
     expect(localStorage.getItem(LANGUAGE_KEY)).toBe('ne')
+    expect(document.title).toBe('कर्मशील')
+    expect(screen.getByRole('link', { name: 'कर्मशील' })).toBeInTheDocument()
 
     await user.click(english())
     expect(screen.getByRole('heading', { name: 'Log In' })).toBeInTheDocument()
     expect(document.documentElement).toHaveAttribute('lang', 'en')
     expect(localStorage.getItem(LANGUAGE_KEY)).toBe('en')
+    expect(document.title).toBe('Karmasheel')
+    expect(screen.getByRole('link', { name: 'Karmasheel' })).toBeInTheDocument()
   })
 
   it('works from the keyboard', async () => {
@@ -196,6 +200,8 @@ describe('signed-in screens', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/worker'))
     expect(tokenStorage.getRefreshToken()).toBe('refresh')
     expect(localStorage.getItem(LANGUAGE_KEY)).toBe('ne')
+    expect(document.title).toBe('कर्मशील')
+    expect(screen.getByRole('link', { name: 'कर्मशील' })).toBeInTheDocument()
 
     await user.click(await screen.findByRole('button', { name: 'प्रोफाइल मेनु' }))
     expect(nepali()).toHaveAttribute('aria-pressed', 'true')
@@ -204,6 +210,8 @@ describe('signed-in screens', () => {
     restore()
     expect(tokenStorage.getRefreshToken()).toBeNull()
     expect(localStorage.getItem(LANGUAGE_KEY)).toBe('ne')
+    expect(document.title).toBe('कर्मशील')
+    expect(screen.getByRole('link', { name: 'कर्मशील' })).toBeInTheDocument()
   })
 })
 

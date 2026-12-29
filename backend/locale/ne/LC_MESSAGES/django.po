@@ -14,7 +14,7 @@ msgstr ""
 
 # Models and applications
 msgid "Karmasheel Administration"
-msgstr "Karmasheel व्यवस्थापन"
+msgstr "कर्मशील व्यवस्थापन"
 
 msgid "Accounts"
 msgstr "खाताहरू"

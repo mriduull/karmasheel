@@ -21,7 +21,7 @@ const english = flatten(en)
 const nepali = flatten(ne)
 
 /** Text that is the same in both languages. */
-const NOT_TRANSLATED = ['brand.name', 'language.code']
+const NOT_TRANSLATED = ['language.code']
 
 describe('translation catalogs', () => {
   it('have the same keys', () => {

@@ -16,6 +16,7 @@ void i18next.use(initReactI18next).init({
 
 function updateDocumentLanguage(language: string) {
   document.documentElement.lang = toLanguage(language)
+  document.title = i18next.t('brand.name')
 }
 updateDocumentLanguage(i18next.language)
 i18next.on('languageChanged', updateDocumentLanguage)

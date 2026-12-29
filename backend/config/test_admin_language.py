@@ -158,7 +158,7 @@ class LanguageChoiceTests(AdminLanguageBase):
         for _ in range(2):
             response = self.client.get("/admin/")
             self.assertContains(response, '<html lang="ne"')
-            self.assertContains(response, "Karmasheel व्यवस्थापन")
+            self.assertContains(response, "कर्मशील व्यवस्थापन")
             self.assertContains(response, 'value="ne" lang="ne" aria-pressed="true"')
             self.assertEqual(response["Content-Language"], "ne")
             self.assertIn("Cookie", response["Vary"])
