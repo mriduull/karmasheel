@@ -523,7 +523,7 @@ def _build_reportlab_pdf(context):
         bottomMargin=2 * cm,
         pageCompression=0,
         title=f"{context['full_name']} - {labels['title']}",
-        author="Workforce Matching",
+        author="Karmasheel",
     )
 
     body_style = ParagraphStyle(

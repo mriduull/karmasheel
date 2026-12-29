@@ -26,15 +26,15 @@ from django.views.static import serve as serve_media
 from .views import health, readiness
 
 
-admin.site.site_header = _("Workforce Matching Administration")
-admin.site.site_title = _("Workforce Matching Administration")
-admin.site.index_title = _("Workforce Matching Administration")
+admin.site.site_header = _("Karmasheel Administration")
+admin.site.site_title = _("Karmasheel Administration")
+admin.site.index_title = _("Karmasheel Administration")
 
 
 def api_root(request):
     return JsonResponse(
         {
-            "name": "Workforce Matching API",
+            "name": "Karmasheel API",
             "endpoints": {
                 "auth": "/api/auth/",
                 "profiles": "/api/profiles/",

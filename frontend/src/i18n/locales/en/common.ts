@@ -1,6 +1,6 @@
 export const common = {
   brand: {
-    name: 'Workforce Matching',
+    name: 'Karmasheel',
   },
   language: {
     /** Tells code that has only `t` which language it writes. */
@@ -9,10 +9,10 @@ export const common = {
   },
   common: {
     loading: 'Loading',
-    loadingApp: 'Loading Workforce Matching',
+    loadingApp: 'Loading Karmasheel',
     retry: 'Try again',
     cancel: 'Cancel',
-    backHome: 'Back to Workforce Matching',
+    backHome: 'Back to Karmasheel',
     unknown: 'Unknown',
     role: {
       WORKER: 'Worker',

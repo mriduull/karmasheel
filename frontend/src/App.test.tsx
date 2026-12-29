@@ -24,7 +24,7 @@ describe('App', () => {
     render(<App />)
 
     await waitFor(() =>
-      expect(screen.getByRole('link', { name: 'Workforce Matching' })).toBeInTheDocument(),
+      expect(screen.getByRole('link', { name: 'Karmasheel' })).toBeInTheDocument(),
     )
     expect(
       screen.getByRole('heading', { level: 1, name: /find work that fits\. find workers who fit/i }),
@@ -38,7 +38,7 @@ describe('App', () => {
 
     const { container } = render(<App />)
     await waitFor(() =>
-      expect(screen.getByRole('link', { name: 'Workforce Matching' })).toBeInTheDocument(),
+      expect(screen.getByRole('link', { name: 'Karmasheel' })).toBeInTheDocument(),
     )
 
     const results = await axe(container)

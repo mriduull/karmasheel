@@ -171,12 +171,12 @@
   "match_employer_verified": "Employer profile is verified.",
   "match_worker_contact_verified": "Worker's contact is verified.",
   "match_employer_completed_jobs": {
-    "one": "Employer has completed {count} job through Workforce Matching.",
-    "other": "Employer has completed {count} jobs through Workforce Matching."
+    "one": "Employer has completed {count} job through Karmasheel.",
+    "other": "Employer has completed {count} jobs through Karmasheel."
   },
   "match_worker_completed_jobs": {
-    "one": "Worker has completed {count} job through Workforce Matching.",
-    "other": "Worker has completed {count} jobs through Workforce Matching."
+    "one": "Worker has completed {count} job through Karmasheel.",
+    "other": "Worker has completed {count} jobs through Karmasheel."
   },
   "match_employer_rating": {
     "one": "Employer has an average rating of {average}/5 from {count} rating.",

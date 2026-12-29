@@ -23,11 +23,11 @@ def mark_contact_unverified(modeladmin, request, queryset):
 
 @admin.register(User)
 class CustomUserAdmin(UserAdmin):
-    """Admin configuration for the custom Workforce Matching user model."""
+    """Admin configuration for the custom Karmasheel user model."""
 
     fieldsets = UserAdmin.fieldsets + (
         (
-            gettext_lazy("Workforce Matching fields"),
+            gettext_lazy("Karmasheel fields"),
             {
                 "fields": (
                     "phone_number",
@@ -40,7 +40,7 @@ class CustomUserAdmin(UserAdmin):
 
     add_fieldsets = UserAdmin.add_fieldsets + (
         (
-            gettext_lazy("Workforce Matching fields"),
+            gettext_lazy("Karmasheel fields"),
             {
                 "fields": (
                     "phone_number",

@@ -5,7 +5,7 @@
 # English or words misleadingly. See docs/LOCALIZATION.md.
 msgid ""
 msgstr ""
-"Project-Id-Version: Workforce Matching\n"
+"Project-Id-Version: Karmasheel\n"
 "Language: ne\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"

@@ -150,7 +150,7 @@ beforeEach(() => {
 
 /** Names, formats and stored skill names, whatever the language. */
 const SAME_IN_BOTH =
-  /Workforce Matching|Karmasheel|English|EN|NP|PDF|PAN\/VAT|JPG|PNG|WebP|MB|Enter|Google Gemini|Groq|ESCO|Geoapify|Latitude|Longitude|wiring ghar|wiring at house|House Wiring|Electrical Repair|\(Electrical\)|ghar wiring|demo_\w+|Kathmandu Home Services Pvt\. Ltd\.|CV|Simulate [\w ]+/g
+  /Karmasheel|English|EN|NP|PDF|PAN\/VAT|JPG|PNG|WebP|MB|Enter|Google Gemini|Groq|ESCO|Geoapify|Latitude|Longitude|wiring ghar|wiring at house|House Wiring|Electrical Repair|\(Electrical\)|ghar wiring|demo_\w+|Kathmandu Home Services Pvt\. Ltd\.|CV|Simulate [\w ]+/g
 
 /** Text and accessible names in Latin letters that are not marked as stored
  * data (`lang="en"`), which is how an untranslated string would look. */

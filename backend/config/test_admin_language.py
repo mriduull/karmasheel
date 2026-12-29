@@ -148,7 +148,7 @@ class AdminLanguageBase(TestCase):
 class LanguageChoiceTests(AdminLanguageBase):
     def test_english_is_the_default_whatever_the_browser_asks_for(self):
         response = self.client.get("/admin/", headers={"accept-language": "ne"})
-        self.assertContains(response, "Workforce Matching Administration")
+        self.assertContains(response, "Karmasheel Administration")
         self.assertContains(response, '<html lang="en-us"')
         self.assertContains(response, 'value="en" lang="en" aria-pressed="true"')
 
@@ -158,7 +158,7 @@ class LanguageChoiceTests(AdminLanguageBase):
         for _ in range(2):
             response = self.client.get("/admin/")
             self.assertContains(response, '<html lang="ne"')
-            self.assertContains(response, "Workforce Matching व्यवस्थापन")
+            self.assertContains(response, "Karmasheel व्यवस्थापन")
             self.assertContains(response, 'value="ne" lang="ne" aria-pressed="true"')
             self.assertEqual(response["Content-Language"], "ne")
             self.assertIn("Cookie", response["Vary"])
@@ -399,7 +399,7 @@ class CoverageTests(AdminLanguageBase):
 
     # Product names, formats, and the names of records, which stay as stored.
     SAME_IN_BOTH = re.compile(
-        r"Workforce Matching|ESCO|ISCO|PAN/VAT|URI|\bID\b|JSON|Gemini|PDF|\(manifest\)|\(jti\)|"
+        r"Karmasheel|ESCO|ISCO|PAN/VAT|URI|\bID\b|JSON|Gemini|PDF|\(manifest\)|\(jti\)|"
         r"Latitude|Longitude|“?Control”?|“?Command”?|Mac|UTC|[ap]\.m\.|"
         r"(Worker|Employer) (profile: |rates )(worker|employer)?|application #|root1|"
         r"w1 -> J1 \(APPLIED\)|\w+\*{10,}"

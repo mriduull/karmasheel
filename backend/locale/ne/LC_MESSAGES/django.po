@@ -5,7 +5,7 @@
 # English or words misleadingly. See docs/LOCALIZATION.md.
 msgid ""
 msgstr ""
-"Project-Id-Version: Workforce Matching\n"
+"Project-Id-Version: Karmasheel\n"
 "Language: ne\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -13,8 +13,8 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 # Models and applications
-msgid "Workforce Matching Administration"
-msgstr "Workforce Matching व्यवस्थापन"
+msgid "Karmasheel Administration"
+msgstr "Karmasheel व्यवस्थापन"
 
 msgid "Accounts"
 msgstr "खाताहरू"
@@ -661,7 +661,7 @@ msgstr "रोजगारदाताले कामदारलाई"
 
 
 # Headings, actions and messages of this project
-msgid "Workforce Matching fields"
+msgid "Karmasheel fields"
 msgstr "यो वेबसाइटका विवरण"
 
 msgid "Account"

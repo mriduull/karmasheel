@@ -432,7 +432,7 @@
     async function applyToJob(jobId) {
         await request("/api/applications/", {
             method: "POST",
-            body: {job: Number(jobId), worker_note: "Applied through the Workforce Matching demo interface."},
+            body: {job: Number(jobId), worker_note: "Applied through the Karmasheel demo interface."},
         });
         showFlash("Application submitted.");
         await loadWorkerApplications();
