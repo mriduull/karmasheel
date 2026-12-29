@@ -14,7 +14,7 @@ describe('serverText', () => {
   it('words a code in the current language, with its parameters', () => {
     const reference = { code: 'match_distance', params: { distance_km: '2.0' } }
     expect(serverText(english, '(sent)', reference)).toBe('Located 2.0 km from the job.')
-    expect(serverText(nepali, '(sent)', reference)).toBe('काम गर्ने ठाउँबाट 2.0 किमि टाढा।')
+    expect(serverText(nepali, '(sent)', reference)).toBe('काम गर्ने ठाउँबाट २.० किमि टाढा।')
   })
 
   it('picks the plural form and names skills and statuses', () => {
@@ -91,7 +91,7 @@ describe('serverText', () => {
 
   it('ignores extra parameters, also ones that are options of the translator', () => {
     const params = { distance_km: '2.0', lng: 'en', defaultValue: 'x', context: 'y' }
-    expect(serverText(nepali, '', { code: 'match_distance', params })).toBe('काम गर्ने ठाउँबाट 2.0 किमि टाढा।')
+    expect(serverText(nepali, '', { code: 'match_distance', params })).toBe('काम गर्ने ठाउँबाट २.० किमि टाढा।')
   })
 
   it('refuses malformed references', () => {
@@ -123,7 +123,7 @@ describe('error bodies', () => {
     const stored = toFieldErrors(error)!.password
     expect(fieldErrorText(english, stored)).toBe(error.fieldErrors!.password.join(' '))
     expect(fieldErrorText(nepali, stored)).toBe(
-      'यो पासवर्ड धेरै छोटो छ। यसमा कम्तीमा 8 अक्षर हुनुपर्छ। Added later.',
+      'यो पासवर्ड धेरै छोटो छ। यसमा कम्तीमा ८ अक्षर हुनुपर्छ। Added later.',
     )
   })
 

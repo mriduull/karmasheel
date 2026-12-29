@@ -12,7 +12,7 @@ export const profile: Translation<typeof en.profile> = {
     hint: 'यो फोटो तपाईंको प्रोफाइल र सीभीमा देखिन्छ।',
     cvHint: 'यो फोटो सीभी र त्यसको PDF मा देखिन्छ।',
     empty: 'फोटो',
-    formats: 'JPG, PNG वा WebP फोटो। बढीमा 2 MB।',
+    formats: 'JPG, PNG वा WebP फोटो। बढीमा २ MB।',
     previewOnly: 'अहिले हेर्न मात्र देखाइएको हो — प्रोफाइलमा सेभ गर्न “फोटो राख्नुहोस्” थिच्नुहोस्।',
     chooseFirst: 'पहिले फोटो छान्नुहोस्।',
     upload: 'फोटो राख्नुहोस्',
@@ -81,7 +81,7 @@ export const profile: Translation<typeof en.profile> = {
     detailsHint: 'तपाईंको संस्थाको नाम, ठेगाना र PAN/VAT नम्बर।',
     organization: 'संस्थाको नाम',
     panVat: 'PAN/VAT नम्बर',
-    panVatHint: '9 अङ्कको नम्बर, जस्तै 123456789 — नलेखे पनि हुन्छ',
+    panVatHint: '९ अङ्कको नम्बर, जस्तै १२३४५६७८९ — नलेखे पनि हुन्छ',
     locationHint:
       'नराखे पनि हुन्छ — राख्दा प्रोफाइल पूरा हुन्छ। ठेगाना हेरेर हामी आफैं अनुमान गर्दैनौं।',
     locationLabel: 'संस्था वा व्यवसाय भएको ठाउँ',

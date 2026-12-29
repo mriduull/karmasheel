@@ -1,3 +1,4 @@
+import { displayNumber } from '@/i18n/digits'
 import type { Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { textLanguage } from '@/i18n/language'
@@ -28,11 +29,11 @@ export function LocationDetails({ value, summary, summaryRef }: LocationDetailsP
       <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm text-text-secondary sm:grid-cols-2">
         <div>
           <dt className="inline font-semibold">{t('location.latitude')} </dt>
-          <dd className="inline">{value.latitude.toFixed(6)}</dd>
+          <dd className="inline">{displayNumber(t, value.latitude.toFixed(6))}</dd>
         </div>
         <div>
           <dt className="inline font-semibold">{t('location.longitude')} </dt>
-          <dd className="inline">{value.longitude.toFixed(6)}</dd>
+          <dd className="inline">{displayNumber(t, value.longitude.toFixed(6))}</dd>
         </div>
       </dl>
     </>

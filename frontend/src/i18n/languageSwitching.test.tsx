@@ -128,7 +128,7 @@ describe('forms', () => {
     expect(await screen.findByText('Phone number must contain exactly 10 digits.')).toBeInTheDocument()
 
     await user.click(nepali())
-    expect(screen.getByText('फोन नम्बर ठ्याक्कै 10 अङ्कको हुनुपर्छ।')).toBeInTheDocument()
+    expect(screen.getByText('फोन नम्बर ठ्याक्कै १० अङ्कको हुनुपर्छ।')).toBeInTheDocument()
     expect(screen.getByText('पासवर्ड लेख्नुहोस्।')).toBeInTheDocument()
     expect(screen.queryByText(/must contain|is required/)).not.toBeInTheDocument()
     expect(screen.getByLabelText('पूरा नाम')).toHaveValue('Ram Thapa')
@@ -222,8 +222,9 @@ describe('landing page', () => {
     await act(() => i18next.changeLanguage('ne'))
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('आफूलाई मिल्ने काम')
-    expect(screen.getByText('0 किसिमका काम')).toBeInTheDocument()
-    expect(await screen.findByText('रु. 1,300 / दिन')).toBeInTheDocument()
+    expect(screen.getAllByText('बानेश्वर, काठमाडौं').length).toBeGreaterThan(0)
+    expect(screen.getByText('० किसिमका काम')).toBeInTheDocument()
+    expect(await screen.findByText('रु. १,३०० / दिन')).toBeInTheDocument()
     expect(screen.getByText('House Wiring for New Apartment Block')).toHaveAttribute('lang', 'en')
     expect(screen.getByText('Construction & Repair')).toHaveAttribute('lang', 'en')
   })

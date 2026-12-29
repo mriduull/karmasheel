@@ -1,3 +1,4 @@
+import { displayNumber } from '@/i18n/digits'
 import { useTranslation } from 'react-i18next'
 
 interface ScoreBarProps {
@@ -31,7 +32,7 @@ export function ScoreBar({ label, score }: ScoreBarProps) {
     <div>
       <div className="flex items-center justify-between text-sm">
         <span className="font-medium text-text-primary">{label}</span>
-        <span className="text-text-secondary">{Math.round(clamped)}</span>
+        <span className="text-text-secondary">{displayNumber(t, Math.round(clamped))}</span>
       </div>
       <div className="mt-1 h-2 w-full rounded-full bg-surface-muted">
         <div

@@ -1,3 +1,4 @@
+import { displayNumber } from '@/i18n/digits'
 import { useTranslation } from 'react-i18next'
 
 interface MatchScoreBadgeProps {
@@ -13,7 +14,7 @@ export function MatchScoreBadge({ score, leavesOut }: MatchScoreBadgeProps) {
 
   return (
     <div className="flex max-w-32 shrink-0 flex-col items-center gap-0.5 rounded-md bg-surface-muted px-3 py-2 text-center">
-      <span className="text-2xl font-semibold text-brand-primary">{Math.round(score)}</span>
+      <span className="text-2xl font-semibold text-brand-primary">{displayNumber(t, Math.round(score))}</span>
       <span className="text-xs text-text-secondary">
         {leavesOut === 'distance'
           ? t('commute.score.withoutDistance')

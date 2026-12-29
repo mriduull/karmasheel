@@ -374,8 +374,8 @@ export function LocationPicker({
                       {addressText(t, result.primaryLabel)}
                     </span>
                     {result.secondaryLabel && (
-                      <span className="text-sm text-text-secondary" lang={textLanguage(result.secondaryLabel)}>
-                        {result.secondaryLabel}
+                      <span className="text-sm text-text-secondary" lang={textLanguage(addressText(t, result.secondaryLabel))}>
+                        {addressText(t, result.secondaryLabel)}
                       </span>
                     )}
                   </button>

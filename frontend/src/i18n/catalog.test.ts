@@ -36,7 +36,6 @@ describe('translation catalogs', () => {
     if (!NOT_TRANSLATED.includes(key) && /\p{L}/u.test(english[key].replace(/\{\{.*?\}\}/g, ''))) {
       expect(words).toMatch(/\p{Script=Devanagari}/u)
     }
-    // Approved: both languages show 0-9 digits.
-    expect(words).not.toMatch(/[०-९]/)
+    expect(words).not.toMatch(/[0-9]/)
   })
 })

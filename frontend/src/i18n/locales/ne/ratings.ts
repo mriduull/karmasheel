@@ -11,7 +11,7 @@ export const ratings: Translation<typeof en.ratings> = {
   emptyBody: 'एउटा काम पूरा भएपछि रेटिङ आउन थाल्छ।',
   count_one: '{{count}} वटा रेटिङ',
   count_other: '{{count}} वटा रेटिङ',
-  outOfFive: '5 मध्ये {{score}} तारा',
+  outOfFive: '५ मध्ये {{score}} तारा',
   rateEmployer: 'रोजगारदातालाई रेटिङ दिनुहोस्',
   rateWorker: 'कामदारलाई रेटिङ दिनुहोस्',
   score: 'कति तारा दिने',

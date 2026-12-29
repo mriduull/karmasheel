@@ -145,7 +145,7 @@ describe('typed skill phrases', () => {
   it.each(TEXTS)('the match review quotes %s', async (term) => {
     for (const [method, en, ne] of [
       ['exact_alias', '', ''],
-      ['fuzzy', ' (80% match)', ' (80% मिल्छ)'],
+      ['fuzzy', ' (80% match)', ' (८०% मिल्छ)'],
     ] as const) {
       await switchTo('en')
       const { container, unmount } = renderWithProviders(
@@ -186,8 +186,8 @@ describe('typed skill phrases', () => {
     })
     await switchTo('ne')
     expect(sentence(line)).toEqual({
-      text: `“${term}” लाई Tile Installation सँग मिलाइयो, 80% मिल्छ।`,
-      elements: [['strong', { lang: 'en' }, 'Tile Installation'], ['strong', {}, '80% मिल्छ']],
+      text: `“${term}” लाई Tile Installation सँग मिलाइयो, ८०% मिल्छ।`,
+      elements: [['strong', { lang: 'en' }, 'Tile Installation'], ['strong', {}, '८०% मिल्छ']],
     })
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
   })

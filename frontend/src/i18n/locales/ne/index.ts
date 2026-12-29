@@ -25,7 +25,7 @@ import { validation } from './validation'
 /**
  * DRAFT: machine-written Nepali, not yet approved by a human reviewer. Follow
  * "Nepali style" in docs/LOCALIZATION.md, and update docs/NEPALI_TERMINOLOGY.md
- * when terms are reviewed. Digits stay 0-9.
+ * when terms are reviewed.
  */
 export const ne: Translation<typeof en> = {
   ...common,

@@ -35,8 +35,8 @@ export const commute: Translation<typeof en.commute> = {
   },
   working: 'बाटोको दूरी निकालिँदै छ। केही सेकेन्ड लाग्न सक्छ।',
   score: {
-    withoutDistance: '100 मा, दूरी नजोडी',
-    withoutTravel: '100 मा, आउजाउ नजोडी',
+    withoutDistance: '१०० मा, दूरी नजोडी',
+    withoutTravel: '१०० मा, आउजाउ नजोडी',
     range: 'दूरी जोड्दा यो अङ्क {{low}} देखि {{high}} सम्म हुन सक्छ।',
     wage: 'ज्याला कति मिल्छ',
   },

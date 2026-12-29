@@ -370,7 +370,7 @@ describe('a search from another place', () => {
     expect(await screen.findByText('Near job')).toBeInTheDocument()
     const before = sent.length
     await act(() => i18next.changeLanguage('ne'))
-    expect(screen.getByText('बाटो हुँदै 4.2 किमि · जाम नहुँदा करिब 13 मिनेट')).toBeInTheDocument()
+    expect(screen.getByText('बाटो हुँदै ४.२ किमि · जाम नहुँदा करिब १३ मिनेट')).toBeInTheDocument()
     expect(sent).toHaveLength(before)
     await act(() => i18next.changeLanguage('en'))
 

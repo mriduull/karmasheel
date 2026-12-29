@@ -20,7 +20,7 @@ Still English in the Nepali interface:
 | Record names and permission names in the administration, and internal codes in them | Stored in English: see [The administration](#the-administration) |
 | File chooser, date and time pickers | Drawn by the browser, in the browser's language |
 | Map credits | Required attribution |
-| Job posts, names, notes, reviews, addresses | Users' own words, never translated |
+| Job posts, names, notes, reviews | Users' own words, never translated |
 
 ## Nepali style
 
@@ -71,13 +71,14 @@ comprehension, not linguistic purity.**
   ([API_MESSAGES.md](API_MESSAGES.md)). `serverText()` words the code in the
   reader's language. A message whose code is missing, unknown or incomplete is
   shown as the server sent it.
-- **Data stays as stored:** job posts, addresses and typed skills. Show them
+- **Data stays as stored:** job posts and typed skills. Show them
   with `<StoredText>`, or `lang={textLanguage(text)}` on the element, so screen
   readers pronounce them correctly.
 - **Addresses:** a map point without an address is saved as "Selected map
-  location", as before. `addressText()` shows that in the reader's language.
-- **Formats:** 0-9 digits and Gregorian dates in both languages. Nepali groups
-  large numbers as 12,34,567.
+  location", as before. In Nepali, `addressText()` displays known comma-separated
+  place names in Devanagari and preserves unfamiliar names. It leaves saved data alone.
+- **Formats:** Both languages use Gregorian dates. The Nepali interface displays
+  Devanagari digits and groups large numbers as १२,३४,५६७.
 
 ## Category and skill names
 

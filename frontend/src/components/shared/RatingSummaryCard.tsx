@@ -1,3 +1,4 @@
+import { displayNumber } from '@/i18n/digits'
 import { useTranslation } from 'react-i18next'
 import { StarRatingDisplay } from './StarRatingDisplay'
 import { EmptyState } from '@/components/primitives/EmptyState'
@@ -22,7 +23,7 @@ export function RatingSummaryCard({ summary }: RatingSummaryCardProps) {
 
   return (
     <div className="rounded-md border border-text-secondary/10 bg-surface p-4 shadow-card">
-      <p className="text-3xl font-semibold text-text-primary">{summary.average_rating.toFixed(1)}</p>
+      <p className="text-3xl font-semibold text-text-primary">{displayNumber(t, summary.average_rating.toFixed(1))}</p>
       <StarRatingDisplay score={summary.average_rating} />
       <p className="mt-1 text-sm text-text-secondary">
         {t('ratings.count', { count: summary.rating_count })}

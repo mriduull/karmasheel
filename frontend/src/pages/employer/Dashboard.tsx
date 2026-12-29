@@ -1,3 +1,4 @@
+import { displayNumber } from '@/i18n/digits'
 import { Trans, useTranslation } from 'react-i18next'
 import { TransText } from '@/components/primitives/TransText'
 import { Link } from 'react-router-dom'
@@ -116,7 +117,7 @@ export function EmployerDashboard() {
               const closedCount = jobsQuery.data.length - activeCount
               return (
                 <>
-                  <p className="text-2xl font-semibold text-text-primary">{jobsQuery.data.length}</p>
+                  <p className="text-2xl font-semibold text-text-primary">{displayNumber(t, jobsQuery.data.length)}</p>
                   <p className="text-base text-text-secondary">
                     {t('dashboard.employer.jobsTotal', {
                       count: jobsQuery.data.length,

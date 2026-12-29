@@ -1,3 +1,4 @@
+import { displayNumber } from '@/i18n/digits'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useForm } from 'react-hook-form'
@@ -807,7 +808,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
                                       onClick={() => replaceAutomaticMatch(match, alternative)}
                                     >
                                       <StoredText>
-                                        {`${taxonomyName(t, alternative)} (${Math.round(alternative.confidence)}%)`}
+                                        {`${taxonomyName(t, alternative)} (${displayNumber(t, Math.round(alternative.confidence))}%)`}
                                       </StoredText>
                                     </Button>
                                   ))}

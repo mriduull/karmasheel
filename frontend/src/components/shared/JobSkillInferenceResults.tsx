@@ -1,3 +1,4 @@
+import { displayNumber } from '@/i18n/digits'
 import { Trans, useTranslation } from 'react-i18next'
 import type { SkillMatchMethod } from '@/types/skill'
 import type { JobTaxonomyMatchedTerm } from '@/types/taxonomy'
@@ -96,7 +97,7 @@ export function JobSkillInferenceResults({ matches, selectedSubcategoryId, onSel
                           aria-label={t('skills.inference.useSuggested', { skill: taxonomyName(t, suggestion) })}
                         >
                           <StoredText>
-                            {`${taxonomyName(t, suggestion)} (${Math.round(suggestion.confidence)}%)`}
+                            {`${taxonomyName(t, suggestion)} (${displayNumber(t, Math.round(suggestion.confidence))}%)`}
                           </StoredText>
                         </button>
                       </li>

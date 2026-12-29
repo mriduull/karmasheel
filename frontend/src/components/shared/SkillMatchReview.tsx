@@ -1,3 +1,4 @@
+import { displayNumber } from '@/i18n/digits'
 import { useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import type { WorkerSkillMatch } from '@/types/profile'
@@ -68,7 +69,7 @@ export function SkillMatchReview({
                 variant="secondary"
                 onClick={() => onChoose(skill)}
               >
-                <StoredText>{`${taxonomyName(t, skill)} (${Math.round(skill.confidence)}%)`}</StoredText>
+                <StoredText>{`${taxonomyName(t, skill)} (${displayNumber(t, Math.round(skill.confidence))}%)`}</StoredText>
               </Button>
             ))}
           </div>

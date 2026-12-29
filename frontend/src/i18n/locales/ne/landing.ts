@@ -60,7 +60,7 @@ export const landing: Translation<typeof en.landing> = {
     title: 'अङ्क मात्र होइन, कारण पनि हेर्नुहोस्।',
     worker: 'सुमन थापा',
     job: 'डेलिभरी राइडर चाहियो',
-    announcement: 'नमुना: {{worker}} लाई “{{job}}” काम 100 मा {{score}} मिल्छ।',
+    announcement: 'नमुना: {{worker}} लाई “{{job}}” काम १०० मा {{score}} मिल्छ।',
     skills: 'सुमनलाई बाइकमा डेलिभरी गर्न र बाटो पहिल्याउन आउँछ, यो काममा चाहिने पनि त्यही हो।',
     distance: 'सुमनले पाटनमा राखेको ठाउँबाट बाटो हुँदै {{distance}} किमि मात्र टाढा।',
     availabilityLabel: 'काम गर्न सक्ने समय',

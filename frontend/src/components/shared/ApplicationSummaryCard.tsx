@@ -1,3 +1,4 @@
+import { displayNumber } from '@/i18n/digits'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { isTerminalStatus } from '@/lib/applicationTransitions'
@@ -27,7 +28,7 @@ export function ApplicationSummaryCard({ applications }: { applications: Applica
 
   return (
     <div className="rounded-md border border-text-secondary/10 bg-surface p-4 shadow-card">
-      <p className="text-2xl font-semibold text-text-primary">{applications.length}</p>
+      <p className="text-2xl font-semibold text-text-primary">{displayNumber(t, applications.length)}</p>
       <p className="text-base text-text-secondary">
         {t('applications.summary.total', { count: applications.length })}
         {activeCount > 0 && ` · ${t('applications.summary.inProgress', { count: activeCount })}`}

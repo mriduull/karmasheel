@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import { addressText } from '@/lib/address'
 import { Link } from 'react-router-dom'
 import { MapPin } from 'lucide-react'
 import type { PublicJobPost } from '@/types/job'
@@ -18,6 +20,8 @@ interface LandingJobCardProps {
  * for either to be honest about.
  */
 export function LandingJobCard({ job }: LandingJobCardProps) {
+  const { t } = useTranslation()
+  const address = addressText(t, job.address)
   const format = useFormatters()
 
   return (
@@ -43,7 +47,7 @@ export function LandingJobCard({ job }: LandingJobCardProps) {
 
       <p className="flex items-center gap-1 text-sm text-text-secondary">
         <MapPin size={16} aria-hidden="true" />
-        <span lang={textLanguage(job.address)}>{job.address}</span>
+        <span lang={textLanguage(address)}>{address}</span>
       </p>
 
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2">

@@ -264,7 +264,7 @@ describe('changing language in the middle of a task', () => {
     expect(await requestsAfterSwitch('ne')).toEqual([])
     expect(screen.getByLabelText('कामको क्षेत्र')).toHaveValue(String(CATEGORY_FIXTURES[0].id))
     expect(screen.getByLabelText('कामको प्रकार')).toHaveValue('CONTRACT')
-    expect(screen.getByText('रु. 1,300 / दिन')).toBeInTheDocument()
+    expect(screen.getByText('रु. १,३०० / दिन')).toBeInTheDocument()
     expect(screen.getByText('House Wiring for New Apartment Block')).toHaveAttribute('lang', 'en')
   })
 
@@ -405,7 +405,8 @@ describe('changing language in the middle of a task', () => {
     expect(searchPlaces).toHaveBeenCalledTimes(searches)
     expect(reverseGeocode).not.toHaveBeenCalled()
     expect(screen.getByLabelText('ठाउँ, चोक वा ठेगाना खोज्नुहोस्')).toHaveValue('Patan')
-    expect(screen.getByText('Lalitpur')).toBeInTheDocument()
+    expect(screen.getByText('पाटन')).toBeInTheDocument()
+    expect(screen.getByText('ललितपुर')).toBeInTheDocument()
     expect(screen.getByTestId('zoom-control')).toHaveAttribute('title', 'नक्सा ठूलो पार्नुहोस् / नक्सा सानो पार्नुहोस्')
     expect(screen.getByTestId('location-marker')).toHaveAttribute('title', 'नक्सामा छानेको ठाउँ')
   })
@@ -441,7 +442,7 @@ describe('changing language in the middle of a task', () => {
     await user.type(screen.getByLabelText('Review (optional)'), 'Paid on ti')
 
     await switchTo('ne')
-    expect(screen.getByRole('button', { name: '4 तारा' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '४ तारा' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByLabelText('केही लेख्न चाहनुहुन्छ? (नलेखे पनि हुन्छ)')).toHaveValue('Paid on ti')
   })
 })
@@ -465,7 +466,7 @@ describe('messages from the server', () => {
     expect(screen.getByText('Matches 1 of 2 required skills.')).toBeInTheDocument()
 
     expect(await requestsAfterSwitch('ne')).toEqual([])
-    expect(screen.getByText('चाहिने 2 वटा सीपमध्ये 1 वटा मिल्छ।')).toBeInTheDocument()
+    expect(screen.getByText('चाहिने २ वटा सीपमध्ये १ वटा मिल्छ।')).toBeInTheDocument()
     expect(screen.getByText('नभएका चाहिने सीप: Tile Installation।')).toBeInTheDocument()
     expect(screen.getByText('Added later.')).toHaveAttribute('lang', 'en')
     await switchTo('en')

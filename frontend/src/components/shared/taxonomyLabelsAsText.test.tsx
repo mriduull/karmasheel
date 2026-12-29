@@ -84,8 +84,8 @@ describe.each([
 
 describe('MissingSkillRow labels', () => {
   it.each([
-    ['ne', 'टायल लगाउने', 'टायल लगाउने — हाम्रो अनुमानमा तपाईंलाई मिल्न नजिक रहेका 2 वटा कामका लागि चाहिने सीप।', 'ne'],
-    ['ne', '', 'Tile Installation — हाम्रो अनुमानमा तपाईंलाई मिल्न नजिक रहेका 2 वटा कामका लागि चाहिने सीप।', 'en'],
+    ['ne', 'टायल लगाउने', 'टायल लगाउने — हाम्रो अनुमानमा तपाईंलाई मिल्न नजिक रहेका २ वटा कामका लागि चाहिने सीप।', 'ne'],
+    ['ne', '', 'Tile Installation — हाम्रो अनुमानमा तपाईंलाई मिल्न नजिक रहेका २ वटा कामका लागि चाहिने सीप।', 'en'],
     ['en', 'टायल लगाउने', 'Tile Installation — a required skill for 2 jobs that came close in our match estimate.', 'en'],
   ])('in %s with the Nepali name "%s"', async (language, name_ne, sentence, lang) => {
     await i18next.changeLanguage(language)
@@ -150,8 +150,8 @@ describe('on the page', () => {
     await act(() => i18next.changeLanguage('ne'))
     if (!container.querySelector('#skill-match-details-6')) await userEvent.click(container.querySelector('[aria-controls="skill-match-details-6"]')!)
     const [sentence] = container.querySelectorAll('#skill-match-details-6 p')
-    expect(sentence).toHaveTextContent(`“tiles” लाई ${name} सँग मिलाइयो, 100% मिल्छ।`)
-    expect([...sentence.children].map((element) => [element.tagName, element.textContent])).toEqual([['STRONG', name], ['STRONG', '100% मिल्छ']])
+    expect(sentence).toHaveTextContent(`“tiles” लाई ${name} सँग मिलाइयो, १००% मिल्छ।`)
+    expect([...sentence.children].map((element) => [element.tagName, element.textContent])).toEqual([['STRONG', name], ['STRONG', '१००% मिल्छ']])
     expect(console.error).not.toHaveBeenCalled()
   })
 })

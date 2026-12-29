@@ -6,13 +6,9 @@ import type { WageType, WorkType } from '@/types/job'
  * Every formatter takes the interface language. Components get them already
  * bound to it from `useFormatters()`.
  *
- * Both languages use 0-9 digits and the Gregorian calendar. Only the wording,
- * order and digit grouping differ, never the value.
+ * Keep Gregorian dates and use Devanagari digits with South Asian grouping in Nepali.
  */
-
-/** Nepali groups digits as 12,34,567. `en-IN` does that with 0-9 digits, and
- * every browser has it, unlike Nepali locale data. */
-const NUMBER_LOCALE: Record<Language, string> = { en: 'en-US', ne: 'en-IN' }
+const NUMBER_LOCALE: Record<Language, string> = { en: 'en-US', ne: 'en-IN-u-nu-deva' }
 const TIME_LOCALE: Record<Language, string> = { en: 'en-US', ne: 'en-GB' }
 
 export function formatNumber(
