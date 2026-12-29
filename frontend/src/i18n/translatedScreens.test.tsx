@@ -254,6 +254,36 @@ describe('every screen in Nepali', () => {
 })
 
 describe('changing language in the middle of a task', () => {
+  it('restores English wages and place names after displaying Nepali job cards', async () => {
+    const wages = [
+      ['800.00', '८००', '800'],
+      ['850.00', '८५०', '850'],
+      ['900.00', '९००', '900'],
+      ['1050.00', '१,०५०', '1,050'],
+      ['1250.00', '१,२५०', '1,250'],
+    ]
+    const jobs = wages.map(([amount], index) =>
+      buildJobFixture({
+        id: index + 1,
+        wage_amount: amount,
+        address: index === 0 ? 'Old Baneshwor, Kathmandu' : 'Lazimpat, Kathmandu',
+      }),
+    )
+    server.use(http.get(`${API_ROOT}/jobs/browse/`, () => HttpResponse.json(jobs)))
+    open('/jobs')
+    await screen.findByText('Rs. 800 / day')
+    await switchTo('ne')
+    expect(screen.getByText('पुरानो बानेश्वर, काठमाडौं')).toBeInTheDocument()
+    for (const [, nepali] of wages) {
+      expect(screen.getByText(`रु. ${nepali} / दिन`)).toBeInTheDocument()
+    }
+    await switchTo('en')
+    expect(screen.getByText('Old Baneshwor, Kathmandu')).toBeInTheDocument()
+    for (const [, , english] of wages) {
+      expect(screen.getByText(`Rs. ${english} / day`)).toBeInTheDocument()
+    }
+  })
+
   it('keeps job filters, asks for no jobs again, and localizes wages', async () => {
     const user = userEvent.setup()
     open('/jobs')
