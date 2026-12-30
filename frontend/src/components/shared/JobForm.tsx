@@ -482,24 +482,6 @@ export function JobForm({ mode, job }: JobFormProps) {
 
       <JobFormSection title={t('jobForm.basics.title')}>
         <TextField label={t('jobForm.basics.jobTitle')} error={fieldErrorText(t, errors.title?.message)} {...register('title')} />
-        <div className="flex flex-col gap-1">
-          <label htmlFor="job-description" className="text-base font-semibold text-text-primary">
-            {t('jobForm.basics.description')}
-          </label>
-          <textarea
-            id="job-description"
-            rows={5}
-            aria-invalid={Boolean(errors.description)}
-            aria-describedby={errors.description ? 'job-description-error' : undefined}
-            className="rounded-sm border border-text-secondary/30 bg-surface px-3 py-2 text-base text-text-primary focus:border-brand-primary"
-            {...register('description')}
-          />
-          {errors.description && (
-            <span id="job-description-error" role="alert" className="text-sm font-medium text-danger-text">
-              {fieldErrorText(t, errors.description.message)}
-            </span>
-          )}
-        </div>
         <div className="flex flex-col gap-4 rounded-md border border-text-secondary/10 bg-surface-muted p-4">
           <div>
             <h3 className="text-base font-semibold text-text-primary">{t('jobForm.basics.skills')}</h3>
@@ -509,6 +491,8 @@ export function JobForm({ mode, job }: JobFormProps) {
           </div>
           <NaturalLanguageSkillAssistant
             context="job"
+            descriptionField={{ ...register('description'), value: descriptionValue }}
+            descriptionError={fieldErrorText(t, errors.description?.message)}
             onAcceptSkill={acceptSuggestion}
             onAcceptLocalSkill={(skill) => rememberSkills([skill])}
             isPendingReview={(name) =>

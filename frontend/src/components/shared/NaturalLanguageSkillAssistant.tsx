@@ -1,4 +1,5 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import type { UseFormRegisterReturn } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { analyzeOccupationalText, fetchReadiness } from '@/api/endpoints/taxonomy'
 import { ApiError, fieldMessage, toBannerMessage } from '@/api/errors'
@@ -47,6 +48,9 @@ const PLAIN_ITEM = 'break-words rounded-sm border border-text-secondary/20 p-2 t
 
 interface Props {
   context: 'worker' | 'job'
+  /** The employer form owns the published description, including edits and copied jobs. */
+  descriptionField?: UseFormRegisterReturn<'description'> & { value: string }
+  descriptionError?: string
   /** `escoOnly` names have no local skill: send them for review, never match them automatically. */
   onAcceptSkill: (name: string, requirement: OccupationalRequirement, escoOnly: boolean) => void
   /** Called with an added local skill, so that the form can show its display name. */
@@ -60,17 +64,21 @@ interface Props {
 }
 
 export function NaturalLanguageSkillAssistant({
-  context, onAcceptSkill, onAcceptLocalSkill, selectedAs = () => null, isPendingReview = () => false, isSentForReview = () => false,
+  context, descriptionField, descriptionError, onAcceptSkill, onAcceptLocalSkill, selectedAs = () => null, isPendingReview = () => false, isSentForReview = () => false,
 }: Props) {
   const { t } = useTranslation()
   const id = useId()
-  const [text, setText] = useState('')
+  const [draft, setDraft] = useState('')
+  const text = descriptionField?.value ?? draft
   const [result, setResult] = useState<OccupationalTextAnalysisResult | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [isPreparing, setIsPreparing] = useState(false)
   const analysisNumber = useRef(0)
   const [error, setError] = useState<LocalizedText | null>(null)
   const [privacyConfirmed, setPrivacyConfirmed] = useState(false)
+
+  // Copying a previous job also changes the text that would be sent for analysis.
+  useEffect(() => setPrivacyConfirmed(false), [text])
 
   const submit = async () => {
     if (!text.trim() || !privacyConfirmed) return
@@ -259,15 +267,22 @@ export function NaturalLanguageSkillAssistant({
         </div>
         <textarea
           id={`occupational-text-${context}`}
-          rows={3}
-          value={text}
-          maxLength={5000}
-          onChange={(event) => {
-            setText(event.target.value)
-            setPrivacyConfirmed(false)
-          }}
+          lang={text ? textLanguage(text) : undefined}
+          rows={descriptionField ? 5 : 3}
+          aria-invalid={Boolean(descriptionError)}
+          aria-describedby={descriptionError ? `${id}-description-error` : undefined}
+          {...(descriptionField ?? {
+            value: draft,
+            maxLength: 5000,
+            onChange: (event) => setDraft(event.target.value),
+          })}
           className="rounded-sm border border-text-secondary/30 bg-surface px-3 py-2 text-base text-text-primary focus:border-brand-primary"
         />
+        {descriptionError && (
+          <span id={`${id}-description-error`} role="alert" className="text-sm font-medium text-danger-text">
+            {descriptionError}
+          </span>
+        )}
         {text.trim() && (
           <div className="rounded-sm bg-surface-muted p-3 text-sm text-text-secondary">
             <p className="font-medium text-text-primary">{t('assistant.preview')}</p>

@@ -399,7 +399,7 @@ describe('changing language in the middle of a task', () => {
     expect(screen.getByText('कामको विवरण लेख्नुहोस्।')).toBeInTheDocument()
     expect(screen.getByText('काम गर्ने ठाउँ छान्नुहोस्।')).toBeInTheDocument()
 
-    await user.type(screen.getByLabelText('कामको विवरण'), 'Two rooms.')
+    await user.type(screen.getByLabelText('कस्तो काम गर्नुपर्ने हो, आफ्नै शब्दमा लेख्नुहोस्'), 'Two rooms.')
     await user.selectOptions(screen.getByLabelText('कामको क्षेत्र'), String(CATEGORY_FIXTURES[0].id))
     await user.selectOptions(screen.getByLabelText('क्षेत्रभित्रको काम'), String(SUBCATEGORY_FIXTURES[0].id))
     await user.type(screen.getByLabelText('ज्याला कति'), '25000')
@@ -412,6 +412,7 @@ describe('changing language in the middle of a task', () => {
     await waitFor(() =>
       expect(posted).toMatchObject({
         title: 'Wire two rooms',
+        description: 'Two rooms.',
         address: 'Selected map location',
         wage_type: 'MONTHLY',
         wage_amount: 25000,

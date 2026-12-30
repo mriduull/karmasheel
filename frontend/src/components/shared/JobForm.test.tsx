@@ -94,9 +94,9 @@ function mockTaxonomy() {
   )
 }
 
-async function fillRequiredBasics(user: ReturnType<typeof userEvent.setup>) {
+async function fillRequiredBasics(user: ReturnType<typeof userEvent.setup>, description = 'Full office deep clean, two floors.') {
   await user.type(screen.getByLabelText('Title'), 'Deep Cleaning for New Office')
-  await user.type(screen.getByLabelText('Description'), 'Full office deep clean, two floors.')
+  await user.type(screen.getByLabelText('Describe the work needed'), description)
 
   const categorySelect = await screen.findByLabelText('Category')
   await within(categorySelect).findByRole('option', { name: 'Construction & Repair' })
@@ -135,7 +135,8 @@ describe('JobForm', () => {
       await user.click(screen.getByRole('button', { name: 'Publish job' }))
 
       expect(await screen.findByText('Title is required.')).toBeInTheDocument()
-      expect(screen.getByText('Description is required.')).toBeInTheDocument()
+      expect(screen.queryByLabelText('Description')).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Describe the work needed')).toHaveAccessibleDescription('Description is required.')
       expect(screen.getByText('Choose a category.')).toBeInTheDocument()
       expect(screen.getByText(/select a location for this job/i)).toBeInTheDocument()
       expect(screen.getByText('Wage amount is required.')).toBeInTheDocument()
@@ -256,8 +257,7 @@ describe('JobForm', () => {
         }),
       )
       renderWithProviders(<JobForm mode="create" />)
-      await fillRequiredBasics(user)
-      await user.type(screen.getByLabelText('Describe the work needed'), 'wiring, fans, pipes')
+      await fillRequiredBasics(user, 'wiring, fans, pipes')
       await user.click(screen.getByRole('checkbox', { name: /I removed names/ }))
       const row = (text: RegExp) => within(screen.getByText(lineWithText(text)).closest('li') as HTMLElement)
       const chips = (kind: string) =>
@@ -286,6 +286,7 @@ describe('JobForm', () => {
       await user.click(screen.getByRole('button', { name: 'Publish job' }))
       await waitFor(() => expect(bodies).toHaveLength(1))
       expect(bodies[0]).toMatchObject({
+        description: 'wiring, fans, pipes',
         required_skills_input: ['fan installation'],
         preferred_skills_input: ['House Wiring'],
         required_skills_review_input: ['lay pipe installation'],
@@ -317,9 +318,8 @@ describe('JobForm', () => {
         }),
       )
       renderWithProviders(<JobForm mode="create" />)
-      await fillRequiredBasics(user)
+      await fillRequiredBasics(user, 'pipes')
       if (typed) await user.type(screen.getByLabelText('Required skills'), 'Pipe Fitting{Enter}')
-      await user.type(screen.getByLabelText('Describe the work needed'), 'pipes')
       await user.click(screen.getByRole('checkbox', { name: /I removed names/ }))
       await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
       const row = within(await screen.findByRole('list', { name: 'Not in our skill list yet' }))
@@ -529,6 +529,8 @@ describe('JobForm', () => {
 
       renderWithProviders(<JobForm mode="create" />)
 
+      await user.type(screen.getByLabelText('Describe the work needed'), 'First draft')
+      await user.click(screen.getByRole('checkbox', { name: /I removed names/ }))
       await user.type(screen.getByLabelText('Required skills'), 'stale required draft')
       await user.type(screen.getByLabelText('Preferred skills'), 'stale preferred draft')
       const previousJobSelect = await screen.findByLabelText('Previous job')
@@ -537,7 +539,8 @@ describe('JobForm', () => {
       await user.click(screen.getByRole('button', { name: 'Use Previous Job' }))
 
       expect(screen.getByLabelText('Title')).toHaveValue(previousJob.title)
-      expect(screen.getByLabelText('Description')).toHaveValue(previousJob.description)
+      expect(screen.getByLabelText('Describe the work needed')).toHaveValue(previousJob.description)
+      expect(screen.getByRole('checkbox', { name: /I removed names/ })).not.toBeChecked()
       const locationSection = screen.getByRole('heading', { name: /^Location$/ }).closest('section') as HTMLElement
       expect(within(locationSection).getByText('Patan, Lalitpur')).toBeInTheDocument()
       expect(within(locationSection).getByText('27.683219', { exact: false })).toBeInTheDocument()
@@ -819,6 +822,7 @@ describe('JobForm', () => {
       renderWithProviders(<JobForm mode="edit" job={job} />)
 
       expect(await screen.findByDisplayValue('Existing Job Title')).toBeInTheDocument()
+      expect(screen.getByLabelText('Describe the work needed')).toHaveValue(job.description)
       expect(screen.getByText('House Wiring')).toBeInTheDocument()
       expect(screen.getByText('Electrical Repair')).toBeInTheDocument()
       expect(screen.getByText(job.address)).toBeInTheDocument()

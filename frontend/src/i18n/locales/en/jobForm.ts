@@ -22,10 +22,9 @@ export const jobForm = {
   basics: {
     title: 'Basics',
     jobTitle: 'Title',
-    description: 'Description',
     skills: 'Skills',
     skillsHint:
-      'Add required or preferred skills first. Recognized skills automatically select the matching category and subcategory.',
+      'Workers will see this description in the job post. You can request skill suggestions or add skills manually. Recognized skills automatically select the matching category and subcategory.',
     requiredSkills: 'Required skills',
     preferredSkills: 'Preferred skills',
     autoSelected: 'Auto-selected {{subcategory}}.',

@@ -23,9 +23,9 @@ export const jobForm: Translation<typeof en.jobForm> = {
   basics: {
     title: 'कामको मुख्य कुरा',
     jobTitle: 'कामको नाम',
-    description: 'कामको विवरण',
     skills: 'सीप',
-    skillsHint: 'पहिले चाहिने वा भए राम्रो सीप लेख्नुहोस्। सीप चिनियो भने कामको क्षेत्र आफैं छानिन्छ।',
+    skillsHint:
+      'कामदारले यो विवरण कामको सूचनामा देख्छन्। सीपको सुझाव लिन वा आफैं सीप थप्न सक्नुहुन्छ। सीप चिनियो भने कामको क्षेत्र र उपक्षेत्र आफैं छानिन्छन्।',
     requiredSkills: 'चाहिने सीप',
     preferredSkills: 'भए राम्रो सीप',
     autoSelected: '{{subcategory}} आफैं छानियो।',
