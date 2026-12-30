@@ -30,6 +30,9 @@ follow [`docs/DEFENSE_SCREENSHOTS.md`](docs/DEFENSE_SCREENSHOTS.md).
 - **Accounts** - custom `User` model (username + unique phone number),
   JWT authentication (login/refresh/logout with blacklisting), worker/employer
   roles, manual contact verification via the Django admin.
+  Send a phone number, email, or username in the login API's `username` field.
+  Exact usernames take priority. Email lookup ignores case and requires a
+  single matching account. For shared addresses, use a phone number or username.
 - **Profiles** - worker and employer profile CRUD; PAN/VAT format validation;
   validated Worker profile-photo upload; auto-generated Worker CV (HTML
   preview and PDF download, in English or Nepali) built entirely from stored

@@ -1,5 +1,6 @@
 /** Form checks made in the browser (src/validation/). */
 export const validation = {
+  identifierRequired: 'Enter your phone number or email.',
   phoneRequired: 'Phone number is required.',
   phoneDigits: 'Phone number must contain exactly 10 digits.',
   passwordRequired: 'Password is required.',

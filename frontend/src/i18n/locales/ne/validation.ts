@@ -2,6 +2,7 @@ import type { Translation } from '../../types'
 import type * as en from '../en/validation'
 
 export const validation: Translation<typeof en.validation> = {
+  identifierRequired: 'फोन नम्बर वा इमेल लेख्नुहोस्।',
   phoneRequired: 'फोन नम्बर लेख्नुहोस्।',
   phoneDigits: 'फोन नम्बर ठ्याक्कै १० अङ्कको हुनुपर्छ।',
   passwordRequired: 'पासवर्ड लेख्नुहोस्।',

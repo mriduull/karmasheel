@@ -63,16 +63,20 @@ class CurrentUserSerializer(serializers.ModelSerializer):
         return instance.get_full_name()
 
 
-class PhoneOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
-    """Accept the existing username credential or the user's phone number."""
+class LoginTokenObtainPairSerializer(TokenObtainPairSerializer):
+    """Resolve a username, phone number, or unambiguous email before JWT authentication."""
 
     def validate(self, attrs):
         identifier = attrs.get(self.username_field)
 
-        # An existing username always keeps working, even if it looks like
-        # another account's phone number.
+        # Preserve exact usernames, including legacy ones that look like emails.
         if identifier and not User.objects.filter(username=identifier).exists():
             user = User.objects.filter(phone_number=identifier).first()
+            if user is None and "@" in identifier:
+                # Older accounts can share an email. Never pick one arbitrarily.
+                matches = list(User.objects.filter(email__iexact=identifier)[:2])
+                if len(matches) == 1:
+                    user = matches[0]
             if user is not None:
                 attrs[self.username_field] = user.get_username()
 
@@ -126,6 +130,11 @@ class RegisterSerializer(serializers.ModelSerializer):
         representation = super().to_representation(instance)
         representation["full_name"] = instance.get_full_name()
         return representation
+
+    def validate_email(self, value):
+        if value and User.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError(message("email_taken"))
+        return value
 
     def validate_phone_number(self, value):
         if len(value) != 10 or not value.isascii() or not value.isdecimal():

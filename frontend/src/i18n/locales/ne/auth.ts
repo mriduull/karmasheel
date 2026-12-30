@@ -8,11 +8,12 @@ export const auth: Translation<typeof en.auth> = {
   hidePassword: 'पासवर्ड लुकाउनुहोस्',
   login: {
     title: 'लग इन',
+    identifier: 'फोन नम्बर वा इमेल',
     identifierHint: 'पहिले नै खाता छ भने युजरनेम लेखे पनि हुन्छ।',
     submit: 'लग इन गर्नुहोस्',
     newHere: 'पहिलो पटक आउनुभएको हो?',
     registerLink: 'खाता खोल्नुहोस्',
-    invalidCredentials: 'फोन नम्बर वा पासवर्ड मिलेन। फेरि प्रयास गर्नुहोस्।',
+    invalidCredentials: 'लग इन विवरण मिलेन। फेरि प्रयास गर्नुहोस्।',
   },
   register: {
     title: 'खाता खोल्नुहोस्',

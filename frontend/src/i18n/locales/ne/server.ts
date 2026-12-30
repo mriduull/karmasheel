@@ -41,6 +41,7 @@ export const server: Translation<typeof en.server> = {
   employers_only: 'यो काम रोजगारदाताको खाताबाट मात्र गर्न मिल्छ।',
   verified_employers_only: 'प्रमाणित रोजगारदाताले मात्र यो गर्न मिल्छ।',
   phone_digits: 'फोन नम्बर ठ्याक्कै १० अङ्कको हुनुपर्छ।',
+  email_taken: 'यो इमेलबाट पहिले नै खाता खोलिएको छ।',
   phone_taken: 'यो फोन नम्बरबाट पहिले नै खाता खोलिएको छ।',
   name_characters: "नाममा अक्षर, खाली ठाउँ र - ' . चिन्ह मात्र राख्न मिल्छ।",
   name_too_long: 'नाममा बढीमा {{max_length}} अक्षर लेख्न मिल्छ।',

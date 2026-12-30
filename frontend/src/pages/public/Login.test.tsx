@@ -42,11 +42,11 @@ describe('Login', () => {
     vi.restoreAllMocks()
   })
 
-  it('marks the login identifier as a phone number for autofill', () => {
+  it('marks the login identifier for credential autofill', () => {
     renderLogin()
 
-    const usernameInput = screen.getByLabelText('Phone number')
-    expect(usernameInput).toHaveAttribute('autocomplete', 'tel-national')
+    const usernameInput = screen.getByLabelText('Phone number or email')
+    expect(usernameInput).toHaveAttribute('autocomplete', 'username')
     expect(usernameInput.closest('form')).toHaveAttribute('autocomplete', 'off')
   })
 
@@ -78,7 +78,7 @@ describe('Login', () => {
         </Routes>
       </MemoryRouter>,
     )
-    await user.type(screen.getByLabelText('Phone number'), 'Riwaj')
+    await user.type(screen.getByLabelText('Phone number or email'), 'Riwaj')
     await user.type(screen.getByLabelText('Password'), '12345')
 
     for (const link of screen.getAllByRole('link', { name: 'Browse Jobs' })) {
@@ -94,7 +94,7 @@ describe('Login', () => {
     }
   })
 
-  it('logs in and redirects a Worker to /worker, storing tokens via the F0 auth system', async () => {
+  it.each(['9811100011', 'electrician@example.com', 'demo_worker_electrician'])('logs in with %s and redirects the worker', async (identifier) => {
     const user = userEvent.setup()
     let capturedBody: unknown
 
@@ -118,7 +118,7 @@ describe('Login', () => {
 
     renderLogin()
 
-    await user.type(screen.getByLabelText('Phone number'), '9811100011')
+    await user.type(screen.getByLabelText('Phone number or email'), identifier)
     await user.type(screen.getByLabelText('Password'), 'DemoPass123!')
     await user.click(screen.getByRole('button', { name: 'Log In' }))
 
@@ -126,7 +126,7 @@ describe('Login', () => {
     expect(useAuthStore.getState().accessToken).toBe('access-token-123')
     expect(useAuthStore.getState().user?.role).toBe('WORKER')
     expect(tokenStorage.getRefreshToken()).toBe('refresh-token-456')
-    expect(capturedBody).toEqual({ username: '9811100011', password: 'DemoPass123!' })
+    expect(capturedBody).toEqual({ username: identifier, password: 'DemoPass123!' })
   })
 
   it('redirects an Employer to /employer', async () => {
@@ -151,7 +151,7 @@ describe('Login', () => {
 
     renderLogin()
 
-    await user.type(screen.getByLabelText('Phone number'), '9811100022')
+    await user.type(screen.getByLabelText('Phone number or email'), '9811100022')
     await user.type(screen.getByLabelText('Password'), 'DemoPass123!')
     await user.click(screen.getByRole('button', { name: 'Log In' }))
 
@@ -169,12 +169,12 @@ describe('Login', () => {
 
     renderLogin()
 
-    await user.type(screen.getByLabelText('Phone number'), '9811100011')
+    await user.type(screen.getByLabelText('Phone number or email'), '9811100011')
     await user.type(screen.getByLabelText('Password'), 'wrong-password')
     await user.click(screen.getByRole('button', { name: 'Log In' }))
 
     expect(
-      await screen.findByText("That phone number or password isn't right. Please try again."),
+      await screen.findByText("The login details are incorrect. Please try again."),
     ).toBeInTheDocument()
     expect(useAuthStore.getState().accessToken).toBeNull()
     expect(tokenStorage.getRefreshToken()).toBeNull()
@@ -194,7 +194,7 @@ describe('Login', () => {
 
     renderLogin()
 
-    await user.type(screen.getByLabelText('Phone number'), '9811100011')
+    await user.type(screen.getByLabelText('Phone number or email'), '9811100011')
     await user.type(screen.getByLabelText('Password'), 'DemoPass123!')
     await user.click(screen.getByRole('button', { name: 'Log In' }))
 
@@ -214,7 +214,7 @@ describe('Login', () => {
 
     renderLogin()
 
-    await user.type(screen.getByLabelText('Phone number'), '9811100011')
+    await user.type(screen.getByLabelText('Phone number or email'), '9811100011')
     await user.type(screen.getByLabelText('Password'), 'DemoPass123!')
     await user.click(screen.getByRole('button', { name: 'Log In' }))
 
@@ -230,7 +230,7 @@ describe('Login', () => {
 
     renderLogin()
 
-    await user.type(screen.getByLabelText('Phone number'), '9811100011')
+    await user.type(screen.getByLabelText('Phone number or email'), '9811100011')
     await user.type(screen.getByLabelText('Password'), 'DemoPass123!')
     await user.click(screen.getByRole('button', { name: 'Log In' }))
 
@@ -260,7 +260,7 @@ describe('Login', () => {
 
     renderLogin()
 
-    await user.type(screen.getByLabelText('Phone number'), '9811100011')
+    await user.type(screen.getByLabelText('Phone number or email'), '9811100011')
     await user.type(screen.getByLabelText('Password'), 'DemoPass123!')
 
     const submitButton = screen.getByRole('button', { name: 'Log In' })

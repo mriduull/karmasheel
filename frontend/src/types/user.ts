@@ -22,7 +22,7 @@ export interface TokenPair {
 }
 
 export interface LoginPayload {
-  /** The phone number or legacy username is sent as the username field. */
+  /** The phone number, email, or legacy username is sent as the username field. */
   username: string
   password: string
 }

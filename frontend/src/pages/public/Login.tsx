@@ -84,8 +84,10 @@ export function Login() {
         className="flex flex-col gap-4"
       >
         <TextField
-          label={t('auth.phoneNumber')}
-          autoComplete="tel-national"
+          label={t('auth.login.identifier')}
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
           hint={t('auth.login.identifierHint')}
           error={fieldErrorText(t, errors.username?.message)}
           {...registerField('username')}

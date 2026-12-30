@@ -12,7 +12,7 @@ from config.api_messages import message
 from .permissions import IsEmployer, IsWorker
 from .serializers import (
     CurrentUserSerializer,
-    PhoneOrUsernameTokenObtainPairSerializer,
+    LoginTokenObtainPairSerializer,
     RegisterSerializer,
 )
 from .tokens import ValidatedRefreshToken
@@ -30,9 +30,9 @@ class RegisterView(generics.CreateAPIView):
 
 
 class LoginView(TokenObtainPairView):
-    """JWT login with phone-number-or-username identifier support."""
+    """JWT login with phone, email, or username identifier support."""
 
-    serializer_class = PhoneOrUsernameTokenObtainPairSerializer
+    serializer_class = LoginTokenObtainPairSerializer
 
 
 class LogoutView(APIView):

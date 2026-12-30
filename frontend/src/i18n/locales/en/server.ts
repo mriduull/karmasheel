@@ -43,6 +43,7 @@ export const server = {
   employers_only: 'Only employers can perform this action.',
   verified_employers_only: 'Only verified employers can perform this action.',
   phone_digits: 'Phone number must contain exactly 10 digits.',
+  email_taken: 'An account already uses this email address.',
   phone_taken: 'user with this phone number already exists.',
   name_characters: 'Name can only contain letters, spaces, hyphens, apostrophes and full stops.',
   name_too_long: 'Name must be {{max_length}} characters or fewer.',

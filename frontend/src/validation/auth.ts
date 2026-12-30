@@ -6,7 +6,7 @@ import { validationKey, type ValidationKey } from '@/i18n/messages'
 const required = (key: ValidationKey) => z.string().trim().min(1, validationKey(key))
 
 export const loginSchema = z.object({
-  username: required('validation.phoneRequired'),
+  username: required('validation.identifierRequired'),
   password: required('validation.passwordRequired'),
 })
 

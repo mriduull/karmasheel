@@ -75,7 +75,7 @@ it.each([
   const { assignSpy, restore } = mockWindowLocationAssign()
   const user = userEvent.setup()
   const router = renderRoutes(from)
-  await user.type(screen.getByLabelText('Phone number'), '9811100011')
+  await user.type(screen.getByLabelText('Phone number or email'), '9811100011')
   await user.type(screen.getByLabelText('Password'), 'some-password')
 
   const { shown, stop } = watchProfileButtons()

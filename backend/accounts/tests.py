@@ -30,6 +30,16 @@ class RegistrationAPITests(APITestCase):
     def setUp(self):
         self.register_url = reverse("accounts:register")
 
+    def test_duplicate_email_is_rejected_case_insensitively(self):
+        User.objects.create_user(username="existing", phone_number="9811111112", email="existing@example.com")
+        response = self.client.post(self.register_url, {
+            "full_name": "New Worker", "phone_number": "9811111111",
+            "email": "Existing@example.com", "role": User.Role.WORKER,
+            "password": "SecurePassword123!",
+        }, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("email", response.data)
+
     def test_worker_registration_creates_worker_profile(self):
         payload = {
             "full_name": "New Worker",
@@ -423,6 +433,32 @@ class AuthenticationAPITests(APITestCase):
         self.assertIn("access", response.data)
         self.assertIn("refresh", response.data)
 
+    def test_email_login_for_both_roles(self):
+        for user, password in ((self.worker, self.worker_password), (self.employer, self.employer_password)):
+            with self.subTest(role=user.role):
+                response = self.login(f"  {user.email.upper()}  ", password)
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertIn("refresh", response.data)
+                self.authenticate_with(response.data["access"])
+                self.assertEqual(self.client.get(self.me_url).data["id"], user.id)
+                self.client.credentials()
+
+    def test_shared_email_requires_another_identifier(self):
+        self.employer.email = self.worker.email.upper()
+        self.employer.save(update_fields=["email"])
+        for password in (self.worker_password, self.employer_password):
+            response = self.login(self.worker.email, password)
+            self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.login(self.worker.phone_number, self.worker_password).status_code, 200)
+
+    def test_username_takes_precedence_over_another_accounts_email(self):
+        self.employer.username = self.worker.email
+        self.employer.save(update_fields=["username"])
+        response = self.login(self.worker.email, self.employer_password)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.authenticate_with(response.data["access"])
+        self.assertEqual(self.client.get(self.me_url).data["id"], self.employer.id)
+
     def test_phone_number_login_returns_access_and_refresh_tokens(self):
         response = self.login(
             self.worker.phone_number,
@@ -464,7 +500,7 @@ class AuthenticationAPITests(APITestCase):
 
     def test_invalid_credentials_get_the_same_answer_for_every_identifier(self):
         disabled = User.objects.create_user(
-            username="disabled", phone_number="9877777777", password=self.worker_password,
+            username="disabled", email="disabled@example.com", phone_number="9877777777", password=self.worker_password,
             role=User.Role.WORKER, is_active=False,
         )
         cases = (
@@ -473,6 +509,9 @@ class AuthenticationAPITests(APITestCase):
             (self.worker.phone_number, self.employer_password),
             ("9800000000", self.worker_password),
             (disabled.phone_number, self.worker_password),
+            (disabled.email, self.worker_password),
+            (self.worker.email, "IncorrectPassword123!"),
+            ("missing@example.com", self.worker_password),
         )
         answers = set()
         for identifier, password in cases:
