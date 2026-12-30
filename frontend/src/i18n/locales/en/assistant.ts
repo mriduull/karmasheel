@@ -50,6 +50,10 @@ export const assistant = {
   unresolved: {
     title: 'Could not be confirmed',
     body: 'We could not confirm a skill for these. If they matter, add the skill manually below.',
+    reviewHint: 'When you save, an admin will receive the phrases you select for review. They won’t count as matching skills.',
+    request: 'Add for admin review',
+    required: 'Review as required',
+    preferred: 'Review as preferred',
   },
   negated: {
     title: 'Read as a “no”, so not suggested',

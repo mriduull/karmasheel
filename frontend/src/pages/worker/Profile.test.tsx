@@ -282,6 +282,53 @@ describe('WorkerProfile', () => {
     expect(JSON.stringify(capturedBody)).not.toContain('General Repair')
   })
 
+  it('queues the original unconfirmed phrase for admin review only on save', async () => {
+    const user = userEvent.setup()
+    const bodies: unknown[] = []
+    const profile = buildWorkerProfileFixture({ skills: [], skill_matches: [] })
+    server.use(
+      http.get(`${API_ROOT}/profiles/worker/me/`, () => HttpResponse.json(profile)),
+      http.patch(`${API_ROOT}/profiles/worker/me/`, async ({ request }) => {
+        bodies.push(await request.json())
+        return HttpResponse.json({ ...profile, unmatched_terms: ['play cricket'] })
+      }),
+      http.post(`${API_ROOT}/taxonomy/analyze-occupational-text/`, () => HttpResponse.json({
+        language: 'en', provider_used: true, provider_error: null,
+        local_skill_suggestions: [], esco_skill_suggestions: [], occupation_suggestions: [],
+        unresolved_terms: ['play cricket', 'clean rooms'], negated_skills: [], requires_confirmation: true,
+        contextual_skills: [{
+          phrase: 'play cricket', normalized_english: 'cricket playing', assertion_type: 'positive_worker_ability',
+          assignment_eligible: true, source_evidence: 'play cricket', source_evidence_literal: true,
+        }],
+      })),
+    )
+    renderWithProviders(<WorkerProfile />)
+    await user.type(await screen.findByLabelText('Describe your work experience'), 'I know how to play cricket, and clean rooms.')
+    await user.click(screen.getByRole('checkbox', { name: /I removed names/ }))
+    const analyze = async () => {
+      await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
+      const text = await screen.findByText('“play cricket” (read as “cricket playing”)')
+      return within(text.closest('li') as HTMLElement)
+    }
+    const row = await analyze()
+    const add = () => row.getByRole('button', { name: 'Add for admin review' })
+    expect(add()).toHaveAccessibleDescription('“play cricket” (read as “cricket playing”)')
+    await user.click(add())
+    expect(row.getByText(/Not submitted yet/)).toBeInTheDocument()
+    expect(screen.queryByText(/skill is ready to save/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Remove play cricket' }))
+    await user.click(add())
+    const repeated = await analyze()
+    expect(repeated.queryByRole('button')).not.toBeInTheDocument()
+    expect(bodies).toHaveLength(0)
+
+    const form = screen.getByLabelText('Your skills').closest('form') as HTMLFormElement
+    await user.click(within(form).getByRole('button', { name: 'Save' }))
+    expect(await repeated.findByText('Sent for review')).toBeInTheDocument()
+    expect(bodies).toEqual([{ skill_input: [], skill_ids: [], skill_review_input: ['play cricket'] }])
+    expect(screen.getByText('Review request recorded')).toBeInTheDocument()
+  })
+
   it('keeps confirmed skills through repeated analyses, a save and a reload', async () => {
     const user = userEvent.setup()
     const wiring = { id: 2, name: 'House Wiring', subcategory: 'Electrical' }

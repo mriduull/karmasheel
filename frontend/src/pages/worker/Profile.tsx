@@ -308,13 +308,13 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
   // phrases. Names are not globally unique, so category-picker choices must
   // never be round-tripped through name-only matching.
   const [skillInput, setSkillInput] = useState<string[]>([])
-  // Confirmed ESCO labels without a local skill: saved for review, never matched automatically.
-  const [escoLabels, setEscoLabels] = useState<string[]>([])
+  // ESCO labels and original phrases chosen for admin review stay out of matching.
+  const [reviewOnlyTerms, setReviewOnlyTerms] = useState<string[]>([])
   const { rememberSkills, skillLabel } = useSkillLabels()
-  // An ESCO label keeps its official English text, even if a local skill has the same name.
-  const chipLabel = (name: string) => (includesSkill(escoLabels, name) ? name : skillLabel(name))
-  // Suggested labels already recorded by a save on this page.
-  const [sentEscoLabels, setSentEscoLabels] = useState<string[]>([])
+  // Keep the exact review text even if a local skill has the same name.
+  const chipLabel = (name: string) => (includesSkill(reviewOnlyTerms, name) ? name : skillLabel(name))
+  // Review requests already recorded by a save on this page.
+  const [sentReviewTerms, setSentReviewTerms] = useState<string[]>([])
   const [selectedSkills, setSelectedSkills] = useState<SkillTagSummary[]>(profile.skills)
   const [unmatchedTerms, setUnmatchedTerms] = useState<string[]>([])
   const [skillMatches, setSkillMatches] = useState<WorkerSkillMatch[]>(profile.skill_matches)
@@ -326,7 +326,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
   const [showManualPicker, setShowManualPicker] = useState(false)
   const [expandedSkillId, setExpandedSkillId] = useState<number | null>(null)
   const [editNotice, setEditNotice] = useState<LocalizedText | null>(null)
-  const matchableSkills = useMemo(() => withoutSkills(skillInput, escoLabels), [escoLabels, skillInput])
+  const matchableSkills = useMemo(() => withoutSkills(skillInput, reviewOnlyTerms), [reviewOnlyTerms, skillInput])
   const matchableCount = matchableSkills.length
   const reviewableMatches = skillMatches.filter(
     (match) =>
@@ -355,7 +355,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
 
   const markSkillsEdited = (next: string[]) => {
     setSkillInput(next)
-    setEscoLabels((labels) => labels.filter((label) => includesSkill(next, label)))
+    setReviewOnlyTerms((labels) => labels.filter((label) => includesSkill(next, label)))
     setIsSaved(false)
     setUnmatchedTerms([])
     setSubmittedReviewTerms([])
@@ -502,7 +502,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
     // disappear.
     const skillInputForSave = [
       ...reviewableMatches.map((match) => match.input_term),
-      ...withoutSkills(committedSkillInput, escoLabels),
+      ...withoutSkills(committedSkillInput, reviewOnlyTerms),
     ].filter(
       (phrase, index, phrases) =>
         phrases.findIndex(
@@ -514,7 +514,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
       .map((skill) => skill.id)
     const requestedReviewTerms = [
       ...queuedReviews.map((queued) => queued.term),
-      ...committedSkillInput.filter((phrase) => includesSkill(escoLabels, phrase)),
+      ...committedSkillInput.filter((phrase) => includesSkill(reviewOnlyTerms, phrase)),
     ]
     if (skillInputForSave.length > MAX_SKILL_PHRASES || requestedReviewTerms.length > MAX_SKILL_PHRASES) {
       setFormError({ text: (t) => t('profile.skills.tooMany', { max: MAX_SKILL_PHRASES }) })
@@ -549,8 +549,8 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
       )
       setSubmittedReviewTerms(requestedReviewTerms)
       setSkillInput([])
-      setEscoLabels([])
-      setSentEscoLabels((sent) => [...sent, ...requestedReviewTerms.filter((term) => includesSkill(escoLabels, term))])
+      setReviewOnlyTerms([])
+      setSentReviewTerms((sent) => [...sent, ...requestedReviewTerms])
       setSelectedSkills(updated.skills)
       setSkillMatches(updated.skill_matches)
       setProtectedSkillIds(
@@ -578,13 +578,16 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
       <fieldset disabled={isSubmitting} className="flex min-w-0 flex-col gap-4">
         <NaturalLanguageSkillAssistant
           context="worker"
-          onAcceptSkill={(name, _requirement, escoOnly) => {
+          onAcceptSkill={(name, _requirement, reviewOnly) => {
             markSkillsEdited([...withoutSkills(skillInput, [name]), name])
-            if (escoOnly) setEscoLabels((labels) => [...withoutSkills(labels, [name]), name])
+            if (reviewOnly) setReviewOnlyTerms((labels) => [...withoutSkills(labels, [name]), name])
           }}
           onAcceptLocalSkill={(skill) => rememberSkills([skill])}
-          isPendingReview={(name) => includesSkill(skillInput, name) && includesSkill(escoLabels, name)}
-          isSentForReview={(name) => includesSkill(sentEscoLabels, name)}
+          isPendingReview={(name) =>
+            (includesSkill(skillInput, name) && includesSkill(reviewOnlyTerms, name)) ||
+            queuedReviews.some((queued) => skillPhraseKey(queued.term) === skillPhraseKey(name))
+          }
+          isSentForReview={(name) => includesSkill(sentReviewTerms, name)}
           selectedAs={(name) =>
             includesSkill([...skillInput, ...selectedSkills.map((skill) => skill.name)], name) ? 'claimed' : null
           }
@@ -595,7 +598,7 @@ function SkillsSection({ profile }: { profile: WorkerProfile }) {
           hint={t('profile.skills.yoursHint')}
           value={skillInput}
           onChange={markSkillsEdited}
-          reviewOnly={escoLabels}
+          reviewOnly={reviewOnlyTerms}
           valueLabel={chipLabel}
         />
 

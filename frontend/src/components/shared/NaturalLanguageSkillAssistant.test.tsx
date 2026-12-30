@@ -320,7 +320,20 @@ describe('NaturalLanguageSkillAssistant', () => {
 
     it('renders without the optional fields', async () => {
       await show({ unresolved_terms: ['thing'], negated_skills: undefined, occupation_suggestions: undefined })
-      expect(await items('Could not be confirmed')).toEqual(['“thing”'])
+      const list = within(await screen.findByRole('list', { name: 'Could not be confirmed' }))
+      expect(list.getByText('“thing”')).toBeInTheDocument()
+      expect(list.getByRole('button', { name: 'Add for admin review' })).toBeEnabled()
+    })
+
+    it('leaves invalid and already selected phrases out of admin review', async () => {
+      await show(
+        { unresolved_terms: ['123', 'x'.repeat(151), 'wiring'] },
+        { selectedAs: (name: string) => name === 'wiring' ? 'claimed' : null },
+      )
+      const list = within(await screen.findByRole('list', { name: 'Could not be confirmed' }))
+      expect(list.queryByRole('button')).not.toBeInTheDocument()
+      expect(list.getByText('Added')).toBeInTheDocument()
+      expect(list.queryByText(/Not submitted yet/)).not.toBeInTheDocument()
     })
 
     it.each([

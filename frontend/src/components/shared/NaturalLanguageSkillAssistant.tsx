@@ -10,6 +10,7 @@ import type { LocalizedText } from '@/i18n/messages'
 import { textLanguage } from '@/i18n/language'
 import { taxonomyName } from '@/i18n/taxonomy'
 import { StoredText } from '@/components/primitives/StoredText'
+import { skillPhraseSchema } from '@/validation/workerProfile'
 
 /** Only an explicit label may decide which list a job skill joins. */
 function isExplicitJobRequirement(
@@ -51,15 +52,15 @@ interface Props {
   /** The employer form owns the published description, including edits and copied jobs. */
   descriptionField?: UseFormRegisterReturn<'description'> & { value: string }
   descriptionError?: string
-  /** `escoOnly` names have no local skill: send them for review, never match them automatically. */
-  onAcceptSkill: (name: string, requirement: OccupationalRequirement, escoOnly: boolean) => void
+  /** Review-only terms go to the admin queue on save and never enter skill matching. */
+  onAcceptSkill: (name: string, requirement: OccupationalRequirement, reviewOnly: boolean) => void
   /** Called with an added local skill, so that the form can show its display name. */
   onAcceptLocalSkill?: (skill: { id: number; name: string; name_ne?: string }) => void
   /** Where the form already has this skill, if anywhere. The form is the only record of what was added. */
   selectedAs?: (name: string) => OccupationalRequirement | null
-  /** Whether the form holds this ESCO name for review on save, not a local skill of the same name. */
+  /** Whether this term is queued for review, independently of a same-named local skill. */
   isPendingReview?: (name: string) => boolean
-  /** Whether a successful save already sent this ESCO name for review. */
+  /** Whether a successful save already sent this term for review. */
   isSentForReview?: (name: string) => boolean
 }
 
@@ -150,6 +151,7 @@ export function NaturalLanguageSkillAssistant({
     const type = own.find((claim) => claim.negation_type)?.negation_type
     return {
       ...item,
+      canRequestReview: false,
       why: contradicted
         ? t('assistant.reason.contradictory_provider_claims')
         : type && isNegation(type)
@@ -157,13 +159,22 @@ export function NaturalLanguageSkillAssistant({
           : '',
     }
   })
-  // The backend may list a negated phrase as unresolved too; saying why once is enough.
+  const withheld = [
+    ...(result?.local_skill_review_suggestions ?? []),
+    ...(result?.esco_skill_suggestions ?? []),
+  ].filter((item) => item.review_reason)
   const unresolved = (result?.unresolved_terms ?? [])
+    // The backend may list a negated phrase as unresolved too; saying why once is enough.
     .filter((phrase) => !negated.some((item) => samePhrase(item.phrase, phrase)))
     .map((phrase) => {
-      const claim = claimsFor(phrase).find((item) => item.reason) ?? claimsFor(phrase)[0]
+      const own = claimsFor(phrase)
+      const claim = own.find((item) => item.reason) ?? own[0]
       return {
         phrase,
+        // Some unresolved phrases were explicitly withheld (e.g. a learning goal).
+        canRequestReview: own.every((item) => item.assignment_eligible && !item.reason)
+          && !withheld.some((item) => samePhrase(item.input_phrase, phrase))
+          && skillPhraseSchema.safeParse(phrase).success,
         normalized_english: claim?.normalized_english ?? phrase,
         why: claim?.reason ? t(reasonKey(claim.reason)) : '',
       }
@@ -179,15 +190,42 @@ export function NaturalLanguageSkillAssistant({
     )
   }
 
+  const renderReviewAction = (phrase: string, phraseId: string) => {
+    if (isPendingReview(phrase)) return <span className="font-medium text-warning-text">{t('assistant.notSubmitted')}</span>
+    if (isSentForReview(phrase)) return <span className="font-medium text-success-text">{t('assistant.sent')}</span>
+    if (selectedAs(phrase) !== null) return <span className="font-medium">{t('assistant.added')}</span>
+
+    // Send the user's words, never the assistant's interpretation or a similar skill.
+    const reviewButton = (requirement: 'claimed' | 'required' | 'preferred', label: string) => (
+      <Button
+        type="button"
+        aria-describedby={phraseId}
+        onClick={() => onAcceptSkill(phrase.trim(), requirement, true)}
+      >
+        {label}
+      </Button>
+    )
+    if (context === 'worker') return reviewButton('claimed', t('assistant.unresolved.request'))
+    return (
+      <div className="flex flex-wrap gap-2">
+        {reviewButton('required', t('assistant.unresolved.required'))}
+        {reviewButton('preferred', t('assistant.unresolved.preferred'))}
+      </div>
+    )
+  }
+
   const renderClaims = (items: typeof unresolved, labelledBy: string) => (
     <ul aria-labelledby={labelledBy} className="mt-2 flex flex-col gap-2">
-      {items.map((item) => (
-        <li key={item.phrase} className={PLAIN_ITEM}>
-          “{item.phrase}”
-          {!samePhrase(item.phrase, item.normalized_english) &&
-            ` ${t('assistant.readAs', { text: item.normalized_english })}`}
-          {item.why && ` · ${item.why}`}
-          {renderDetails(item.phrase)}
+      {items.map((item, index) => (
+        <li key={item.phrase} className={`${PLAIN_ITEM} flex flex-wrap items-center justify-between gap-2`}>
+          <div id={`${labelledBy}-${index}`} className="min-w-0">
+            “{item.phrase}”
+            {!samePhrase(item.phrase, item.normalized_english) &&
+              ` ${t('assistant.readAs', { text: item.normalized_english })}`}
+            {item.why && ` · ${item.why}`}
+            {renderDetails(item.phrase)}
+          </div>
+          {item.canRequestReview && renderReviewAction(item.phrase, `${labelledBy}-${index}`)}
         </li>
       ))}
     </ul>
@@ -204,8 +242,8 @@ export function NaturalLanguageSkillAssistant({
     <ul aria-labelledby={labelledBy} className="mt-2 flex flex-col gap-2">
       {items.map((suggestion) => {
         const selected = selectedAs(suggestion.name)
-        const isAdded = selected !== null
         const isPending = suggestion.escoOnly && isPendingReview(suggestion.name)
+        const isAdded = selected !== null || isPending
         const isSent = suggestion.escoOnly && !isPending && isSentForReview(suggestion.name)
         const accept = (requirement: OccupationalRequirement) => {
           if (suggestion.localSkill) onAcceptLocalSkill?.(suggestion.localSkill)
@@ -361,7 +399,11 @@ export function NaturalLanguageSkillAssistant({
             {unresolved.length > 0 && (
               <div>
                 <h4 id={`${id}-unresolved`} className={HEADING}>{t('assistant.unresolved.title')}</h4>
-                <p className={NOTE}>{t('assistant.unresolved.body')}</p>
+                <p className={NOTE}>
+                  {unresolved.some((item) => item.canRequestReview)
+                    ? t('assistant.unresolved.reviewHint')
+                    : t('assistant.unresolved.body')}
+                </p>
                 {renderClaims(unresolved, `${id}-unresolved`)}
               </div>
             )}

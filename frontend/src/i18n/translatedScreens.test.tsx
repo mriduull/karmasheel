@@ -347,7 +347,10 @@ describe('changing language in the middle of a task', () => {
     const reviewOnly = screen.getByRole('list', { name: 'उस्तै देखिने सीप, हेर्नका लागि मात्र' })
     expect(reviewOnly).toHaveTextContent('Panel Repair · मिल्दोजुल्दो, तर उही सीप होइन')
     expect(within(reviewOnly).queryByRole('button')).not.toBeInTheDocument()
-    expect(screen.getByRole('list', { name: 'पक्का गर्न नसकिएका कुरा' })).toHaveTextContent('“meter box”')
+    const unresolved = screen.getByRole('list', { name: 'पक्का गर्न नसकिएका कुरा' })
+    expect(unresolved).toHaveTextContent('“meter box”')
+    await user.click(within(unresolved).getByRole('button', { name: 'प्रशासकले जाँच्नका लागि थप्नुहोस्' }))
+    expect(within(unresolved).getByText('अझै पठाइएको छैन। हेर्न पठाउन सेभ गर्नुहोस्।')).toBeInTheDocument()
     expect(screen.getByRole('list', { name: '“होइन” भनेको बुझियो, त्यसैले सुझाव दिइएन' })).toHaveTextContent(
       '“painting” · तपाईं यो गर्नुहुन्न भनेर लेखिएको',
     )
@@ -355,7 +358,7 @@ describe('changing language in the middle of a task', () => {
     // What is sent does not depend on the interface language.
     const form = screen.getByLabelText('तपाईंका सीप').closest('form')!
     await user.click(within(form).getByRole('button', { name: 'सेभ गर्नुहोस्' }))
-    await waitFor(() => expect(saved).toEqual({ skill_input: [], skill_ids: [2], skill_review_input: ['install lighting'] }))
+    await waitFor(() => expect(saved).toEqual({ skill_input: [], skill_ids: [2], skill_review_input: ['install lighting', 'meter box'] }))
   })
 
   it('keeps an open analysis error and words it in the new language', async () => {

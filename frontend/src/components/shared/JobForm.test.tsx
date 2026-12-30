@@ -232,6 +232,39 @@ describe('JobForm', () => {
       })
     })
 
+    it('sends unconfirmed job phrases for review in the chosen lists only', async () => {
+      const user = userEvent.setup()
+      let body: unknown = null
+      server.use(
+        http.post(`${API_ROOT}/taxonomy/analyze-occupational-text/`, () => HttpResponse.json({
+          language: 'en', provider_used: true, provider_error: null,
+          local_skill_suggestions: [], esco_skill_suggestions: [], occupation_suggestions: [],
+          unresolved_terms: ['play cricket', 'coach beginners'], negated_skills: [], requires_confirmation: true,
+        })),
+        http.post(`${API_ROOT}/jobs/`, async ({ request }) => {
+          body = await request.json()
+          return HttpResponse.json(buildEmployerJobFixture({
+            unmatched_required_terms: ['play cricket'], unmatched_preferred_terms: ['coach beginners'],
+          }))
+        }),
+      )
+      renderWithProviders(<JobForm mode="create" />)
+      await fillRequiredBasics(user, 'Play cricket and coach beginners')
+      await user.click(screen.getByRole('checkbox', { name: /I removed names/ }))
+      await user.click(screen.getByRole('button', { name: 'Suggest skills' }))
+      const list = await screen.findByRole('list', { name: 'Could not be confirmed' })
+      const [first, second] = within(list).getAllByRole('listitem')
+      await user.click(within(first).getByRole('button', { name: 'Review as required' }))
+      await user.click(within(second).getByRole('button', { name: 'Review as preferred' }))
+      expect(body).toBeNull()
+      await user.click(screen.getByRole('button', { name: 'Publish job' }))
+      expect(await screen.findByText('Review request recorded')).toBeInTheDocument()
+      expect(body).toMatchObject({
+        required_skills_input: [], preferred_skills_input: [],
+        required_skills_review_input: ['play cricket'], preferred_skills_review_input: ['coach beginners'],
+      })
+    })
+
     it('keeps each skill in one list, whether it came from the assistant or was typed', async () => {
       const user = userEvent.setup()
       const bodies: Array<Record<string, unknown>> = []
