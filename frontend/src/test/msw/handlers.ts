@@ -1,5 +1,10 @@
 import { http, HttpResponse } from 'msw'
-import { buildEmployerProfileFixture } from '@/test/fixtures'
+import {
+  buildCommuteConfirmationFixture,
+  buildCommuteConsentFixture,
+  buildEmployerProfileFixture,
+  buildWorkerProfileFixture,
+} from '@/test/fixtures'
 
 export const API_ROOT = `${import.meta.env.VITE_API_BASE_URL}/api`
 
@@ -22,6 +27,7 @@ export const handlers = [
   http.post(`${API_ROOT}/auth/token/refresh/`, () =>
     HttpResponse.json({ access: 'refreshed-access-token' }),
   ),
+  http.get(`${API_ROOT}/readiness/`, () => HttpResponse.json({ status: 'ready', semantic: 'ready' })),
   http.post(`${API_ROOT}/auth/logout/`, () => new HttpResponse(null, { status: 204 })),
   // Default: no existing rating. `RateEngagementButton` fires this for
   // every COMPLETED application row (Worker Applications, Employer Job
@@ -36,4 +42,14 @@ export const handlers = [
   // default; tests that do (Dashboard, Jobs, EmployerLayout, etc.) already
   // override it per-scenario via `server.use(...)`, which always wins.
   http.get(`${API_ROOT}/profiles/employer/me/`, () => HttpResponse.json(buildEmployerProfileFixture())),
+  // The signed-in navbar also reads the worker photo on public routes.
+  http.get(`${API_ROOT}/profiles/worker/me/`, () => HttpResponse.json(buildWorkerProfileFixture())),
+  // Default: a worker who has neither agreed to road distances nor confirmed a commute.
+  http.get(`${API_ROOT}/profiles/worker/me/commute-consent/`, () =>
+    HttpResponse.json(buildCommuteConsentFixture()),
+  ),
+  http.get(`${API_ROOT}/jobs/:id/commute-confirmation/`, ({ params }) =>
+    HttpResponse.json(buildCommuteConfirmationFixture({ job: Number(params.id) })),
+  ),
+  http.get(`${API_ROOT}/applications/commute-confirmations/`, () => HttpResponse.json([])),
 ]

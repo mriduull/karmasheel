@@ -3,6 +3,7 @@ from rest_framework_simplejwt.views import (
     TokenRefreshView,
 )
 
+from .serializers import RefreshSerializer
 from .views import (
     EmployerOnlyView,
     LoginView,
@@ -29,7 +30,7 @@ urlpatterns = [
     ),
     path(
         "token/refresh/",
-        TokenRefreshView.as_view(),
+        TokenRefreshView.as_view(serializer_class=RefreshSerializer),
         name="token_refresh",
     ),
     path(

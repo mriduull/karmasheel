@@ -1,5 +1,5 @@
 import '@/i18n'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -8,7 +8,10 @@ import { server } from '@/test/msw/server'
 import { API_ROOT } from '@/test/msw/handlers'
 import { renderWithProviders, resetAuthStore, setAuthenticatedUser } from '@/test/utils'
 import { CATEGORY_FIXTURES, SUBCATEGORY_FIXTURES, buildEmployerJobFixture } from '@/test/fixtures'
+import { en } from '@/i18n/locales/en'
 import { EmployerJobEdit } from './JobEdit'
+
+vi.mock('react-leaflet', () => import('@/test/mocks/reactLeaflet'))
 
 const EMPLOYER_USER = {
   id: 2,
@@ -57,6 +60,26 @@ describe('EmployerJobEdit', () => {
 
     expect(await screen.findByDisplayValue('Existing Deep Cleaning Job')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument()
+  })
+
+  it('shows the notice and the saved workplace before the map, which only the button loads', async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.get(`${API_ROOT}/jobs/9/`, () =>
+        HttpResponse.json(
+          buildEmployerJobFixture({ id: 9, address: 'Patan, Lalitpur', latitude: '27.671100', longitude: '85.324900' }),
+        ),
+      ),
+    )
+    renderAt('9')
+
+    expect(await screen.findByText('Patan, Lalitpur')).toBeInTheDocument()
+    expect(screen.getByText(en.location.privacyNotice)).toBeVisible()
+    expect(screen.queryByTestId('location-map')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: en.location.open }))
+    expect(screen.getByTestId('location-map')).toBeInTheDocument()
+    expect(screen.getByText('Patan, Lalitpur')).toBeInTheDocument()
+    expect(screen.getByText('27.671100')).toBeInTheDocument()
   })
 
   it('shows a retryable error when the job fails to load', async () => {

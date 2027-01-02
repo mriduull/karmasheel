@@ -1,0 +1,26 @@
+export const dashboard = {
+  welcome: 'Welcome, <name><value/></name>',
+  worker: {
+    editProfile: 'Complete / Edit Profile',
+    browseJobs: 'Browse Jobs',
+    applications: 'My Applications',
+    recommendations: 'Recommended Jobs',
+    opportunities: 'Opportunity Advisory',
+    cv: 'Your CV',
+    ratings: 'Your Ratings',
+    yourApplications: 'Your applications',
+  },
+  employer: {
+    myJobs: 'My Jobs',
+    postJob: 'Post a Job',
+    postNeedsVerification: 'Available once your account is verified',
+    profile: 'Employer Profile',
+    ratings: 'Your Ratings',
+    yourJobs: 'Your jobs',
+    noJobs: "You haven't posted a job yet.",
+    jobsTotal_one: 'job total · {{active}} active · {{closed}} closed',
+    jobsTotal_other: 'jobs total · {{active}} active · {{closed}} closed',
+    viewAllJobs: 'View all jobs',
+    viewVerification: 'View verification status',
+  },
+} as const

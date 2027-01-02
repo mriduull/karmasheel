@@ -1,5 +1,7 @@
+import { useTranslation } from 'react-i18next'
 import { SkillChipList } from './SkillChipList'
 import type { WorkerCandidate } from '@/types/job'
+import { StoredText } from '@/components/primitives/StoredText'
 
 interface CandidateCardProps {
   candidate: WorkerCandidate
@@ -12,13 +14,17 @@ interface CandidateCardProps {
  * unscored pre-filter, not a ranking). Never synthesize a score here.
  */
 export function CandidateCard({ candidate }: CandidateCardProps) {
+  const { t } = useTranslation()
   return (
     <div className="flex flex-col gap-2 rounded-md border border-text-secondary/10 bg-surface p-4 shadow-card">
-      <p className="text-lg font-semibold text-text-primary">{candidate.display_name || candidate.username}</p>
-      <p className="text-sm text-text-secondary">{candidate.address || 'No address on file'}</p>
+      <p className="text-lg font-semibold text-text-primary">
+        <StoredText>{candidate.display_name || candidate.username}</StoredText>
+      </p>
       <p className="text-sm text-text-secondary">
-        {candidate.experience_years} year{candidate.experience_years === 1 ? '' : 's'} experience ·{' '}
-        {candidate.is_available ? 'Available' : 'Not currently available'}
+        {t('recommendations.workers.experience', { count: candidate.experience_years })} ·{' '}
+        {candidate.is_available
+          ? t('recommendations.workers.available')
+          : t('recommendations.workers.notAvailable')}
       </p>
       {candidate.expected_wage && (
         <p className="text-sm text-text-secondary">Expects Rs. {candidate.expected_wage} per day</p>

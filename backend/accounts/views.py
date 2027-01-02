@@ -4,15 +4,18 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
-from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
+
+from config.api_errors import add_localization, coded_error
+from config.api_messages import message
 
 from .permissions import IsEmployer, IsWorker
 from .serializers import (
     CurrentUserSerializer,
-    PhoneOrUsernameTokenObtainPairSerializer,
+    LoginTokenObtainPairSerializer,
     RegisterSerializer,
 )
+from .tokens import ValidatedRefreshToken
 
 
 User = get_user_model()
@@ -27,9 +30,9 @@ class RegisterView(generics.CreateAPIView):
 
 
 class LoginView(TokenObtainPairView):
-    """JWT login with phone-number-or-username identifier support."""
+    """JWT login with phone, email, or username identifier support."""
 
-    serializer_class = PhoneOrUsernameTokenObtainPairSerializer
+    serializer_class = LoginTokenObtainPairSerializer
 
 
 class LogoutView(APIView):
@@ -42,26 +45,20 @@ class LogoutView(APIView):
 
         if not refresh_token:
             return Response(
-                {"refresh": ["This field is required."]},
+                add_localization({"refresh": [message("field_required")]}),
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         try:
-            token = RefreshToken(refresh_token)
+            token = ValidatedRefreshToken(refresh_token)
 
             if str(token.get("user_id")) != str(request.user.pk):
-                return Response(
-                    {"detail": "This refresh token does not belong to the current user."},
-                    status=status.HTTP_403_FORBIDDEN,
-                )
+                return coded_error("logout_token_not_yours", status.HTTP_403_FORBIDDEN)
 
             token.blacklist()
 
         except TokenError:
-            return Response(
-                {"detail": "The refresh token is invalid, expired, or already blacklisted."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return coded_error("logout_token_invalid", status.HTTP_400_BAD_REQUEST)
 
         return Response(status=status.HTTP_204_NO_CONTENT)
 

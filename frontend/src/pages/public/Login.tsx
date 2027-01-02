@@ -1,9 +1,12 @@
+import type { TFunction } from 'i18next'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { fetchCurrentUser, login } from '@/api/endpoints/auth'
-import { ApiError, toBannerMessage } from '@/api/errors'
+import { ApiError, failureMessage } from '@/api/errors'
+import { fieldErrorText } from '@/i18n/messages'
 import { tokenStorage } from '@/api/tokenStorage'
 import { useAuthStore } from '@/state/authStore'
 import { queryClient } from '@/lib/queryClient'
@@ -15,16 +18,22 @@ import { Button } from '@/components/primitives/Button'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 
 /** Distinguishes a bad-credentials 401 from every other failure — the
- * design spec calls for this exact plain-language copy rather than the
+ * design spec calls for its own plain-language copy rather than the
  * generic session-ended fallback in src/api/errors.ts, which is written
  * for an already-authenticated session unexpectedly expiring, not a
  * failed login attempt. */
-const INVALID_CREDENTIALS_MESSAGE = "That phone number or password isn't right. Please try again."
+function loginFailureMessage(error: unknown, t: TFunction): string {
+  return error instanceof ApiError && error.kind === 'unauthorized'
+    ? t('auth.login.invalidCredentials')
+    : failureMessage(error, t)
+}
 
 export function Login() {
   const navigate = useNavigate()
   const location = useLocation()
-  const [formError, setFormError] = useState<string | null>(null)
+  const { t } = useTranslation()
+  // The error itself, not its text, so the banner follows the language.
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null)
 
   const {
     register: registerField,
@@ -36,7 +45,7 @@ export function Login() {
   })
 
   const onSubmit = async (values: LoginFormValues) => {
-    setFormError(null)
+    setFailure(null)
 
     try {
       const tokens = await login(values)
@@ -56,23 +65,15 @@ export function Login() {
       // bootstrapping into a known user/role.
       useAuthStore.getState().logout()
 
-      if (error instanceof ApiError) {
-        if (error.kind === 'unauthorized') {
-          setFormError(INVALID_CREDENTIALS_MESSAGE)
-        } else {
-          setFormError(toBannerMessage(error))
-        }
-      } else {
-        setFormError('Something went wrong — please try again.')
-      }
+      setFailure({ error })
     }
   }
 
   return (
-    <AuthCard title="Log In">
-      {formError && (
+    <AuthCard title={t('auth.login.title')}>
+      {failure && (
         <div className="mb-4">
-          <ErrorBanner message={formError} />
+          <ErrorBanner message={loginFailureMessage(failure.error, t)} />
         </div>
       )}
 
@@ -83,27 +84,29 @@ export function Login() {
         className="flex flex-col gap-4"
       >
         <TextField
-          label="Phone number"
-          autoComplete="tel-national"
-          hint="Existing accounts can also use their username."
-          error={errors.username?.message}
+          label={t('auth.login.identifier')}
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          hint={t('auth.login.identifierHint')}
+          error={fieldErrorText(t, errors.username?.message)}
           {...registerField('username')}
         />
         <PasswordField
-          label="Password"
-          error={errors.password?.message}
+          label={t('auth.password')}
+          error={fieldErrorText(t, errors.password?.message)}
           {...registerField('password')}
         />
 
         <Button type="submit" variant="primary" isLoading={isSubmitting} className="mt-2">
-          Log In
+          {t('auth.login.submit')}
         </Button>
       </form>
 
       <p className="mt-6 text-center text-base text-text-secondary">
-        New here?{' '}
+        {t('auth.login.newHere')}{' '}
         <Link to="/register" className="font-semibold text-brand-primary hover:underline">
-          Register
+          {t('auth.login.registerLink')}
         </Link>
       </p>
     </AuthCard>

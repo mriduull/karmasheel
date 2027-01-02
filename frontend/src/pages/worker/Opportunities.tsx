@@ -1,14 +1,21 @@
+import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { useOpportunityAdvisory } from '@/hooks/useOpportunityAdvisory'
-import { ApiError, toBannerMessage } from '@/api/errors'
-import { formatWage, formatWorkType } from '@/lib/formatters'
+import { failureMessage } from '@/api/errors'
 import { PageContainer } from '@/components/primitives/PageContainer'
 import { SkeletonCard } from '@/components/primitives/SkeletonCard'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { EmptyState } from '@/components/primitives/EmptyState'
-import { StatusBadge } from '@/components/primitives/StatusBadge'
-import { RecommendationCard } from '@/components/shared/RecommendationCard'
+import { JobRecommendationCard, RecommendedJobHeader } from '@/components/shared/JobRecommendationCard'
 import { MissingSkillRow } from '@/components/shared/MissingSkillRow'
+import { RoadGroups } from '@/components/shared/RoadGroups'
+import { hasRoadCoverage } from '@/lib/commute'
+import type {
+  JobRecommendation,
+  OpportunityAdvisory,
+  RoadJobRecommendation,
+  RoadOpportunityAdvisory,
+} from '@/types/recommendation'
 
 /**
  * `GET /api/recommendations/opportunities/` — near-miss jobs plus ranked
@@ -18,16 +25,16 @@ import { MissingSkillRow } from '@/components/shared/MissingSkillRow'
  * explain what would help.
  */
 export function WorkerOpportunities() {
+  const { t } = useTranslation()
   const advisoryQuery = useOpportunityAdvisory()
 
   return (
     <PageContainer>
-      <h1 className="text-2xl font-semibold text-text-primary">Opportunity Advisory</h1>
+      <h1 className="text-2xl font-semibold text-text-primary">{t('recommendations.opportunities.title')}</h1>
       <p className="mt-1 max-w-2xl text-base text-text-secondary">
-        Jobs you're close to qualifying for, and what would help. This is different from Recommended
-        Jobs — those are jobs you already match strongly; this page is about closing the gap on jobs you
-        don't match yet.
+        {t('recommendations.opportunities.intro')}
       </p>
+      <p className="mt-2 max-w-2xl text-sm text-text-secondary">{t('match.estimateNote')}</p>
 
       <div className="mt-6">
         {advisoryQuery.isLoading && (
@@ -39,100 +46,117 @@ export function WorkerOpportunities() {
 
         {advisoryQuery.isError && (
           <ErrorBanner
-            message={
-              advisoryQuery.error instanceof ApiError
-                ? toBannerMessage(advisoryQuery.error)
-                : 'Something went wrong — please try again.'
-            }
+            message={failureMessage(advisoryQuery.error, t)}
             onRetry={() => advisoryQuery.refetch()}
           />
         )}
 
-        {advisoryQuery.isSuccess &&
-          advisoryQuery.data.near_miss_jobs.length === 0 &&
-          advisoryQuery.data.missing_skills.length === 0 && (
-            <EmptyState
-              title="You're either well-matched already or there's nothing close yet"
-              description="Check Recommended Jobs for your strongest matches."
-              action={
-                <Link to="/worker/recommendations" className="font-semibold text-brand-primary hover:underline">
-                  View Recommended Jobs
-                </Link>
-              }
-            />
-          )}
-
-        {advisoryQuery.isSuccess && advisoryQuery.data.near_miss_jobs.length > 0 && (
-          <section>
-            <h2 className="mb-3 text-lg font-semibold text-text-primary">Near-miss jobs</h2>
-            <div className="flex flex-col gap-4">
-              {advisoryQuery.data.near_miss_jobs.map((recommendation, index) => (
-                <RecommendationCard
-                  key={recommendation.job.id}
-                  rank={index + 1}
-                  result={recommendation}
-                  header={
-                    <div>
-                      <Link
-                        to={`/jobs/${recommendation.job.id}`}
-                        className="text-lg font-semibold text-text-primary hover:underline"
-                      >
-                        {recommendation.job.title}
-                      </Link>
-                      <p className="text-sm text-text-secondary">
-                        {recommendation.job.employer_name} · {recommendation.job.category_name} /{' '}
-                        {recommendation.job.subcategory_name}
-                      </p>
-                      <p className="text-sm text-text-secondary">
-                        {formatWage(recommendation.job.wage_type, recommendation.job.wage_amount)} ·{' '}
-                        {formatWorkType(recommendation.job.work_type)}
-                      </p>
-                      <div className="mt-1">
-                        <StatusBadge tone={recommendation.job.status === 'ACTIVE' ? 'success' : 'neutral'}>
-                          {recommendation.job.status === 'ACTIVE' ? 'Active' : 'Closed'}
-                        </StatusBadge>
-                      </div>
-                    </div>
-                  }
-                  footer={
-                    <Link
-                      to={`/jobs/${recommendation.job.id}`}
-                      className="text-sm font-semibold text-brand-primary hover:underline"
-                    >
-                      View job
-                    </Link>
-                  }
-                />
-              ))}
-            </div>
-          </section>
-        )}
-
-        {advisoryQuery.isSuccess && advisoryQuery.data.missing_skills.length > 0 && (
-          <section className="mt-8">
-            <h2 className="mb-1 text-lg font-semibold text-text-primary">Skills that would help</h2>
-            <p className="mb-3 text-sm text-text-secondary">
-              Learning these would help you qualify for more of the jobs above.
-            </p>
-            <div className="flex flex-col gap-3">
-              {(() => {
-                const jobTitleById = new Map(
-                  advisoryQuery.data.near_miss_jobs.map((rec) => [rec.job.id, rec.job.title]),
-                )
-                return advisoryQuery.data.missing_skills.map((advisory) => (
-                  <MissingSkillRow key={advisory.skill.id} advisory={advisory} jobTitleById={jobTitleById} />
-                ))
-              })()}
-            </div>
-            <Link
-              to="/worker/profile"
-              className="mt-4 inline-block text-sm font-semibold text-brand-primary hover:underline"
-            >
-              Update your skills
-            </Link>
-          </section>
-        )}
+        {advisoryQuery.isSuccess && <Advisory answer={advisoryQuery.data} />}
       </div>
     </PageContainer>
+  )
+}
+
+function Advisory({ answer }: { answer: OpportunityAdvisory | RoadOpportunityAdvisory }) {
+  const { t } = useTranslation()
+  const isRoad = hasRoadCoverage<RoadOpportunityAdvisory>(answer)
+  const nearMisses: (JobRecommendation | RoadJobRecommendation)[] = isRoad
+    ? [...answer.verified, ...answer.not_verified]
+    : answer.near_miss_jobs
+  const jobTitleById = new Map(nearMisses.map(({ job }) => [job.id, job.title]))
+
+  const renderCard = (
+    recommendation: JobRecommendation | RoadJobRecommendation,
+    rank: number | undefined,
+    hideReason?: boolean,
+  ) => (
+    <JobRecommendationCard
+      key={recommendation.job.id}
+      rank={rank}
+      recommendation={recommendation}
+      hideReason={hideReason}
+      header={<RecommendedJobHeader job={recommendation.job} />}
+      footer={
+        <div className="flex flex-col items-start gap-1">
+          {'score_certain' in recommendation && recommendation.score_certain === false && (
+            <p className="text-sm text-text-secondary">{t('recommendations.opportunities.uncertain')}</p>
+          )}
+          <Link
+            to={`/jobs/${recommendation.job.id}`}
+            className="text-sm font-semibold text-brand-primary hover:underline"
+          >
+            {t('jobs.viewJob')}
+          </Link>
+        </div>
+      }
+    />
+  )
+
+  const isEmpty = nearMisses.length === 0 && answer.missing_skills.length === 0
+
+  return (
+    <>
+      {(nearMisses.length > 0 || isRoad) && (
+        <section>
+          {nearMisses.length > 0 && (
+            <h2 className="mb-3 text-lg font-semibold text-text-primary">
+              {t('recommendations.opportunities.nearMiss')}
+            </h2>
+          )}
+          {isRoad ? (
+            // With no jobs at all, it still says if not everything was checked.
+            <RoadGroups
+              answer={answer}
+              className="flex flex-col gap-4"
+              headingLevel="h3"
+              usesProfile
+              renderRow={(row, index, { isVerified, hideReason }) =>
+                renderCard(row, isVerified ? index + 1 : undefined, hideReason)
+              }
+            />
+          ) : (
+            <div className="flex flex-col gap-4">
+              {nearMisses.map((recommendation, index) => renderCard(recommendation, index + 1))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {isEmpty && (
+        <EmptyState
+          title={t('recommendations.opportunities.emptyTitle')}
+          description={t('recommendations.opportunities.emptyBody')}
+          action={
+            <Link to="/worker/recommendations" className="font-semibold text-brand-primary hover:underline">
+              {t('recommendations.opportunities.viewRecommended')}
+            </Link>
+          }
+        />
+      )}
+
+      {answer.missing_skills.length > 0 && (
+        <section className="mt-8">
+          <h2 className="mb-1 text-lg font-semibold text-text-primary">{t('recommendations.opportunities.skills')}</h2>
+          <p className="mb-3 text-sm text-text-secondary">
+            {t('recommendations.opportunities.skillsIntro')}
+          </p>
+          <div className="flex flex-col gap-3">
+            {answer.missing_skills.map((advisory) => (
+              <MissingSkillRow
+                key={advisory.skill.id}
+                advisory={advisory}
+                jobTitleById={jobTitleById}
+              />
+            ))}
+          </div>
+          <Link
+            to="/worker/profile"
+            className="mt-4 inline-block text-sm font-semibold text-brand-primary hover:underline"
+          >
+            {t('recommendations.opportunities.updateSkills')}
+          </Link>
+        </section>
+      )}
+    </>
   )
 }

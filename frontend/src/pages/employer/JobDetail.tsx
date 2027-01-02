@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Pencil, TrendingUp, Users, XCircle } from 'lucide-react'
@@ -6,17 +7,21 @@ import { useOwnerJob, ownerJobQueryKey } from '@/hooks/useOwnerJob'
 import { MY_JOBS_QUERY_KEY } from '@/hooks/useMyJobs'
 import { useEmployerVerificationStatus } from '@/hooks/useEmployerVerificationStatus'
 import { updateJob } from '@/api/endpoints/jobs'
-import { ApiError, toBannerMessage } from '@/api/errors'
-import { formatDateTime, formatWage, formatWorkType } from '@/lib/formatters'
+import { ApiError, failureMessage } from '@/api/errors'
 import { PageContainer } from '@/components/primitives/PageContainer'
 import { SkeletonBlock } from '@/components/primitives/SkeletonBlock'
 import { ErrorBanner } from '@/components/primitives/ErrorBanner'
 import { EmptyState } from '@/components/primitives/EmptyState'
-import { StatusBadge } from '@/components/primitives/StatusBadge'
 import { Button } from '@/components/primitives/Button'
 import { SkillChipList } from '@/components/shared/SkillChipList'
 import { CloseJobConfirmDialog } from '@/components/shared/CloseJobConfirmDialog'
 import type { EmployerJobPost } from '@/types/job'
+import type { LocalizedText } from '@/i18n/messages'
+import { useFormatters } from '@/lib/useFormatters'
+import { textLanguage } from '@/i18n/language'
+import { categoryName, subcategoryName } from '@/i18n/taxonomy'
+import { addressText } from '@/lib/address'
+import { JobStatusBadge } from '@/components/shared/JobStatusBadge'
 
 /**
  * Owner-only detail view — deliberately uses `fetchOwnerJob`
@@ -27,12 +32,14 @@ import type { EmployerJobPost } from '@/types/job'
  * `CLOSED -> ACTIVE`).
  */
 export function EmployerJobDetail() {
+  const { t } = useTranslation()
+  const format = useFormatters()
   const { id } = useParams<{ id: string }>()
   const queryClient = useQueryClient()
   const jobQuery = useOwnerJob(id)
   const { status: verificationStatus } = useEmployerVerificationStatus()
   const [closeTarget, setCloseTarget] = useState<EmployerJobPost | null>(null)
-  const [closeError, setCloseError] = useState<string | null>(null)
+  const [closeError, setCloseError] = useState<LocalizedText | null>(null)
 
   const closeMutation = useMutation({
     mutationFn: (job: EmployerJobPost) => updateJob(job.id, { status: 'CLOSED' }),
@@ -44,9 +51,7 @@ export function EmployerJobDetail() {
     },
     onError: (error: unknown) => {
       void queryClient.invalidateQueries({ queryKey: ownerJobQueryKey(id ?? '') })
-      setCloseError(
-        error instanceof ApiError ? toBannerMessage(error) : 'Something went wrong — please try again.',
-      )
+      setCloseError({ text: (t) => failureMessage(error, t) })
     },
   })
 
@@ -69,15 +74,15 @@ export function EmployerJobDetail() {
       return (
         <PageContainer>
           <EmptyState
-            title={error.status === 403 ? 'Not your job' : 'Job not found'}
+            title={error.status === 403 ? t('jobs.mine.notYoursTitle') : t('jobs.mine.notFoundTitle')}
             description={
               error.status === 403
-                ? "You can only view and manage jobs you posted."
-                : "This job doesn't exist, or the link may be incorrect."
+                ? t('jobs.mine.notYoursBody')
+                : t('jobs.mine.notFoundBody')
             }
             action={
               <Link to="/employer/jobs" className="font-semibold text-brand-primary hover:underline">
-                Back to My Jobs
+                {t('jobs.mine.back')}
               </Link>
             }
           />
@@ -88,7 +93,7 @@ export function EmployerJobDetail() {
     return (
       <PageContainer>
         <ErrorBanner
-          message={error instanceof ApiError ? toBannerMessage(error) : 'Something went wrong — please try again.'}
+          message={failureMessage(error, t)}
           onRetry={() => jobQuery.refetch()}
         />
       </PageContainer>
@@ -107,61 +112,63 @@ export function EmployerJobDetail() {
         className="mb-4 inline-flex items-center gap-1 text-sm font-semibold text-text-secondary hover:text-text-primary"
       >
         <ArrowLeft size={16} aria-hidden="true" />
-        Back to My Jobs
+        {t('jobs.mine.back')}
       </Link>
 
       <div className="flex flex-col gap-6 lg:flex-row">
         <div className="flex-1">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <h1 className="text-2xl font-semibold text-text-primary">{job.title}</h1>
-            <StatusBadge tone={isActive ? 'success' : 'neutral'}>
-              {isActive ? 'Active' : 'Closed'}
-            </StatusBadge>
+            <h1 className="text-2xl font-semibold text-text-primary" lang={textLanguage(job.title)}>
+              {job.title}
+            </h1>
+            <JobStatusBadge status={job.status} />
           </div>
-          <p className="mt-1 text-base text-text-secondary">
-            {job.category_name} · {job.subcategory_name}
+          <p className="mt-1 text-base text-text-secondary" lang={textLanguage(categoryName(t, job))}>
+            {categoryName(t, job)} · {subcategoryName(t, job)}
           </p>
 
           <section className="mt-6">
-            <h2 className="mb-2 text-lg font-semibold text-text-primary">Description</h2>
-            <p className="whitespace-pre-line text-base text-text-primary">{job.description}</p>
+            <h2 className="mb-2 text-lg font-semibold text-text-primary">{t('jobs.detail.description')}</h2>
+            <p className="whitespace-pre-line text-base text-text-primary" lang={textLanguage(job.description)}>
+              {job.description}
+            </p>
           </section>
 
           <dl className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <DetailRow label="Wage" value={formatWage(job.wage_type, job.wage_amount)} />
-            <DetailRow label="Work type" value={formatWorkType(job.work_type)} />
-            <DetailRow label="Location" value={job.address} />
+            <DetailRow label={t('jobs.detail.wage')} value={format.wage(job.wage_type, job.wage_amount)} />
+            <DetailRow label={t('match.workType')} value={format.workType(job.work_type)} />
+            <DetailRow label={t('jobs.detail.location')} value={addressText(t, job.address)} />
             <DetailRow
-              label="Required experience"
+              label={t('jobs.detail.requiredExperience')}
               value={
                 job.required_experience_years > 0
-                  ? `${job.required_experience_years} year${job.required_experience_years === 1 ? '' : 's'}`
-                  : 'None required'
+                  ? t('jobs.years', { count: job.required_experience_years })
+                  : t('jobs.noExperienceNeeded')
               }
             />
-            <DetailRow label="Workers needed" value={String(job.number_of_workers_required)} />
+            <DetailRow label={t('jobs.detail.workersNeeded')} value={String(job.number_of_workers_required)} />
             {job.scheduled_datetime && (
-              <DetailRow label="Scheduled for" value={formatDateTime(job.scheduled_datetime)} />
+              <DetailRow label={t('jobs.detail.scheduledFor')} value={format.dateTime(job.scheduled_datetime)} />
             )}
             {job.duration_days !== null && (
               <DetailRow
-                label="Expected duration"
-                value={`${job.duration_days} day${job.duration_days === 1 ? '' : 's'}`}
+                label={t('jobs.detail.expectedDuration')}
+                value={t('jobs.days', { count: job.duration_days })}
               />
             )}
             {job.application_deadline && (
-              <DetailRow label="Application deadline" value={formatDateTime(job.application_deadline)} />
+              <DetailRow label={t('jobs.detail.applicationDeadline')} value={format.dateTime(job.application_deadline)} />
             )}
-            <DetailRow label="Posted" value={formatDateTime(job.created_at)} />
+            <DetailRow label={t('jobs.detail.posted')} value={format.dateTime(job.created_at)} />
           </dl>
 
           <section className="mt-6">
-            <h2 className="mb-2 text-lg font-semibold text-text-primary">Required skills</h2>
+            <h2 className="mb-2 text-lg font-semibold text-text-primary">{t('jobs.detail.requiredSkills')}</h2>
             <SkillChipList skills={job.required_skills} />
           </section>
 
           <section className="mt-6">
-            <h2 className="mb-2 text-lg font-semibold text-text-primary">Preferred skills</h2>
+            <h2 className="mb-2 text-lg font-semibold text-text-primary">{t('jobs.detail.preferredSkills')}</h2>
             <SkillChipList skills={job.preferred_skills} />
           </section>
         </div>
@@ -170,14 +177,14 @@ export function EmployerJobDetail() {
           <Link to={`/employer/jobs/${job.id}/applications`}>
             <Button variant="primary" className="w-full">
               <Users size={18} aria-hidden="true" />
-              View Applications
+              {t('jobs.mine.viewApplications')}
             </Button>
           </Link>
 
           <Link to={`/employer/jobs/${job.id}/candidates`}>
             <Button variant="secondary" className="w-full">
               <Users size={18} aria-hidden="true" />
-              View Candidates
+              {t('jobs.mine.viewCandidates')}
             </Button>
           </Link>
 
@@ -185,12 +192,12 @@ export function EmployerJobDetail() {
             <Link to={`/employer/jobs/${job.id}/recommendations`}>
               <Button variant="secondary" className="w-full">
                 <TrendingUp size={18} aria-hidden="true" />
-                Recommended Workers
+                {t('jobs.mine.recommendedWorkers')}
               </Button>
             </Link>
           ) : (
             <p className="text-sm text-text-secondary">
-              Recommended workers are available once your account is verified.
+              {t('jobs.mine.recommendedNeedsVerification')}
             </p>
           )}
 
@@ -204,13 +211,13 @@ export function EmployerJobDetail() {
           <Link to={`/employer/jobs/${job.id}/edit`}>
             <Button variant="secondary" className="w-full">
               <Pencil size={18} aria-hidden="true" />
-              Edit Job
+              {t('jobs.mine.edit')}
             </Button>
           </Link>
           {isActive && (
             <Button variant="danger" className="w-full" onClick={() => setCloseTarget(job)}>
               <XCircle size={18} aria-hidden="true" />
-              Close Job
+              {t('jobs.mine.close')}
             </Button>
           )}
         </aside>
@@ -219,7 +226,7 @@ export function EmployerJobDetail() {
       <CloseJobConfirmDialog
         job={closeTarget}
         isSubmitting={closeMutation.isPending}
-        error={closeError}
+        error={closeError?.text(t)}
         onConfirm={() => closeTarget && closeMutation.mutate(closeTarget)}
         onCancel={() => {
           setCloseTarget(null)
@@ -234,7 +241,9 @@ function DetailRow({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <dt className="text-sm text-text-secondary">{label}</dt>
-      <dd className="text-base font-semibold text-text-primary">{value}</dd>
+      <dd className="text-base font-semibold text-text-primary" lang={textLanguage(value)}>
+        {value}
+      </dd>
     </div>
   )
 }

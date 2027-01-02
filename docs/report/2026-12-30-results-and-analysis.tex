@@ -1,0 +1,407 @@
+\chapter{Results and Analysis}
+% Repository snapshot: https://github.com/mriduull/karmasheel/tree/ea3e499593c18b90bd2f071c297d5ccb46bea0d8
+This chapter examines how Karmasheel records skills, ranks jobs and workers, and identifies recurring gaps in required skills. The interface examples show revision \texttt{ea3e499}. The worked example uses hypothetical inputs. The retrieval results come from a separate development experiment.
+
+\section{Work Completed}
+\label{sec:work-completed}
+
+Appendix~\ref{app:implementation-evidence} illustrates the completed workflows with synthetic data. The examples below link to the relevant figures.
+
+\subsection{Core Platform and User Workflows}
+
+Workers and employers can sign in with a phone number or email address. Existing accounts can also use a username (Figure~\ref{fig:evidence-login}).
+
+Workers can register, maintain profiles, browse jobs, submit applications, view recommendations, and generate a curriculum vitae (CV). Profiles link a worker's account to skills, experience, availability, wage expectations, travel preferences, location, and an optional photograph. Employers maintain organization profiles and submit information for verification. Verified employers can publish jobs and request ranked candidates for their own posts. Figure~\ref{fig:evidence-worker-profile-basics} shows the worker's profile form. Figure~\ref{fig:evidence-employer-verification-guard} shows which actions remain unavailable to a pending employer.
+
+The application record links one worker to one job. A database constraint prevents a duplicate application for the same pair. The backend checks the actor and the current application state before allowing a transition. For example, an employer may hire a shortlisted or contacted applicant, then mark the engagement as completed or cancelled. A worker may withdraw an application at the applied, shortlisted, or contacted stage. Figure~\ref{fig:evidence-employer-applications} shows how the employer sees applicants at different stages for the same job.
+
+\subsection{Frontend and Location-Based Job Discovery}
+
+The React interface supports English and Nepali. Workers can compare recommendations, while employers manage posts, applications, and candidate lists. From the public landing page (Figure~\ref{fig:evidence-public-landing}), visitors can filter vacancies by category and subcategory (Figure~\ref{fig:evidence-public-job-discovery}). Figure~\ref{fig:evidence-mobile-job-discovery} shows the same job search on a phone-sized screen.
+
+Figures~\ref{fig:evidence-public-job-discovery} and~\ref{fig:evidence-nepali-jobs} show the same five electrical vacancies in English and Nepali. The Nepali view displays translated filters, place names, and Devanagari wage figures. For example, the school inspection job in Chabahil offers NPR~1,200 per day in both views. The job title remains in the language used by the employer.
+
+Workers can set a location on their profile (Figure~\ref{fig:evidence-worker-location-skills}). The default worker recommendation service uses Haversine distance when coordinates are available. The worker's stated travel radius can exclude distant jobs. The default 20~km distance-scoring limit serves a different purpose. It determines where the distance component reaches zero. For example, a job 22~km away can still pass a 25~km radius filter while earning zero distance points.
+
+An optional road-matching mode uses Geoapify routing subject to worker consent, a supported travel mode, and usable location data. It separates verified commutes from results with unverified routes. The response also indicates when routing checks are incomplete. A missing route can therefore be distinguished from a verified route outside the worker's preferred radius.
+
+\subsection{Structured Skill Taxonomy, Normalization, and Skill Review}
+
+% Counts from backend/taxonomy/data/taxonomy_v1.json, excluding separate ESCO records.
+The local seed catalog contains 15 categories, 61 subcategories, 376 standardized skills, and 536 aliases. The aliases comprise 372 English and 164 Romanized Nepali expressions. These counts describe the versioned seed file. Administrative changes and subsequent imports may change the contents of a deployed database.
+
+For example, the English alias \textit{home wiring} and the Romanized Nepali alias \textit{ghar wiring} both refer to \textit{House Wiring}. Once saved, either selection contributes the same skill identifier to matching. Repeated aliases for one skill therefore cannot increase required-skill coverage. Figure~\ref{fig:evidence-worker-standardized-skills} shows \textit{House Wiring} among the worker's saved skills.
+
+The direct-entry service recognizes names, aliases, and supported word-order variations. Approximate assignment uses a default threshold of 85 and requires a lead of at least five points over the next distinct candidate. A score of 92 against a runner-up score of 89 fails the margin test. Users can select a candidate explicitly or submit unresolved wording for administrative review. Similar spelling alone cannot trigger automatic assignment for Devanagari input.
+
+A separate occupational text analysis service examines longer descriptions. It can use optional language-model extraction and multilingual E5 retrieval to propose local or ESCO concepts. The service checks claims for negation and other unsupported assertions. Suggestions require review before they become saved profile or job data. Administrators can approve or reject mappings between the local taxonomy and ESCO reference records. The recommendation engine compares saved local skill identifiers.
+
+\subsubsection*{Examples of Multilingual Skill Suggestions}
+
+In one demonstration, a worker described three tasks in Nepali. Translated into English, the statement reads \textit{I can cook Nepali food and clean, but I cannot do electrical work.} The form offered \textit{Nepali Cuisine Cooking} as a local skill. It listed \textit{perform cleaning duties} as an ESCO suggestion for review and marked electrical work as explicitly denied. Only the local skill could contribute to matching once the worker confirmed and saved it.
+
+We tested six more descriptions with the additional Nepali alias list loaded and external AI suggestions disabled. In these local tests, the form grouped withheld phrases under \textit{Could not be confirmed}. That label alone does not explain why the system withheld a phrase.
+
+\textbf{Specific wording.} When the worker specified cleaning a house, the form offered both \textit{House Cleaning} and \textit{Nepali Cuisine Cooking}. It withheld electrical repair (Figure~\ref{fig:evidence-cooking-cleaning}). Both the wording and the configuration differed from the first demonstration, so the comparison cannot isolate the effect of either change.
+
+\textbf{Similar words and different tasks.} A worker said they could cut cloth but could not cut hair. The form suggested \textit{Garment Cutting} and withheld haircutting (Figure~\ref{fig:evidence-garment-cutting}). Another worker described repairing a washing machine. The only suggestion was \textit{Washing Machine Repair}, even though the Nepali phrase also contained the words for washing clothes (Figure~\ref{fig:evidence-machine-repair}).
+
+\textbf{The same skill in two contexts.} In Romanized Nepali, a worker wrote \textit{Ma ghar wiring ra bijuli repair garna sakchhu, tara pipe fitting garna sakdina.} The form suggested house wiring and electrical repair and withheld pipe fitting (Figure~\ref{fig:evidence-romanized-wiring}). A second worker used English trade names in a Nepali sentence and explicitly claimed pipe fitting. This time the form offered \textit{Pipe Fitting} alongside \textit{House Wiring} and withheld tile fitting (Figure~\ref{fig:evidence-mixed-trades}).
+
+\textbf{Employer requirements.} An employer needed pipe fitting, preferred tile installation, and ruled out house wiring as a requirement. The form offered the first two skills and withheld house wiring (Figure~\ref{fig:evidence-job-skills}). It left both priorities unspecified. The employer still had to mark pipe fitting as required and tile installation as preferred.
+
+\subsection{Job Posting, Discovery, Validation, and Taxonomy Inference}
+
+Job posts distinguish required skills from preferred skills. The backend validates coordinate pairs and requires an application deadline to precede the scheduled start when both are supplied. Public discovery excludes closed and expired posts and posts from ineligible employers. Figure~\ref{fig:evidence-employer-jobs} shows the jobs a verified employer can manage.
+
+The category inference service gives a confirmed required-skill match three votes, a preferred-skill match two votes, and a recognized title or description match one vote. It suggests the leading subcategory and its parent category. Ambiguous terms can appear as alternatives without contributing votes. The reported confidence represents the leading subcategory's share of the votes. Previewing an inference leaves the stored job and administrative review queue unchanged.
+
+\subsection{Bidirectional Hybrid Recommendation and Explainability}
+
+Both recommendation directions use the same skill comparison. Required-skill coverage contributes 70\% of the skill score and binary cosine similarity contributes 30\%. Preferred skills contribute to cosine similarity. Missing an individual required skill reduces coverage while allowing a partially qualified worker to remain eligible.
+
+\begin{table}[htbp]
+\centering
+\caption{Comparison of recommendation outputs}
+\label{tab:direction-results}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{0.18\linewidth}|>{\raggedright\arraybackslash}p{0.37\linewidth}|>{\raggedright\arraybackslash}p{0.37\linewidth}|}
+\hline
+\textbf{Criterion} & \textbf{Jobs for a worker} & \textbf{Workers for a job} \\
+\hline
+Eligibility & Available worker, eligible open jobs, no prior application, applicable subcategory and travel checks & Active, available workers with a skill in the job subcategory \\
+\hline
+Ranking inputs & Skills, distance, experience, wage and travel preferences, employer reliability & Skills, experience, wage compatibility, worker reliability \\
+\hline
+Commute & Distance affects the default score when known & Confirmation status is added after ranking \\
+\hline
+Tie resolution & Lower job identifier first & Lower worker profile identifier first \\
+\hline
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:direction-results} shows how the recommendation direction changes the evidence used for ranking. For the default job list, a worker with no saved skills may receive jobs across subcategories. For an employer's ranked list, the worker must have a skill in the job's subcategory. This difference allows a new worker to explore jobs before supplying enough evidence to appear in an employer's recommendations.
+
+The employer-facing calculation omits the 20 distance points and the 7.5 travel-radius points. It rescales the remaining 72.5 possible points to a score out of 100. The worker's address, coordinates, and travel radius are also excluded from the employer-facing worker completeness calculation. This limits the extent to which an employer could infer a worker's location from score changes.
+
+The API returns matched and missing skills, component scores, reasons, and warnings. In Figure~\ref{fig:evidence-worker-recommendations}, the electrician meets both required skills for a school inspection job. The distance component scores 79, bringing the displayed match score to 96. For a different job, Figure~\ref{fig:evidence-employer-recommendations} shows a candidate score of 100 even though travel is unconfirmed. A separate reciprocal score combines employer-side and worker-side suitability with weights of 60\% and 40\%, respectively. It does not determine the order of either list.
+
+\subsubsection*{Worked Recommendation Example}
+
+Consider an eligible worker with skills $\{A,B,D\}$ and a job requiring $\{A,B,C\}$ with preferred skill $D$. The worker covers two of three requirements. The two binary vectors share three nonzero entries, giving a cosine score of $100(3/\sqrt{12})\approx86.60$. Combining coverage and cosine similarity gives $0.70(66.67)+0.30(86.60)\approx72.65$.
+
+Assume a distance of 5~km, a travel radius of 10~km, two years of experience against four required, and an offer of NPR~800 against an expectation of NPR~1,000 for the same pay period. The distance, experience, wage, and travel scores are 75, 50, 80, and 100, respectively. The preference score is $(80+100)/2=90$. For illustration, assume employer reliability of 90 and worker reliability of 80 in both views.
+
+\begin{equation}
+\begin{aligned}
+S_{\mathrm{job}} &= 0.40(72.65)+0.20(75)+0.15(50)\\
+                 &\quad +0.15(90)+0.10(90)=74.06,\\
+S_{\mathrm{candidate}} &=
+\frac{0.40(72.65)+0.15(50)+0.075(80)+0.10(80)}{0.725}\\
+&\approx 69.74.
+\end{aligned}
+\label{eq:worked-direction-results}
+\end{equation}
+
+The job falls within the worker's travel radius but pays less than expected and requires one missing skill. The employer's score excludes travel and uses worker reliability. Neither score estimates the probability of hiring.
+
+\subsection{Opportunity Advisory, Ratings, and CV Generation}
+
+The default advisory selects eligible jobs with scores from 40 to 75, inclusive. The job in Equation~\eqref{eq:worked-direction-results} qualifies at 74.06 and contributes one occurrence of missing skill $C$. Preferred-only gaps do not contribute to the count. A job can also enter the interval because of a wage or experience gap without contributing any missing skill.
+
+The service returns up to three missing required skills in descending order of frequency. It uses total required frequency and then ascending skill identifier to resolve ties. For a fixed worker, a skill absent from the profile is missing in every job that requires it. Consequently, the two frequency counts normally coincide for suggested skills, leaving the identifier to resolve equal counts. In road mode, the advice separates counts for verified and unverified commutes.
+
+Figure~\ref{fig:evidence-worker-near-miss} shows two masonry jobs with scores of 69 and 65. Figure~\ref{fig:evidence-worker-skill-gap} identifies \textit{Tile Installation} as a missing requirement shared by two of those jobs.
+
+After a completed engagement, each party can rate the other once for that application. Figure~\ref{fig:evidence-worker-applications-ratings} shows the worker's application history and rating status. With no received ratings, the rating term has zero weight. Its influence increases to a maximum of 30\% at five ratings. Completed engagements contribute two points each, up to ten points. These rules permit an initial assessment from profile and verification data.
+
+Workers can preview and download a CV built from stored account and profile data (Figure~\ref{fig:evidence-worker-cv}). English and Nepali content is supported. PDF output depends on the available renderer and fonts. The portable ReportLab renderer handles supported English text, while Devanagari requires a compatible rendering environment. The CV endpoints use private, no-store cache directives.
+
+\subsection{Backend and API Hardening}
+
+The backend validates JSON Web Tokens and enforces role and ownership checks. For example, an authenticated, verified employer requesting ranked candidates for another employer's job receives HTTP~403. Worker recommendation requests use the authenticated worker's own profile. Logout blacklists the submitted refresh token after checking ownership. Existing access tokens remain subject to their own expiry.
+
+Profile photo processing checks file size, image format, dimensions, and pixel count. JPEG, PNG, and WebP uploads are subject to a 2~MiB input limit and format-specific checks. Accepted images are re-encoded as JPEGs. Request throttling also covers skill search, category inference, occupational text analysis, and review submissions.
+
+\subsection{Administration, Testing, and Deployment Preparation}
+
+Administrators review pending employers (Figure~\ref{fig:evidence-admin-employer-verification}) and unresolved skill terms (Figure~\ref{fig:evidence-admin-taxonomy}). They can also inspect applications and ratings, maintain the taxonomy, and review ESCO mappings.
+
+The continuous integration workflow defines backend checks, tests with SQLite and PostgreSQL 16, dependency audits, production configuration checks, frontend linting, tests, and builds. The presence of these checks establishes the testing procedure. Pass counts and timings require a recorded run for the selected revision.
+
+The Render configuration defines a static frontend and a Django application served by Gunicorn. The backend connects to independently managed PostgreSQL. The \texttt{/api/health/} endpoint checks process availability. The \texttt{/api/readiness/} endpoint issues a database query and returns HTTP~503 on database failure. Neither check tests an entire user workflow.
+
+\subsection{Preliminary Evaluation of Skill Retrieval}
+
+% Source: docs/E5_SEMANTIC_RETRIEVAL.md, Evaluation, end-to-end rows for Groq English.
+The repository documents an offline replay of stored Groq extraction results using the \texttt{quality-v6-r2} development set. The evaluation covers 36 target occurrences representing nine distinct local skills across four language styles. Table~\ref{tab:retrieval-dev} reports the end-to-end results using the English expressions returned by the extraction step. Each Recall@$k$ value is the fraction of the 36 targets for which the expected skill appeared among the first $k$ candidates. Mean reciprocal rank (MRR) averages the reciprocal of the correct candidate's rank, with zero for a missed target.
+
+\begin{table}[H]
+\centering
+\caption{Provisional local skill retrieval results for 36 target occurrences}
+\label{tab:retrieval-dev}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{Retrieval method} & \textbf{Recall@1} & \textbf{Recall@3} & \textbf{Recall@10} & \textbf{MRR} \\
+\hline
+Lexical search & 0.611 & 0.694 & 0.750 & 0.663 \\
+\hline
+Multilingual E5 & 0.889 & 0.972 & 0.972 & 0.931 \\
+\hline
+\end{tabular}
+\end{table}
+
+On this development set, E5 placed the expected skill first in 32 of 36 cases, compared with 22 of 36 for lexical retrieval. The experiment used repeated skills and annotations awaiting human review. It offers preliminary evidence about retrieving local skill candidates. It cannot establish ESCO mapping accuracy, the relevance of ranked jobs or workers, or the effect of recommendations on hiring.
+
+The source for Table~\ref{tab:retrieval-dev} is \textit{E5 Semantic Retrieval} at revision \texttt{706b803}. In that run, 35 of the 36 targets passed extraction and validation. The table includes the missed target in the denominator. The original replay data are stored outside the repository, so the experiment was not independently repeated for this report.
+
+\subsection{Summary of Implemented Components}
+
+Table~\ref{tab:completed-work} summarizes what the implementation supports and identifies which functions depend on optional services.
+
+\begin{table}[H]
+\centering
+\caption{Implemented functions and operating conditions}
+\label{tab:completed-work}
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{0.25\linewidth}|>{\raggedright\arraybackslash}p{0.68\linewidth}|}
+\hline
+\textbf{Area} & \textbf{Implemented capability} \\ \hline
+Profiles and jobs & Workers maintain profiles and apply for jobs. Verified employers publish vacancies and manage applications. \\ \hline
+Skill discovery & Names and aliases resolve to local skills. Users can select skills manually or submit uncertain terms for review. \\ \hline
+Text analysis & Optional extraction and semantic retrieval suggest skills for users to confirm. \\ \hline
+Recommendations & Both ranked lists explain the match. The employer's ranking excludes worker location and travel distance. \\ \hline
+Opportunity advice & The service identifies up to three recurring gaps in required skills across near-miss jobs. \\ \hline
+Ratings and CVs & Participants can rate completed engagements. Workers can generate CVs in supported rendering environments. \\ \hline
+Road matching & When enabled and authorized, routing distinguishes verified commutes from routes that could not be checked. \\ \hline
+Testing and hosting & The repository defines automated checks, deployment settings, and health and database readiness endpoints. \\ \hline
+\end{tabular}
+\end{table}
+
+\clearpage
+\section{Work Remaining}
+\label{sec:work-remaining}
+
+The main unanswered question is whether the rankings help workers and employers find suitable matches. The retrieval experiment measured how often the system found the intended skill. Assessing the usefulness of the resulting job and worker lists requires separate evidence.
+
+\subsection{Evaluation of Recommendations and Skill Discovery}
+
+Independent reviewers should judge eligible jobs for sample workers and eligible workers for sample jobs. For each query with at least five candidates, Precision@5 is the proportion of the first five results that reviewers judge relevant. Report shorter lists separately and measure coverage as the proportion of eligible queries that return at least one result. These measures distinguish poor rankings from searches that yield no candidates.
+
+Repeat the evaluation with different ranking weights and advisory thresholds. Keep the cases used to tune these settings separate from the final evaluation set. Include sparse profiles, jobs with no required skills, tied scores, missing coordinates, and unavailable routes.
+
+Domain experts should review multilingual labels and test previously unseen skills, including descriptions that explicitly deny a skill. For each advisory suggestion, reviewers should verify that the jobs require the skill, that the worker's profile lacks it, and that acquiring it would address a barrier to employment.
+
+\subsection{Verification, Filtering, and Routing}
+
+Assess whether contact confirmation and employer verification need automated checks, supporting documents, or external registry lookups. Before making shift overlap or verified certificates mandatory filters, measure how often each rule would exclude otherwise suitable candidates.
+
+Test road matching with and without consent, across supported travel modes and near travel-radius boundaries. Check route accuracy, provider limits, and the handling of unavailable or incomplete routes in the deployment environment.
+
+\subsection{Deployment and Performance Testing}
+
+Record the release revision, enabled integrations, and results of the backend and frontend checks. Verify database migrations, taxonomy loading, persistent media storage, backup restoration, and monitoring. Measure query counts, response times, and memory use as the candidate pool grows.
+
+Before the defense, demonstrate login, profile updates, job publication, both recommendation directions, application status changes, and CV export on the deployed system. Confirm that employer responses omit worker coordinates and commute distances.
+
+\subsection{Proposed Extensions}
+
+The following features remain candidates for a later release, subject to project priorities.
+
+\begin{itemize}
+    \item Allow users to submit complaints and supporting evidence, and record moderation decisions.
+    \item Support trusted-worker lists, rehire invitations, and direct requests that workers can accept or decline.
+    \item Add application and verification notifications, job bookmarks, viewing history, and account recovery.
+    \item Record certificates and training, including issuer details and verification status, and let employers specify relevant credentials.
+    \item Suggest which requirements an employer could relax when no eligible candidates are found.
+    \item Report recommendation coverage, hiring outcomes, skill gaps, and administrative activity in one place.
+\end{itemize}
+
+\chapter{Conclusion}
+
+Karmasheel provides workers and employers with a shared way to represent skills and job requirements. English and Romanized Nepali aliases can resolve to the same local skill record, and users can review uncertain suggestions. Optional text analysis extends the ways in which skills can be discovered. The stored skill records then support both directions of recommendation.
+
+Workers receive job recommendations with explanations of skill coverage, experience, wage fit, travel considerations, and employer reliability. Employers receive a ranked candidate list that excludes worker location and presents commute confirmation separately. The opportunity advisory identifies recurring gaps in required skills across eligible near-miss jobs. These counts describe the opportunities available to the individual worker within the platform and cannot establish nationwide labour-market demand.
+
+The implementation demonstrates how a recommendation can be explained from its inputs. Preliminary retrieval results support further evaluation of multilingual skill discovery. The next priority is to determine, using independently assessed cases, whether the ranking weights and advisory thresholds produce relevant results for both groups. Deployment checks and performance measurements are also needed to establish readiness for sustained use.
+
+% References section with proper formatting
+\cleardoublepage
+\phantomsection
+\renewcommand{\bibname}{REFERENCES}
+\addcontentsline{toc}{chapter}{REFERENCES}
+\vspace{0.5cm}
+
+% Use IEEE citation format as specified in guidelines
+\bibliographystyle{IEEEtran}
+\bibliography{ref}
+
+\appendix
+\titleformat{\chapter}[hang]
+{\normalfont\fontsize{16pt}{19.2pt}\selectfont\bfseries}
+{APPENDIX \thechapter:}{1em}{\MakeUppercase}
+
+\chapter{Implementation Evidence}
+\label{app:implementation-evidence}
+
+The screenshots in this appendix illustrate Section~\ref{sec:work-completed}. They were captured locally on December 30, 2026 using revision \texttt{ea3e499} and synthetic demonstration data.
+
+\setlength{\intextsep}{9pt}
+\captionsetup[figure]{font=small,skip=5pt}
+\newcommand{\evidencescreenshot}[4][\linewidth]{%
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=#1,height=0.78\textheight,keepaspectratio]{#2}
+    \caption{#3}
+    \label{#4}
+\end{figure}
+}
+
+\section{Public and Worker Views}
+
+\evidencescreenshot[0.87\linewidth]
+{Images/Appendix/c01-public-landing.png}
+{Public job search and entry points for workers and employers}
+{fig:evidence-public-landing}
+
+\evidencescreenshot[0.85\linewidth]
+{Images/Appendix/c02-public-job-discovery.png}
+{Electrical jobs filtered by category and subcategory}
+{fig:evidence-public-job-discovery}
+
+\evidencescreenshot
+{Images/Appendix/c03a-worker-profile-photo-basics.png}
+{Worker profile with photo upload and years of experience}
+{fig:evidence-worker-profile-basics}
+
+\evidencescreenshot[0.85\linewidth]
+{Images/Appendix/c03b-worker-profile-location-skills.png}
+{Map selection for the worker's usual starting location}
+{fig:evidence-worker-location-skills}
+
+\evidencescreenshot[0.78\linewidth]
+{Images/Appendix/c03c-worker-standardized-skills.png}
+{Skill entry and saved standardized skills for the electrician}
+{fig:evidence-worker-standardized-skills}
+
+\evidencescreenshot[0.78\linewidth]
+{Images/Appendix/c04-worker-job-recommendations.png}
+{Score breakdown for a recommended electrical inspection job}
+{fig:evidence-worker-recommendations}
+
+\evidencescreenshot
+{Images/Appendix/c05a-opportunity-near-miss.png}
+{Two masonry jobs within the advisory score range}
+{fig:evidence-worker-near-miss}
+
+\evidencescreenshot
+{Images/Appendix/c05b-opportunity-skill-gap.png}
+{Tile Installation as a missing requirement for both masonry jobs}
+{fig:evidence-worker-skill-gap}
+
+\clearpage
+\evidencescreenshot
+{Images/Appendix/c06-worker-applications-ratings.png}
+{Worker's completed application and five-star rating}
+{fig:evidence-worker-applications-ratings}
+
+\evidencescreenshot
+{Images/Appendix/c07-generated-worker-cv.png}
+{Generated CV with skills, experience, ratings, and PDF download}
+{fig:evidence-worker-cv}
+
+\clearpage
+\section{Employer Views}
+
+\evidencescreenshot
+{Images/Appendix/c08-employer-job-management.png}
+{Verified employer's active job listings and posting controls}
+{fig:evidence-employer-jobs}
+
+\evidencescreenshot
+{Images/Appendix/c09-employer-application-lifecycle.png}
+{Rejected, shortlisted, and completed applications for a wiring job}
+{fig:evidence-employer-applications}
+
+\evidencescreenshot[0.93\linewidth]
+{Images/Appendix/c10-employer-worker-recommendations.png}
+{Candidate score with travel excluded from the ranking}
+{fig:evidence-employer-recommendations}
+
+\evidencescreenshot[0.93\linewidth]
+{Images/Appendix/c11-pending-employer-boundary.png}
+{Job posting disabled while employer verification is pending}
+{fig:evidence-employer-verification-guard}
+
+\clearpage
+\section{Administration and Mobile Job Search}
+
+\evidencescreenshot
+{Images/Appendix/c12a-admin-employer-moderation.png}
+{Employer awaiting verification in Django administration}
+{fig:evidence-admin-employer-verification}
+
+\evidencescreenshot
+{Images/Appendix/c12b-admin-taxonomy-moderation.png}
+{Unmatched skill term awaiting administrative review}
+{fig:evidence-admin-taxonomy}
+
+\evidencescreenshot
+{Images/Appendix/c13-mobile-job-discovery.png}
+{Public job search on a mobile screen}
+{fig:evidence-mobile-job-discovery}
+
+\clearpage
+\section{Multilingual Skill Suggestions}
+\label{sec:skill-examples}
+
+\evidencescreenshot[0.86\linewidth]
+{Images/Appendix/c14a-cooking-cleaning.png}
+{Nepali cooking and house cleaning suggested, electrical repair withheld}
+{fig:evidence-cooking-cleaning}
+
+\evidencescreenshot[0.86\linewidth]
+{Images/Appendix/c14b-garment-cutting.png}
+{Cutting cloth distinguished from cutting hair in Nepali}
+{fig:evidence-garment-cutting}
+
+\clearpage
+\evidencescreenshot[0.96\linewidth]
+{Images/Appendix/c15a-machine-repair.png}
+{Washing machine repair identified as a single task}
+{fig:evidence-machine-repair}
+
+\evidencescreenshot[0.96\linewidth]
+{Images/Appendix/c15b-romanized-wiring.png}
+{Romanized Nepali description that rules out pipe fitting}
+{fig:evidence-romanized-wiring}
+
+\clearpage
+\evidencescreenshot[0.84\linewidth]
+{Images/Appendix/c16a-mixed-trades.png}
+{Mixed Nepali and English description that affirms pipe fitting}
+{fig:evidence-mixed-trades}
+
+\evidencescreenshot[0.84\linewidth]
+{Images/Appendix/c16b-job-skills.png}
+{Employer choice of required and preferred skills after text analysis}
+{fig:evidence-job-skills}
+
+\clearpage
+\section{Sign-In and Nepali Job Search}
+
+\evidencescreenshot[0.85\linewidth]
+{Images/Appendix/c17-karmasheel-login.png}
+{Karmasheel sign-in options for workers and employers}
+{fig:evidence-login}
+
+\evidencescreenshot[0.90\linewidth]
+{Images/Appendix/c18-nepali-job-discovery.png}
+{Electrical vacancies with Nepali filters, place names, and wage figures}
+{fig:evidence-nepali-jobs}
+
+\end{document}

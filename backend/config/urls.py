@@ -19,20 +19,22 @@ from django.contrib import admin
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.urls import include, path, re_path
+from django.utils.translation import gettext_lazy as _
+from django.views.i18n import set_language
 from django.views.static import serve as serve_media
 
 from .views import health, readiness
 
 
-admin.site.site_header = "Workforce Matching Administration"
-admin.site.site_title = "Workforce Matching Administration"
-admin.site.index_title = "Workforce Matching Administration"
+admin.site.site_header = _("Karmasheel Administration")
+admin.site.site_title = _("Karmasheel Administration")
+admin.site.index_title = _("Karmasheel Administration")
 
 
 def api_root(request):
     return JsonResponse(
         {
-            "name": "Workforce Matching API",
+            "name": "Karmasheel API",
             "endpoints": {
                 "auth": "/api/auth/",
                 "profiles": "/api/profiles/",
@@ -58,6 +60,7 @@ def service_root(request):
 urlpatterns = [
     path("", service_root, name="frontend"),
 
+    path("admin/language/", set_language, name="admin_language"),
     path("admin/", admin.site.urls),
 
     path("api/health/", health, name="health"),

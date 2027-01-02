@@ -28,6 +28,7 @@
         if (payload.detail) return readableError(payload.detail);
 
         return Object.entries(payload)
+            .filter(([field]) => field !== "localization") // Codes for translated clients.
             .map(([field, value]) => `${humanize(field)}: ${readableError(value)}`)
             .join(" ");
     }
@@ -431,7 +432,7 @@
     async function applyToJob(jobId) {
         await request("/api/applications/", {
             method: "POST",
-            body: {job: Number(jobId), worker_note: "Applied through the Workforce Matching demo interface."},
+            body: {job: Number(jobId), worker_note: "Applied through the Karmasheel demo interface."},
         });
         showFlash("Application submitted.");
         await loadWorkerApplications();

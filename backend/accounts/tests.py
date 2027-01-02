@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 from zoneinfo import ZoneInfo
@@ -8,6 +8,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -17,7 +18,7 @@ from jobs.models import JobPost
 from jobs.serializers import WorkerCandidateSerializer
 from profiles.models import EmployerProfile, WorkerProfile
 from recommendations.serializers import RecommendedWorkerSerializer
-from taxonomy.models import Category, Subcategory, UnmatchedSkillTerm
+from taxonomy.models import Category, SkillAlias, Subcategory, UnmatchedSkillTerm
 
 
 User = get_user_model()
@@ -28,6 +29,16 @@ class RegistrationAPITests(APITestCase):
 
     def setUp(self):
         self.register_url = reverse("accounts:register")
+
+    def test_duplicate_email_is_rejected_case_insensitively(self):
+        User.objects.create_user(username="existing", phone_number="9811111112", email="existing@example.com")
+        response = self.client.post(self.register_url, {
+            "full_name": "New Worker", "phone_number": "9811111111",
+            "email": "Existing@example.com", "role": User.Role.WORKER,
+            "password": "SecurePassword123!",
+        }, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("email", response.data)
 
     def test_worker_registration_creates_worker_profile(self):
         payload = {
@@ -186,9 +197,13 @@ class RegistrationAPITests(APITestCase):
 
     def test_registration_rejects_invalid_full_name(self):
         cases = (
-            ("1234567890", "Name should only contain letters and spaces."),
-            ("Ram 123", "Name should only contain letters and spaces."),
-            ("Ram_Bahadur", "Name should only contain letters and spaces."),
+            ("1234567890", "Name can only contain letters, spaces, hyphens, apostrophes and full stops."),
+            ("Ram 123", "Name can only contain letters, spaces, hyphens, apostrophes and full stops."),
+            ("Ram_Bahadur", "Name can only contain letters, spaces, hyphens, apostrophes and full stops."),
+            ("- . '", "Name can only contain letters, spaces, hyphens, apostrophes and full stops."),
+            ("\u093e\u0930", "Name can only contain letters, spaces, hyphens, apostrophes and full stops."),  # begins with a vowel sign
+            ("Ram \U0001f600", "Name can only contain letters, spaces, hyphens, apostrophes and full stops."),
+            ("Ram\u202eThapa", "Name can only contain letters, spaces, hyphens, apostrophes and full stops."),  # text direction override
         )
 
         for index, (full_name, expected_message) in enumerate(cases, start=1):
@@ -197,7 +212,7 @@ class RegistrationAPITests(APITestCase):
                     self.register_url,
                     {
                         "full_name": full_name,
-                        "phone_number": f"981111111{index}",
+                        "phone_number": f"98111111{index:02}",
                         "password": "SecurePassword123!",
                         "role": User.Role.WORKER,
                     },
@@ -207,6 +222,76 @@ class RegistrationAPITests(APITestCase):
                 self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
                 self.assertIn("full_name", response.data)
                 self.assertIn(expected_message, response.data["full_name"])
+
+    def register(self, full_name, phone_number):
+        return self.client.post(
+            self.register_url,
+            {
+                "full_name": full_name,
+                "phone_number": phone_number,
+                "password": "SecurePassword123!",
+                "role": User.Role.WORKER,
+            },
+            format="json",
+        )
+
+    def test_registration_accepts_names_in_any_script(self):
+        cases = (
+            "\u0938\u0940\u0924\u093e \u0936\u094d\u0930\u0947\u0937\u094d\u0920",  # Nepali, with combining marks
+            "\u0930\u0915\u094d\u200d\u0937\u093e",  # with a zero-width joiner
+            "Jos\u00e9 Nu\u00f1ez",
+            "Anne-Marie O'Neil",
+            "D\u2019Souza",
+            "Ram B. Thapa",
+        )
+
+        for index, full_name in enumerate(cases):
+            with self.subTest(full_name=full_name):
+                response = self.register(full_name, f"98122222{index:02}")
+
+                self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+                self.assertEqual(response.data["full_name"], full_name)
+                user = User.objects.get(phone_number=f"98122222{index:02}")
+                self.assertEqual(user.get_display_name(), full_name)
+
+    def test_full_name_is_stored_composed_with_single_spaces(self):
+        response = self.register("  Jose\u0301   Thapa ", "9812222299")
+
+        self.assertEqual(response.data["full_name"], "Jos\u00e9 Thapa")
+
+    def test_full_name_length_is_checked_after_normalizing(self):
+        self.assertEqual(
+            self.register("a" * 150, "9812222201").status_code, status.HTTP_201_CREATED
+        )
+        # U+0958 becomes two characters, so 100 of them do not fit in 150.
+        for index, full_name in enumerate(("a" * 151, "\u0958" * 100), start=2):
+            with self.subTest(length=len(full_name)):
+                response = self.register(full_name, f"98122222{index:02}")
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("full_name", response.data)
+
+    def test_people_with_the_same_name_get_different_usernames(self):
+        first = self.register("Sita Thapa", "9812222201")
+        second = self.register("Sita Thapa", "9812222202")
+
+        self.assertEqual(second.status_code, status.HTTP_201_CREATED)
+        self.assertNotEqual(first.data["username"], second.data["username"])
+
+    def test_a_submitted_username_is_ignored(self):
+        response = self.client.post(
+            self.register_url,
+            {
+                "username": "chosen-name",
+                "full_name": "Sita Thapa",
+                "phone_number": "9812222201",
+                "password": "SecurePassword123!",
+                "role": User.Role.WORKER,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertFalse(User.objects.filter(username="chosen-name").exists())
 
 
 class AccountDisplayNameTests(TestCase):
@@ -348,6 +433,32 @@ class AuthenticationAPITests(APITestCase):
         self.assertIn("access", response.data)
         self.assertIn("refresh", response.data)
 
+    def test_email_login_for_both_roles(self):
+        for user, password in ((self.worker, self.worker_password), (self.employer, self.employer_password)):
+            with self.subTest(role=user.role):
+                response = self.login(f"  {user.email.upper()}  ", password)
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertIn("refresh", response.data)
+                self.authenticate_with(response.data["access"])
+                self.assertEqual(self.client.get(self.me_url).data["id"], user.id)
+                self.client.credentials()
+
+    def test_shared_email_requires_another_identifier(self):
+        self.employer.email = self.worker.email.upper()
+        self.employer.save(update_fields=["email"])
+        for password in (self.worker_password, self.employer_password):
+            response = self.login(self.worker.email, password)
+            self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.login(self.worker.phone_number, self.worker_password).status_code, 200)
+
+    def test_username_takes_precedence_over_another_accounts_email(self):
+        self.employer.username = self.worker.email
+        self.employer.save(update_fields=["username"])
+        response = self.login(self.worker.email, self.employer_password)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.authenticate_with(response.data["access"])
+        self.assertEqual(self.client.get(self.me_url).data["id"], self.employer.id)
+
     def test_phone_number_login_returns_access_and_refresh_tokens(self):
         response = self.login(
             self.worker.phone_number,
@@ -376,6 +487,40 @@ class AuthenticationAPITests(APITestCase):
         me = self.client.get(self.me_url)
         self.assertEqual(me.data["display_name"], "Test Worker")
         self.assertEqual(me.data["username"], self.worker.username)
+
+    def test_a_username_takes_precedence_over_another_accounts_phone_number(self):
+        self.employer.username = self.worker.phone_number
+        self.employer.save(update_fields=["username"])
+
+        response = self.login(self.worker.phone_number, self.employer_password)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.authenticate_with(response.data["access"])
+        self.assertEqual(self.client.get(self.me_url).data["id"], self.employer.id)
+
+    def test_invalid_credentials_get_the_same_answer_for_every_identifier(self):
+        disabled = User.objects.create_user(
+            username="disabled", email="disabled@example.com", phone_number="9877777777", password=self.worker_password,
+            role=User.Role.WORKER, is_active=False,
+        )
+        cases = (
+            (self.worker.username, "IncorrectPassword123!"),
+            (self.worker.phone_number, "IncorrectPassword123!"),
+            (self.worker.phone_number, self.employer_password),
+            ("9800000000", self.worker_password),
+            (disabled.phone_number, self.worker_password),
+            (disabled.email, self.worker_password),
+            (self.worker.email, "IncorrectPassword123!"),
+            ("missing@example.com", self.worker_password),
+        )
+        answers = set()
+        for identifier, password in cases:
+            with self.subTest(identifier=identifier):
+                response = self.login(identifier, password)
+                self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+                self.assertNotIn("access", response.data)
+                answers.add(str(response.data))
+        self.assertEqual(len(answers), 1)
 
     def test_incorrect_password_is_rejected(self):
         response = self.login(
@@ -823,16 +968,109 @@ class SeedDemoCommandTests(TestCase):
         self.assertEqual(job.work_type, JobPost.WorkType.ONE_TIME)
         self.assertEqual(job.number_of_workers_required, 1)
         self.assertEqual(job.duration_days, 1)
-        nepal_time_zone = ZoneInfo("Asia/Kathmandu")
-        self.assertEqual(
-            job.scheduled_datetime,
-            datetime(2026, 8, 27, 15, 0, tzinfo=nepal_time_zone),
-        )
-        self.assertEqual(
-            job.application_deadline,
-            datetime(2026, 8, 26, 15, 0, tzinfo=nepal_time_zone),
-        )
+        start = job.scheduled_datetime.astimezone(ZoneInfo("Asia/Kathmandu"))
+        self.assertEqual((start.hour, start.minute), (15, 0))
+        self.assertEqual(job.scheduled_datetime - job.application_deadline, timedelta(days=1))
+        self.assertGreater(job.application_deadline, timezone.now())
         self.assertEqual(job.status, JobPost.Status.ACTIVE)
+
+    def test_rerun_renews_expired_deadlines_of_active_jobs(self):
+        call_command("seed_demo", stdout=StringIO())
+        jobs = JobPost.objects.filter(status=JobPost.Status.ACTIVE)
+        count = jobs.count()
+        jobs.update(application_deadline=timezone.now() - timedelta(days=60), scheduled_datetime=None)
+
+        call_command("seed_demo", stdout=StringIO())
+
+        self.assertEqual(jobs.filter(application_deadline__gt=timezone.now()).count(), count)
+
+    def test_rerun_keeps_closed_jobs_closed_and_renews_active_ones(self):
+        call_command("seed_demo", stdout=StringIO())
+        past = timezone.now() - timedelta(days=60)
+        # One closed job has applications and ratings, the other has a schedule.
+        wiring = JobPost.objects.get(
+            title="House Wiring for New Apartment Block",
+            employer__user__username="demo_employer_verified",
+        )
+        scheduled = JobPost.objects.get(
+            title="Electrician Needed for House Wiring",
+            employer__user__username="demo_employer_retail",
+        )
+        closed_ids = [wiring.id, scheduled.id]
+        active = JobPost.objects.exclude(id__in=closed_ids)
+        JobPost.objects.update(application_deadline=past)
+        JobPost.objects.filter(id__in=closed_ids).update(
+            status=JobPost.Status.CLOSED, scheduled_datetime=past
+        )
+
+        def related_records():
+            return (
+                list(JobPost.objects.order_by("id").values_list("id", "employer_id", "status")),
+                list(Application.objects.order_by("id").values_list("id", "worker_id", "job_id", "status")),
+                list(Rating.objects.order_by("id").values_list("id", "application_id", "direction", "score")),
+            )
+
+        before = related_records()
+        self.assertTrue(Rating.objects.filter(application__job=wiring).exists())
+
+        call_command("seed_demo", stdout=StringIO())
+
+        self.assertEqual(related_records(), before)
+        for job in JobPost.objects.filter(id__in=closed_ids):
+            self.assertEqual(job.status, JobPost.Status.CLOSED)
+            self.assertEqual(job.application_deadline, past)
+            self.assertEqual(job.scheduled_datetime, past)
+        self.assertTrue(active.exists())
+        for job in active:
+            self.assertEqual(job.status, JobPost.Status.ACTIVE)
+            self.assertGreater(job.application_deadline, timezone.now())
+
+    def test_rerun_renews_the_schedule_of_an_active_job(self):
+        call_command("seed_demo", stdout=StringIO())
+        past = timezone.now() - timedelta(days=60)
+        jobs = JobPost.objects.filter(
+            title="Electrician Needed for House Wiring",
+            employer__user__username="demo_employer_retail",
+        )
+        jobs.update(scheduled_datetime=past, application_deadline=past - timedelta(days=1))
+
+        call_command("seed_demo", stdout=StringIO())
+
+        job = jobs.get()
+        self.assertEqual(job.status, JobPost.Status.ACTIVE)
+        self.assertGreater(job.application_deadline, timezone.now())
+        self.assertGreater(job.scheduled_datetime, job.application_deadline)
+
+    def test_older_dataset_with_the_electricians_phone_on_another_account_is_repaired(self):
+        old = User.objects.create_user(
+            username="demo_worker_ramesh", password="old-password", phone_number="9811100011",
+            role=User.Role.WORKER,
+        )
+
+        call_command("seed_demo", stdout=StringIO())
+
+        old.refresh_from_db()
+        self.assertFalse(WorkerProfile.objects.filter(user=old).exists())  # still ready for onboarding
+        electrician = User.objects.get(phone_number="9811100011")
+        self.assertEqual(electrician.username, "demo_worker_electrician")
+        self.assertTrue(electrician.check_password("DemoPass123!"))
+
+    def test_skip_taxonomy_leaves_the_taxonomy_as_it_is(self):
+        call_command("seed_demo", stdout=StringIO())
+        SkillAlias.objects.filter(phrase="ghar wiring").delete()
+
+        call_command("seed_demo", "--skip-taxonomy", stdout=StringIO())
+
+        self.assertFalse(SkillAlias.objects.filter(phrase="ghar wiring").exists())
+
+    def test_rerun_keeps_a_profile_created_during_the_onboarding_demo(self):
+        call_command("seed_demo", stdout=StringIO())
+        user = User.objects.get(username="demo_worker_ramesh")
+        WorkerProfile.objects.create(user=user, address="Patan, Lalitpur", experience_years=1)
+
+        call_command("seed_demo", stdout=StringIO())
+
+        self.assertEqual(WorkerProfile.objects.get(user=user).address, "Patan, Lalitpur")
 
     def test_job_with_several_applicants_in_different_states(self):
         call_command("seed_demo", stdout=StringIO())
@@ -974,7 +1212,7 @@ class SeedDemoRecommendationEndpointTests(APITestCase):
             reverse("recommendations:job_worker_recommendations", args=[job.id])
         )
 
-        scores = [result["final_score"] for result in response.data]
+        scores = [result["non_commute_compatibility"] for result in response.data]
         self.assertEqual(scores, sorted(scores, reverse=True))
 
     def test_opportunity_advisory_endpoint_has_near_miss_and_missing_skill_demo_data(self):
@@ -998,6 +1236,19 @@ class SeedDemoRecommendationEndpointTests(APITestCase):
             if entry["skill"]["name"] == "Tile Installation"
         )
         self.assertGreaterEqual(len(tile_installation["job_ids"]), 2)
+
+    def test_worker_without_a_location_still_gets_an_actionable_near_miss(self):
+        self.client.force_authenticate(user=User.objects.get(username="demo_worker_gita"))
+
+        response = self.client.get(reverse("recommendations:opportunity_advisory"))
+
+        self.assertEqual(
+            [entry["job"]["title"] for entry in response.data["near_miss_jobs"]],
+            ["Cook and Kitchen Helper for Community Lunch"],
+        )
+        self.assertEqual(
+            [entry["skill"]["name"] for entry in response.data["missing_skills"]], ["Kitchen Helper"]
+        )
 
     def test_pending_employer_cannot_request_worker_recommendations(self):
         pending_user = User.objects.get(username="demo_employer_pending")

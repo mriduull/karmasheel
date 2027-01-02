@@ -1,0 +1,41 @@
+/** The map and place search. */
+export const location = {
+  privacyNotice:
+    'The map and place search use outside services. Opening or moving the map shares information about the area you are viewing. Searching for a place shares what you type.',
+  open: 'Open map and place search',
+  search: 'Search an area, landmark or address',
+  searchPlaceholder: 'e.g. Baneshwor, Kathmandu',
+  searching: 'Searching',
+  searchUnavailable:
+    'Search is unavailable right now — tap the map below or use your current location instead.',
+  notFound: 'We could not find that place.',
+  searchError: {
+    unavailable: 'Location search is not available right now.',
+    busy: 'Location search is busy right now — please try again shortly.',
+    unreachable: 'Could not reach location search. You can still choose a point on the map.',
+    failed: 'We could not complete that location search.',
+  },
+  useCurrent: 'Use my current location',
+  denied: 'Location permission was denied. You can still search or choose a point on the map.',
+  error: "We couldn't get your current location. You can still search or choose a point on the map.",
+  unsupported: "Your device doesn't support location. You can still search or choose a point on the map.",
+  accuracy: 'Your device estimates this location within approximately {{metres}} metres.',
+  mapHint: 'Tap the map to choose a location. Drag the marker to adjust the exact place.',
+  mapUnavailable: 'Map preview is temporarily unavailable — tapping and dragging still work.',
+  zoomIn: 'Zoom in',
+  zoomOut: 'Zoom out',
+  findingAddress: 'Finding address…',
+  latitude: 'Latitude:',
+  longitude: 'Longitude:',
+  noAddress: 'The address could not be found, but your selected location is still available.',
+  selected: 'Location selected.',
+  selectedAt: 'Location selected: {{address}}',
+  selectedNoAddress: 'Location selected. Address lookup was unavailable.',
+  cleared: 'Location cleared.',
+  center: 'Center map on this point',
+  clear: 'Clear location',
+  none: 'No location selected yet. Search above, use your current location, or tap the map.',
+  /** Shown for the two placeholder addresses in src/lib/address.ts. */
+  mapPoint: 'Selected map location',
+  unnamedPlace: 'Unnamed place',
+} as const

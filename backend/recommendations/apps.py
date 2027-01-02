@@ -5,6 +5,6 @@ class RecommendationsConfig(AppConfig):
     name = 'recommendations'
 
     def ready(self):
-        from . import services
+        from . import services, signals  # noqa: F401
 
         services.validate_recommendation_settings()

@@ -35,7 +35,7 @@ function Harness({ initialValue = null }: { initialValue?: LocationValue | null 
     <LocationPicker
       value={value}
       onChange={setValue}
-      label="Your usual work location"
+      label="Your usual starting location for work"
       description="Used to find nearby opportunities."
     />
   )
@@ -108,6 +108,24 @@ describe('LocationPicker', () => {
     expect(await screen.findByText('Baneshwor, Kathmandu, Nepal')).toBeInTheDocument()
     expect(screen.getByText('27.693800', { exact: false })).toBeInTheDocument()
     expect(mockedReverseGeocode).not.toHaveBeenCalled()
+  })
+
+  it('does not send a saved home as autocomplete bias', async () => {
+    const actual = await vi.importActual<typeof import('@/lib/geoapify')>('@/lib/geoapify')
+    mockedSearchPlaces.mockImplementation(actual.searchPlaces)
+    const fetchSpy = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ results: [] }) })
+    vi.stubGlobal('fetch', fetchSpy)
+
+    const user = userEvent.setup()
+    render(<Harness initialValue={SAVED_VALUE} />)
+    await user.type(screen.getByLabelText('Search an area, landmark or address'), 'Patan')
+
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
+    // The map opens on the saved point, so it is what the picker offers as bias.
+    expect(mockedSearchPlaces.mock.calls[0][1].bias).toEqual({ latitude: 27.6778, longitude: 85.3488 })
+    const requestedUrl = fetchSpy.mock.calls[0][0] as string
+    expect(new URL(requestedUrl).searchParams.get('bias')).toBe('proximity:85.3,27.7')
+    expect(requestedUrl).not.toMatch(/27\.6778|85\.3488/)
   })
 
   it('cancels a stale search so an earlier, slower response cannot overwrite a later one', async () => {
@@ -221,7 +239,7 @@ describe('LocationPicker', () => {
 
     expect(await screen.findByText('Selected map location')).toBeInTheDocument()
     expect(screen.getByText('27.700500', { exact: false })).toBeInTheDocument()
-    expect(screen.getByText(/couldn.t look up an address/i)).toBeInTheDocument()
+    expect(screen.getByText(/the address could not be found, but your selected location is still available/i)).toBeInTheDocument()
   })
 
   it('updates coordinates only on marker dragend', async () => {

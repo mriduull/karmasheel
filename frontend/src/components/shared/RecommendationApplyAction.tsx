@@ -1,12 +1,14 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createApplication } from '@/api/endpoints/applications'
-import { ApiError, toBannerMessage } from '@/api/errors'
+import { ApiError, fieldMessage, toBannerMessage } from '@/api/errors'
 import { useMyApplications, MY_APPLICATIONS_QUERY_KEY } from '@/hooks/useMyApplications'
 import { Button } from '@/components/primitives/Button'
 import { SkeletonBlock } from '@/components/primitives/SkeletonBlock'
 import { ApplicationStatusChip } from './ApplicationStatusChip'
 import type { JobStatus } from '@/types/job'
+import type { LocalizedText } from '@/i18n/messages'
 
 interface RecommendationApplyActionProps {
   job: { id: number; status: JobStatus }
@@ -23,8 +25,9 @@ interface RecommendationApplyActionProps {
  * of truth as My Applications and Job Detail, never a second copy.
  */
 export function RecommendationApplyAction({ job }: RecommendationApplyActionProps) {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [submitError, setSubmitError] = useState<LocalizedText | null>(null)
   const [justApplied, setJustApplied] = useState(false)
 
   const applicationsQuery = useMyApplications()
@@ -39,15 +42,17 @@ export function RecommendationApplyAction({ job }: RecommendationApplyActionProp
     onError: (error: unknown) => {
       queryClient.invalidateQueries({ queryKey: MY_APPLICATIONS_QUERY_KEY })
       if (error instanceof ApiError) {
-        setSubmitError(error.fieldErrors?.job?.join(' ') ?? toBannerMessage(error))
+        setSubmitError({
+          text: (t) => fieldMessage(error, 'job', t) ?? toBannerMessage(error, t),
+        })
         return
       }
-      setSubmitError('Something went wrong — please try again.')
+      setSubmitError({ text: (t) => t('errors.generic') })
     },
   })
 
   if (job.status !== 'ACTIVE') {
-    return <p className="text-sm text-text-secondary">This job is no longer accepting applications.</p>
+    return <p className="text-sm text-text-secondary">{t('applications.apply.closed')}</p>
   }
 
   if (applicationsQuery.isLoading) {
@@ -61,18 +66,18 @@ export function RecommendationApplyAction({ job }: RecommendationApplyActionProp
   }
 
   if (justApplied) {
-    return <span className="text-sm font-semibold text-success-text">Application sent.</span>
+    return <span className="text-sm font-semibold text-success-text">{t('applications.apply.sent')}</span>
   }
 
   return (
     <div className="flex flex-col gap-1">
       {submitError && (
         <p role="alert" className="text-sm font-medium text-danger-text">
-          {submitError}
+          {submitError.text(t)}
         </p>
       )}
       <Button variant="primary" onClick={() => applyMutation.mutate()} isLoading={applyMutation.isPending}>
-        Apply
+        {t('applications.apply.submit')}
       </Button>
     </div>
   )

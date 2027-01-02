@@ -86,7 +86,16 @@ def filter_candidate_jobs_for_worker(worker_profile):
     if not worker_profile.is_available:
         return []
 
-    jobs = filter_active_jobs_for_worker(worker_profile)
+    return _suitable_jobs(worker_profile, filter_active_jobs_for_worker(worker_profile))
+
+
+def filter_eligible_jobs_for_worker(worker_profile):
+    """The same without the travel radius, for recommendations by road (ranking.py)."""
+
+    return _suitable_jobs(worker_profile, filter_active_jobs()) if worker_profile.is_available else []
+
+
+def _suitable_jobs(worker_profile, jobs):
     applied_job_ids = set(
         worker_profile.applications.values_list("job_id", flat=True)
     )
@@ -389,18 +398,23 @@ def _apply_reliability_history(base_score, *, user, completed_job_count):
     }
 
 
-def _worker_profile_completeness(worker_profile):
+def _worker_profile_completeness(worker_profile, for_employer=False):
     signals = [
-        bool(worker_profile.address),
-        worker_profile.latitude is not None and worker_profile.longitude is not None,
         worker_profile.expected_wage is not None,
-        worker_profile.preferred_travel_radius_km is not None,
         worker_profile.skills.exists(),
     ]
+    if not for_employer:
+        # An employer must not learn, even from a score, whether these are set. The two
+        # above are shown to employers anyway.
+        signals += [
+            bool(worker_profile.address),
+            worker_profile.latitude is not None and worker_profile.longitude is not None,
+            worker_profile.preferred_travel_radius_km is not None,
+        ]
     return round(sum(signals) / len(signals) * 100, 2)
 
 
-def calculate_worker_reliability_score(worker_profile):
+def calculate_worker_reliability_score(worker_profile, *, for_employer=False):
     """Cold-start-safe worker reliability with transparent history.
 
     Contact verification and profile completeness form the base score.
@@ -411,7 +425,7 @@ def calculate_worker_reliability_score(worker_profile):
     from applications.models import Application
 
     contact_verified = worker_profile.user.is_contact_verified
-    completeness = _worker_profile_completeness(worker_profile)
+    completeness = _worker_profile_completeness(worker_profile, for_employer)
 
     base_score = 0.5 * (100.0 if contact_verified else 0.0) + 0.5 * completeness
     completed_job_count = worker_profile.applications.filter(
@@ -690,6 +704,7 @@ def _build_reasons_and_warnings(
     distance_km,
     direction,
     reliability_sub_scores,
+    use_places=True,
 ):
     reasons = []
     warnings = []
@@ -697,30 +712,42 @@ def _build_reasons_and_warnings(
     total_required = len(skill_result.matched_required_skills) + len(skill_result.missing_required_skills)
 
     if total_required > 0:
-        reasons.append(f"Matches {len(skill_result.matched_required_skills)} of {total_required} required skills.")
+        reasons.append(
+            message(
+                "match_required_skills",
+                matched=len(skill_result.matched_required_skills),
+                total=total_required,
+            )
+        )
 
         if skill_result.missing_required_skills:
-            missing_names = ", ".join(skill.name for skill in skill_result.missing_required_skills)
-            warnings.append(f"Missing required skill(s): {missing_names}.")
+            missing = [skill_reference(skill) for skill in skill_result.missing_required_skills]
+            warnings.append(message("match_missing_required_skills", skills=missing))
 
     if skill_result.matched_preferred_skills:
-        reasons.append(f"Also matches {len(skill_result.matched_preferred_skills)} preferred skills.")
+        reasons.append(
+            message("match_preferred_skills", matched=len(skill_result.matched_preferred_skills))
+        )
 
     if distance_km is not None:
-        reasons.append(f"Located {distance_km} km from the job.")
-    else:
-        warnings.append("Worker location is unavailable; distance could not be calculated.")
+        # As text, so that every client shows the same decimals ("2.0", not "2").
+        reasons.append(message("match_distance", distance_km=str(distance_km)))
+    elif use_places:
+        warnings.append(message("match_distance_unknown"))
 
     if job.required_experience_years <= 0 or worker_profile.experience_years >= job.required_experience_years:
-        reasons.append("Meets the required experience.")
+        reasons.append(message("match_experience_met"))
     else:
         warnings.append(
-            f"Worker has less experience ({worker_profile.experience_years} yr) "
-            f"than required ({job.required_experience_years} yr)."
+            message(
+                "match_experience_short",
+                worker_years=worker_profile.experience_years,
+                required_years=job.required_experience_years,
+            )
         )
 
     if worker_profile.is_available:
-        reasons.append("Available for work.")
+        reasons.append(message("match_worker_available"))
 
     if worker_profile.expected_wage is not None:
         _, meets_expected_wage = calculate_wage_compatibility(worker_profile, job)
@@ -730,38 +757,38 @@ def _build_reasons_and_warnings(
         elif meets_expected_wage:
             reasons.append("Job wage meets the worker's expected wage.")
         else:
-            warnings.append("Offered wage is below the worker's expected wage.")
+            warnings.append(message("match_wage_below"))
 
     if (
         distance_km is not None
         and worker_profile.preferred_travel_radius_km is not None
         and distance_km > worker_profile.preferred_travel_radius_km
     ):
-        warnings.append("Worker is outside the preferred travel radius.")
+        warnings.append(message("match_outside_travel_radius"))
 
     if direction == "worker_to_job":
         if job.employer.verification_status == EmployerProfile.VerificationStatus.VERIFIED:
-            reasons.append("Employer profile is verified.")
+            reasons.append(message("match_employer_verified"))
     else:
         if worker_profile.user.is_contact_verified:
-            reasons.append("Worker's contact is verified.")
+            reasons.append(message("match_worker_contact_verified"))
 
-    reliability_party = "Employer" if direction == "worker_to_job" else "Worker"
+    reliability_party = "employer" if direction == "worker_to_job" else "worker"
     completed_job_count = reliability_sub_scores["completed_job_count"]
     if completed_job_count:
-        job_word = "job" if completed_job_count == 1 else "jobs"
         reasons.append(
-            f"{reliability_party} has completed {completed_job_count} {job_word} through Workforce Matching."
+            message(f"match_{reliability_party}_completed_jobs", count=completed_job_count)
         )
 
     rating_count = reliability_sub_scores["rating_count"]
     average_rating = reliability_sub_scores["average_rating"]
     if rating_count and average_rating is not None:
-        rating_word = "rating" if rating_count == 1 else "ratings"
-        formatted_rating = f"{float(average_rating):g}"
         reasons.append(
-            f"{reliability_party} has an average rating of {formatted_rating}/5 "
-            f"from {rating_count} {rating_word}."
+            message(
+                f"match_{reliability_party}_rating",
+                average=f"{float(average_rating):g}",
+                count=rating_count,
+            )
         )
 
     return reasons, warnings
@@ -791,7 +818,7 @@ class RecommendationResult:
     warnings: list
 
 
-def evaluate_match(worker_profile, job, *, direction):
+def evaluate_match(worker_profile, job, *, direction, use_places=True):
     """Compute every component score, the final hybrid score, and the
     explanation for one (worker, job) pair.
 
@@ -799,6 +826,9 @@ def evaluate_match(worker_profile, job, *, direction):
     job's employer reliability feeds into reliability_verification_score)
     or ``"job_to_worker"`` (ranking worker candidates for a job - the
     worker's own reliability feeds into reliability_verification_score).
+
+    With ``use_places=False`` nothing is measured and no text is about the way. The
+    neutral values then stand in for it; ranking.py and candidates.py replace them.
     """
 
     worker_skills = list(worker_profile.skills.all())
@@ -806,13 +836,14 @@ def evaluate_match(worker_profile, job, *, direction):
     preferred_skills = list(job.preferred_skills.all())
 
     skill_result = calculate_skill_score(worker_skills, required_skills, preferred_skills)
-    distance_km, distance_score = calculate_distance(worker_profile, job)
+    distance_km, distance_score = calculate_distance(worker_profile, job) if use_places else (None, None)
     experience_score = calculate_experience_score(worker_profile.experience_years, job.required_experience_years)
     availability_score, availability_sub_scores = calculate_availability_preference_score(
         worker_profile, job, distance_km
     )
 
-    worker_reliability_score, worker_reliability_sub_scores = calculate_worker_reliability_score(worker_profile)
+    worker_reliability_score, worker_reliability_sub_scores = calculate_worker_reliability_score(
+        worker_profile, for_employer=direction == "job_to_worker" and not use_places)
     employer_reliability_score, employer_reliability_sub_scores = calculate_employer_reliability_score(job.employer)
 
     if direction == "worker_to_job":
@@ -837,6 +868,7 @@ def evaluate_match(worker_profile, job, *, direction):
         distance_km=distance_km,
         direction=direction,
         reliability_sub_scores=reliability_sub_scores,
+        use_places=use_places,
     )
 
     return RecommendationResult(

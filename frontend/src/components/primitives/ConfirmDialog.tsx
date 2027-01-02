@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from './Button'
 import { ErrorBanner } from './ErrorBanner'
 
@@ -33,13 +34,14 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
-  cancelLabel = 'Cancel',
+  cancelLabel,
   onConfirm,
   onCancel,
   isConfirming = false,
   confirmVariant = 'danger',
   error = null,
 }: ConfirmDialogProps) {
+  const { t } = useTranslation()
   const dialogRef = useRef<HTMLDivElement>(null)
   const previouslyFocused = useRef<HTMLElement | null>(null)
   const titleId = useId()
@@ -107,7 +109,7 @@ export function ConfirmDialog({
         )}
         <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <Button variant="secondary" onClick={onCancel} disabled={isConfirming}>
-            {cancelLabel}
+            {cancelLabel ?? t('common.cancel')}
           </Button>
           <Button variant={confirmVariant} onClick={onConfirm} isLoading={isConfirming}>
             {confirmLabel}

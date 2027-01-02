@@ -1,0 +1,20 @@
+export const ratings = {
+  title: 'Your Ratings',
+  introWorker: 'How employers have rated you after completed jobs.',
+  introEmployer: 'How workers have rated you after completed jobs.',
+  whereWorker:
+    'You can rate an employer from a completed job on your <page>Applications</page> page.',
+  whereEmployer: "You can rate a worker from a completed job on that job's Applications page.",
+  emptyTitle: 'No ratings yet',
+  emptyBody: 'Complete a job to start building your rating.',
+  count_one: '{{count}} rating',
+  count_other: '{{count}} ratings',
+  outOfFive: '{{score}} out of 5 stars',
+  rateEmployer: 'Rate this employer',
+  rateWorker: 'Rate this worker',
+  score: 'Score',
+  stars_one: '{{count}} star',
+  stars_other: '{{count}} stars',
+  review: 'Review (optional)',
+  submit: 'Submit rating',
+} as const

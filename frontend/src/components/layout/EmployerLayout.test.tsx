@@ -1,4 +1,5 @@
 import '@/i18n'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -47,10 +48,12 @@ describe('EmployerLayout navigation', () => {
     )
 
     renderEmployerLayout()
+    await userEvent.click(screen.getByRole('button', { name: 'Profile menu' }))
 
     await waitFor(() => {
       expect(screen.getAllByRole('link', { name: /^home$/i }).length).toBeGreaterThan(0)
     })
+    expect(screen.getAllByRole('link', { name: 'Browse Jobs' })[0]).toHaveAttribute('href', '/jobs')
     expect(screen.getAllByRole('link', { name: /my jobs/i }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('link', { name: /^profile$/i }).length).toBeGreaterThan(0)
     expect(screen.queryByRole('link', { name: /applicants/i })).not.toBeInTheDocument()
@@ -64,6 +67,7 @@ describe('EmployerLayout navigation', () => {
     )
 
     renderEmployerLayout()
+    await userEvent.click(screen.getByRole('button', { name: 'Profile menu' }))
 
     const postAJobLinks = await screen.findAllByRole('link', { name: /post a job/i })
     expect(postAJobLinks.length).toBeGreaterThan(0)
@@ -80,6 +84,7 @@ describe('EmployerLayout navigation', () => {
     )
 
     renderEmployerLayout()
+    await userEvent.click(screen.getByRole('button', { name: 'Profile menu' }))
 
     await waitFor(() => {
       expect(screen.getAllByRole('link', { name: /^home$/i }).length).toBeGreaterThan(0)
@@ -93,6 +98,7 @@ describe('EmployerLayout navigation', () => {
     )
 
     renderEmployerLayout()
+    await userEvent.click(screen.getByRole('button', { name: 'Profile menu' }))
 
     await waitFor(() => {
       expect(screen.getAllByRole('link', { name: /^home$/i }).length).toBeGreaterThan(0)

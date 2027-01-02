@@ -1,9 +1,10 @@
 import type { WorkerProfile } from '@/types/profile'
 
+/** Items are keys of `profile.readiness.item` in the catalogs. */
 export interface ProfileReadiness {
   isReady: boolean
-  missingRequired: string[]
-  suggestions: string[]
+  missingRequired: Array<'address' | 'skill'>
+  suggestions: Array<'location' | 'wage'>
 }
 
 /**
@@ -14,17 +15,17 @@ export interface ProfileReadiness {
  * out as optional improvements, never as blockers.
  */
 export function computeProfileReadiness(profile: WorkerProfile): ProfileReadiness {
-  const missingRequired: string[] = []
-  const suggestions: string[] = []
+  const missingRequired: ProfileReadiness['missingRequired'] = []
+  const suggestions: ProfileReadiness['suggestions'] = []
 
-  if (!profile.address.trim()) missingRequired.push('your address')
-  if (profile.skills.length === 0) missingRequired.push('at least one skill')
+  if (!profile.address.trim()) missingRequired.push('address')
+  if (profile.skills.length === 0) missingRequired.push('skill')
 
   if (profile.latitude === null || profile.longitude === null) {
-    suggestions.push('your location, so distance-based matching can work')
+    suggestions.push('location')
   }
   if (profile.expected_wage === null) {
-    suggestions.push('your expected wage')
+    suggestions.push('wage')
   }
 
   return { isReady: missingRequired.length === 0, missingRequired, suggestions }

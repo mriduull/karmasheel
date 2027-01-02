@@ -1,0 +1,47 @@
+{
+  "attribution": "Includes information from ESCO (European Commission), used under CC BY 4.0.",
+  "files": {
+    "ISCOGroups_en.csv": {
+      "bytes": 966601,
+      "rows": 619,
+      "sha256": "7a829bb6fddccbdb028d3ae69d822f2f1ba581522667f6185949c6d0788eaa1c"
+    },
+    "occupationSkillRelations_en.csv": {
+      "bytes": 27986628,
+      "rows": 126051,
+      "sha256": "e1a46511f0ef4d505f106f1d41f528ef76d289f93e59d4d0cbaac38986102c44"
+    },
+    "occupations_en.csv": {
+      "bytes": 3047703,
+      "rows": 3043,
+      "sha256": "8034348d84b6d1dd24a5bcf9609186ecbba0a85457ee2eacd65bddec33a51b4a"
+    },
+    "skills_en.csv": {
+      "bytes": 9302000,
+      "rows": 13960,
+      "sha256": "d03b10efca94b4bcfa260a992cfde89c375f0fa12095d6662a663cfd2f9f2950"
+    }
+  },
+  "language": "en",
+  "license": {
+    "name": "Creative Commons Attribution 4.0 International (CC BY 4.0)",
+    "url": "https://creativecommons.org/licenses/by/4.0/"
+  },
+  "release": "1.2.1",
+  "release_evidence": "The original extracted distribution directory is named 'ESCO dataset - v1.2.1 - classification - en - csv'. The four CSV files do not contain a separate release-version field.",
+  "source": {
+    "name": "ESCO — European Classification of Skills, Competences, Qualifications and Occupations",
+    "original_directory": "/home/mridul/Downloads/ESCO dataset - v1.2.1 - classification - en - csv/",
+    "url": "https://esco.ec.europa.eu/en/use-esco/download"
+  },
+  "verified": {
+    "duplicate_snapshot_rows": {
+      "occupations": 4,
+      "skills": 21
+    },
+    "relationship_rows": 126051,
+    "unique_isco_groups": 619,
+    "unique_occupations": 3039,
+    "unique_skills": 13939
+  }
+}

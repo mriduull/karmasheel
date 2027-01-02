@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { Home } from 'lucide-react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { server } from '@/test/msw/server'
 import { API_ROOT } from '@/test/msw/handlers'
@@ -12,6 +12,7 @@ import { createTestQueryClient, mockWindowLocationAssign, setAuthenticatedUser }
 import { useAuthStore } from '@/state/authStore'
 import { tokenStorage } from '@/api/tokenStorage'
 import { queryClient as appQueryClient } from '@/lib/queryClient'
+import { buildWorkerProfileFixture } from '@/test/fixtures'
 import { NavShell } from './NavShell'
 
 const WORKER_USER = {
@@ -31,7 +32,11 @@ function renderNavShell() {
           <Route
             path="/worker"
             element={
-              <NavShell items={[{ to: '/worker', label: 'Home', icon: Home }]} brandHref="/worker">
+              <NavShell
+                items={[{ to: '/worker', label: 'Home', icon: Home }]}
+                brandHref="/worker"
+                profileItems={[{ to: '/worker/profile', label: 'Profile', icon: Home }]}
+              >
                 <p>worker-dashboard-content</p>
               </NavShell>
             }
@@ -57,9 +62,7 @@ describe('NavShell — presentation variant', () => {
 
     expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument()
     expect(screen.getByRole('banner').firstElementChild).toHaveClass('w-full', 'max-w-none')
-    // The same item renders once per breakpoint wrapper (desktop, tablet,
-    // mobile bottom tabs) — all present in the DOM at once, CSS-hidden per
-    // breakpoint, same existing pattern the rest of this suite relies on.
+    // Desktop links and mobile bottom tabs are CSS-hidden by breakpoint.
     const browseJobsLinks = screen.getAllByRole('link', { name: 'Browse Jobs' })
     expect(browseJobsLinks.length).toBeGreaterThan(0)
     browseJobsLinks.forEach((link) => expect(link).toHaveAttribute('href', '/jobs'))
@@ -90,50 +93,6 @@ describe('NavShell — presentation variant', () => {
     // treatment — the mobile bottom-tab item is unaffected by variant.
     expect(browseJobsLinks.some((link) => link.className.includes('rounded-full'))).toBe(true)
   })
-
-  it('keeps the current route directly visible in both compact top-bar layouts', () => {
-    const items = [
-      { to: '/worker', label: 'Home', icon: Home },
-      { to: '/worker/jobs', label: 'Browse Jobs', icon: Home },
-      { to: '/worker/applications', label: 'Applications', icon: Home },
-      { to: '/worker/recommendations', label: 'Recommendations', icon: Home },
-      { to: '/worker/advisory', label: 'Opportunity Advisory', icon: Home },
-      { to: '/worker/profile', label: 'Profile', icon: Home },
-      { to: '/worker/cv', label: 'CV', icon: Home },
-      { to: '/worker/ratings', label: 'Ratings', icon: Home },
-    ]
-
-    const { container } = render(
-      <QueryClientProvider client={createTestQueryClient()}>
-        <MemoryRouter initialEntries={['/worker/ratings']}>
-          <Routes>
-            <Route
-              path="/worker/*"
-              element={
-                <NavShell items={items} brandHref="/worker">
-                  <p>content</p>
-                </NavShell>
-              }
-            />
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    )
-
-    const compactDesktop = container.querySelector(
-      '[class~="xl:flex"][class~="2xl:hidden"]',
-    ) as HTMLElement
-    const tablet = container.querySelector(
-      '[class~="md:flex"][class~="xl:hidden"]',
-    ) as HTMLElement
-
-    expect(compactDesktop).toBeInTheDocument()
-    expect(within(compactDesktop).getAllByRole('link')).toHaveLength(5)
-    expect(within(compactDesktop).getByRole('link', { name: 'Ratings' })).toBeInTheDocument()
-    expect(tablet).toBeInTheDocument()
-    expect(within(tablet).getAllByRole('link')).toHaveLength(2)
-    expect(within(tablet).getByRole('link', { name: 'Ratings' })).toBeInTheDocument()
-  })
 })
 
 describe('NavShell — current-user display and logout', () => {
@@ -141,12 +100,53 @@ describe('NavShell — current-user display and logout', () => {
     tokenStorage.setRefreshToken('a-refresh-token')
   })
 
-  it('displays the current username and role', () => {
+  it('shows identity, language and logout only inside the profile menu', async () => {
     setAuthenticatedUser(WORKER_USER)
     renderNavShell()
+    const trigger = screen.getByRole('button', { name: 'Profile menu' })
+    expect(trigger).toHaveTextContent('DW')
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('group', { name: 'Language' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument()
 
-    expect(screen.getByText(/demo_worker_electrician/)).toBeInTheDocument()
-    expect(screen.getByText(/Worker/)).toBeInTheDocument()
+    await userEvent.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText(WORKER_USER.username)).toBeInTheDocument()
+    expect(screen.getByText('Worker')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Language' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument()
+  })
+
+  it('uses the worker photo and falls back to initials if it fails to load', async () => {
+    setAuthenticatedUser({ ...WORKER_USER, display_name: 'Sita Rai' })
+    server.use(
+      http.get(`${API_ROOT}/profiles/worker/me/`, () =>
+        HttpResponse.json(buildWorkerProfileFixture({ profile_photo_url: '/media/sita.jpg' })),
+      ),
+    )
+    renderNavShell()
+    const trigger = screen.getByRole('button', { name: 'Profile menu' })
+    const photo = await within(trigger).findByRole('presentation')
+    expect(photo).toHaveAttribute('src', '/media/sita.jpg')
+    fireEvent.error(photo)
+    expect(trigger).toHaveTextContent('SR')
+  })
+
+  it('supports keyboard navigation, Escape, and outside clicks', async () => {
+    setAuthenticatedUser(WORKER_USER)
+    renderNavShell()
+    const user = userEvent.setup()
+    const trigger = screen.getByRole('button', { name: 'Profile menu' })
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    await user.tab()
+    expect(screen.getByRole('link', { name: 'Profile' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(trigger).toHaveFocus()
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    await user.click(trigger)
+    await user.click(screen.getByRole('main'))
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('logs out: calls the backend logout endpoint, clears local auth state and cached data, and requests the public landing page', async () => {
@@ -172,6 +172,7 @@ describe('NavShell — current-user display and logout', () => {
     const user = userEvent.setup()
     renderNavShell()
 
+    await user.click(screen.getByRole('button', { name: 'Profile menu' }))
     await user.click(screen.getByRole('button', { name: /log out/i }))
 
     await waitFor(() => expect(assignSpy).toHaveBeenCalledWith('/'))
@@ -198,6 +199,7 @@ describe('NavShell — current-user display and logout', () => {
     const user = userEvent.setup()
     renderNavShell()
 
+    await user.click(screen.getByRole('button', { name: 'Profile menu' }))
     await user.click(screen.getByRole('button', { name: /log out/i }))
 
     await waitFor(() => expect(assignSpy).toHaveBeenCalledWith('/'))

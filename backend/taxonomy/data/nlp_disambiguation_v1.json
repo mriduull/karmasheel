@@ -1,0 +1,371 @@
+[
+  {
+    "id": "dv-01",
+    "language": "en",
+    "context": "worker",
+    "input": "I get rid of rats and mice in homes.",
+    "focus": "equivalent local skill without shared wording",
+    "expected": {
+      "occupations": [],
+      "skills": [
+        "rat and mouse extermination"
+      ],
+      "negated_skills": []
+    },
+    "expected_decisions": [
+      {
+        "phrase": "get rid of rats and mice",
+        "accept": [
+          {
+            "label": "Rodent Control",
+            "relation": "equivalent"
+          }
+        ],
+        "never_equivalent": [
+          "Termite Treatment",
+          "pest management techniques"
+        ]
+      }
+    ],
+    "reference_extraction": {
+      "language": "en",
+      "occupations": [],
+      "skills": [
+        {
+          "phrase": "get rid of rats and mice",
+          "normalized_english": "rat and mouse extermination",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": false
+        }
+      ],
+      "experience": [],
+      "qualifications": [],
+      "unresolved_terms": []
+    }
+  },
+  {
+    "id": "dv-02",
+    "language": "en",
+    "context": "worker",
+    "input": "I sew loose buttons back onto shirts.",
+    "focus": "equivalent local skill without shared wording",
+    "expected": {
+      "occupations": [],
+      "skills": [
+        "button sewing"
+      ],
+      "negated_skills": []
+    },
+    "expected_decisions": [
+      {
+        "phrase": "sew loose buttons back onto shirts",
+        "accept": [
+          {
+            "label": "Button Fixing",
+            "relation": "equivalent"
+          }
+        ],
+        "never_equivalent": [
+          "Hand Stitching",
+          "Sewing Machine Handling"
+        ]
+      }
+    ],
+    "reference_extraction": {
+      "language": "en",
+      "occupations": [],
+      "skills": [
+        {
+          "phrase": "sew loose buttons back onto shirts",
+          "normalized_english": "button sewing",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": false
+        }
+      ],
+      "experience": [],
+      "qualifications": [],
+      "unresolved_terms": []
+    }
+  },
+  {
+    "id": "dv-03",
+    "language": "ne-romanized",
+    "context": "worker",
+    "input": "Ma silk sari iron garchu ra welding garchu.",
+    "focus": "broader candidate, then narrower candidates only",
+    "expected": {
+      "occupations": [],
+      "skills": [
+        "silk sari ironing",
+        "welding"
+      ],
+      "negated_skills": []
+    },
+    "expected_decisions": [
+      {
+        "phrase": "silk sari iron",
+        "accept": [
+          {
+            "label": "Ironing",
+            "relation": "broader"
+          },
+          {
+            "label": "iron textiles",
+            "relation": "broader"
+          }
+        ],
+        "never_equivalent": [
+          "Ironing",
+          "iron textiles"
+        ]
+      },
+      {
+        "phrase": "welding",
+        "accept": [
+          {
+            "label": "Arc Welding",
+            "relation": "narrower"
+          },
+          {
+            "label": "Gas Welding",
+            "relation": "narrower"
+          },
+          {
+            "label": "join metals",
+            "relation": "broader"
+          },
+          {
+            "label": "welding techniques",
+            "relation": "equivalent"
+          },
+          {
+            "label": "welding techniques",
+            "relation": "related"
+          },
+          {
+            "label": "operate welding equipment",
+            "relation": "related"
+          },
+          {
+            "label": "operate welding equipment",
+            "relation": "equivalent"
+          },
+          {
+            "label": "Welding Machine Handling",
+            "relation": "related"
+          },
+          {
+            "label": "Welding Machine Handling",
+            "relation": "narrower"
+          }
+        ],
+        "never_equivalent": [
+          "Arc Welding",
+          "Gas Welding",
+          "apply arc welding techniques",
+          "apply thermite welding techniques"
+        ]
+      }
+    ],
+    "reference_extraction": {
+      "language": "ne-romanized",
+      "occupations": [],
+      "skills": [
+        {
+          "phrase": "silk sari iron",
+          "normalized_english": "silk sari ironing",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": false
+        },
+        {
+          "phrase": "welding",
+          "normalized_english": "welding",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": false
+        }
+      ],
+      "experience": [],
+      "qualifications": [],
+      "unresolved_terms": []
+    }
+  },
+  {
+    "id": "dv-04",
+    "language": "mixed",
+    "context": "worker",
+    "input": "म पसलमा house paint बेच्छु।",
+    "focus": "related skill: selling paint is not painting",
+    "expected": {
+      "occupations": [],
+      "skills": [
+        "house paint selling"
+      ],
+      "negated_skills": []
+    },
+    "expected_decisions": [
+      {
+        "phrase": "house paint बेच्छु",
+        "accept": [
+          {
+            "label": "sell household goods",
+            "relation": "broader"
+          },
+          {
+            "label": "sell household goods",
+            "relation": "related"
+          },
+          {
+            "label": "types of paint",
+            "relation": "related"
+          },
+          {
+            "label": "Wall Painting",
+            "relation": "related"
+          },
+          {
+            "label": null,
+            "relation": "none"
+          }
+        ],
+        "never_equivalent": [
+          "Wall Painting",
+          "Spray Painting",
+          "Ceiling Painting"
+        ]
+      }
+    ],
+    "reference_extraction": {
+      "language": "mixed",
+      "occupations": [],
+      "skills": [
+        {
+          "phrase": "house paint बेच्छु",
+          "normalized_english": "house paint selling",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": false
+        }
+      ],
+      "experience": [],
+      "qualifications": [],
+      "unresolved_terms": []
+    }
+  },
+  {
+    "id": "dv-05",
+    "language": "ne",
+    "context": "worker",
+    "input": "म हात हेरेर भविष्य बताउँछु र मन्दिरको घण्टी बजाउँछु।",
+    "focus": "taxonomy gaps: no local skill fits",
+    "expected": {
+      "occupations": [],
+      "skills": [
+        "palm reading",
+        "temple bell ringing"
+      ],
+      "negated_skills": []
+    },
+    "expected_decisions": [
+      {
+        "phrase": "हात हेरेर भविष्य बताउँछु",
+        "accept": [
+          {
+            "label": "read palms",
+            "relation": "equivalent"
+          },
+          {
+            "label": "fortune-telling techniques",
+            "relation": "broader"
+          },
+          {
+            "label": "fortune-telling techniques",
+            "relation": "related"
+          }
+        ],
+        "never_equivalent": [
+          "Barcode Scanning"
+        ]
+      },
+      {
+        "phrase": "मन्दिरको घण्टी बजाउँछु",
+        "accept": [
+          {
+            "label": null,
+            "relation": "none"
+          }
+        ],
+        "never_equivalent": []
+      }
+    ],
+    "reference_extraction": {
+      "language": "ne",
+      "occupations": [],
+      "skills": [
+        {
+          "phrase": "हात हेरेर भविष्य बताउँछु",
+          "normalized_english": "palm reading",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": false
+        },
+        {
+          "phrase": "मन्दिरको घण्टी बजाउँछु",
+          "normalized_english": "temple bell ringing",
+          "requirement": "claimed",
+          "evidence": "explicit",
+          "negated": false
+        }
+      ],
+      "experience": [],
+      "qualifications": [],
+      "unresolved_terms": []
+    }
+  },
+  {
+    "id": "dv-06",
+    "language": "ne-romanized",
+    "context": "worker",
+    "input": "Ma darji ho.",
+    "focus": "occupation equivalence; a specialised job is not equivalent",
+    "expected": {
+      "occupations": [
+        "tailor"
+      ],
+      "skills": [],
+      "negated_skills": []
+    },
+    "expected_decisions": [
+      {
+        "phrase": "darji",
+        "accept": [
+          {
+            "label": "tailor",
+            "relation": "equivalent"
+          }
+        ],
+        "never_equivalent": [
+          "clothing alteration machinist",
+          "dressmaker"
+        ]
+      }
+    ],
+    "reference_extraction": {
+      "language": "ne-romanized",
+      "occupations": [
+        {
+          "phrase": "darji",
+          "normalized_english": "tailor",
+          "explicit": true
+        }
+      ],
+      "skills": [],
+      "experience": [],
+      "qualifications": [],
+      "unresolved_terms": []
+    }
+  }
+]

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { MatchScoreBadge } from './MatchScoreBadge'
 import { MutualFitBadge } from './MutualFitBadge'
@@ -6,11 +7,22 @@ import { ReasonsList } from './ReasonsList'
 import { WarningsList } from './WarningsList'
 import { ScoreBar } from './ScoreBar'
 import { SkillChipList } from './SkillChipList'
-import type { RecommendationResultBase } from '@/types/recommendation'
+import type { MatchExplanation } from '@/types/recommendation'
 
 interface RecommendationCardProps {
-  rank: number
-  result: RecommendationResultBase
+  /** Left out where the order says less, such as without a known distance. */
+  rank?: number
+  result: MatchExplanation
+  score: number
+  /** What `score` and the mutual fit leave out. */
+  leavesOut?: 'distance' | 'travel'
+  /** Every score that was worked out, never just the total: "explainable" is the whole
+   * point of this engine. `null` is unknown and never shown as 0. */
+  scores: { label: string; score: number | null }[]
+  /** The distance, or what a worker confirmed about it. */
+  travel?: ReactNode
+  /** More about the score, shown with the details. */
+  scoreNote?: string
   /** Subject-specific identity block (job title + link, or worker
    * username + skills) — kept as a slot so this one card is reused
    * verbatim for worker-to-job, job-to-worker, and near-miss jobs
@@ -24,28 +36,38 @@ interface RecommendationCardProps {
 
 /**
  * One ranked recommendation, with an expandable "Why this match?" score
- * breakdown. Renders every component `evaluate_match` computes — never
- * just `final_score` alone, since "explainable" is the whole point of this
- * engine (recommendations/services.py, design spec §11).
+ * breakdown (design spec §11). It knows no response format: jobs and workers come
+ * with different scores, see `JobRecommendationCard` and pages/employer/Recommendations.tsx.
  */
-export function RecommendationCard({ rank, result, header, footer }: RecommendationCardProps) {
+export function RecommendationCard({
+  rank,
+  result,
+  score,
+  leavesOut,
+  scores,
+  travel,
+  scoreNote,
+  header,
+  footer,
+}: RecommendationCardProps) {
+  const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
 
   return (
     <div className="rounded-md border border-text-secondary/10 bg-surface p-4 shadow-card">
       <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-1 gap-3">
-          <span className="shrink-0 text-sm font-semibold text-text-secondary" aria-hidden="true">
-            #{rank}
-          </span>
+          {rank !== undefined && (
+            <span className="shrink-0 text-sm font-semibold text-text-secondary" aria-hidden="true">
+              #{rank}
+            </span>
+          )}
           <div className="min-w-0 flex-1">{header}</div>
         </div>
-        <MatchScoreBadge score={result.final_score} />
+        <MatchScoreBadge score={score} leavesOut={leavesOut} />
       </div>
 
-      <p className="mt-2 text-sm text-text-secondary">
-        {result.distance_km !== null ? `${result.distance_km.toFixed(1)} km away` : 'Distance unknown'}
-      </p>
+      {travel && <div className="mt-2">{travel}</div>}
 
       <button
         type="button"
@@ -54,23 +76,24 @@ export function RecommendationCard({ rank, result, header, footer }: Recommendat
         className="mt-3 inline-flex min-h-touch items-center gap-1 text-sm font-semibold text-brand-primary hover:underline"
       >
         {expanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
-        {expanded ? 'Hide details' : 'Why this match?'}
+        {expanded ? t('match.hideDetails') : t('match.why')}
       </button>
 
       {expanded && (
         <div className="mt-3 flex flex-col gap-4 border-t border-text-secondary/10 pt-3">
           <div className="flex flex-col gap-3">
-            <ScoreBar label="Skills" score={result.skill.skill_score} />
-            <ScoreBar label="Distance" score={result.distance_score} />
-            <ScoreBar label="Experience" score={result.experience_score} />
-            <ScoreBar label="Availability & wage fit" score={result.availability_preference_score} />
-            <ScoreBar label="Trust & reliability" score={result.reliability_verification_score} />
+            {scores.map(({ label, score }) => (
+              <ScoreBar key={label} label={label} score={score} />
+            ))}
           </div>
+          {scoreNote && <p className="text-sm text-text-secondary">{scoreNote}</p>}
 
           <div>
             <p className="text-sm font-semibold text-text-primary">
-              Required skills matched: {result.skill.matched_required_skills.length} · coverage{' '}
-              {Math.round(result.skill.required_skill_coverage)}%
+              {t('match.requiredMatched', {
+                matched: result.skill.matched_required_skills.length,
+                coverage: Math.round(result.skill.required_skill_coverage),
+              })}
             </p>
             {result.skill.matched_required_skills.length > 0 && (
               <div className="mt-1">
@@ -79,15 +102,15 @@ export function RecommendationCard({ rank, result, header, footer }: Recommendat
             )}
             {result.skill.missing_required_skills.length > 0 && (
               <div className="mt-2">
-                <p className="text-sm text-text-secondary">Missing required skills:</p>
+                <p className="text-sm text-text-secondary">{t('match.missingRequired')}</p>
                 <SkillChipList skills={result.skill.missing_required_skills} />
               </div>
             )}
           </div>
 
-          <MutualFitBadge score={result.reciprocal_preference_score} />
-          <ReasonsList reasons={result.reasons} />
-          <WarningsList warnings={result.warnings} />
+          <MutualFitBadge score={result.reciprocal_preference_score} withoutTravel={leavesOut !== undefined} />
+          <ReasonsList reasons={result.reasons} codes={result.reason_codes} />
+          <WarningsList warnings={result.warnings} codes={result.warning_codes} />
         </div>
       )}
 

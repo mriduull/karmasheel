@@ -15,7 +15,12 @@ frontend, PostgreSQL, seeding, and troubleshooting) see
 condensed backend-only version below still works, but the full guide is
 kept up to date first.
 
-For a Windows demo using the included local SQLite settings, see
+Team members setting up the ESCO and optional Gemini integrations should use
+**[`docs/TEAM_SETUP.md`](docs/TEAM_SETUP.md)**. It covers per-developer API
+keys, checksum-verified ESCO acquisition/import, and clean-checkout testing;
+Gemini remains disabled by default.
+
+For a quick Windows demo using local PostgreSQL, see
 [`setup.md`](setup.md). Production operators should follow
 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md); defense-report figures should
 follow [`docs/DEFENSE_SCREENSHOTS.md`](docs/DEFENSE_SCREENSHOTS.md).
@@ -25,13 +30,18 @@ follow [`docs/DEFENSE_SCREENSHOTS.md`](docs/DEFENSE_SCREENSHOTS.md).
 - **Accounts** - custom `User` model (username + unique phone number),
   JWT authentication (login/refresh/logout with blacklisting), worker/employer
   roles, manual contact verification via the Django admin.
+  Send a phone number, email, or username in the login API's `username` field.
+  Exact usernames take priority. Email lookup ignores case and requires a
+  single matching account. For shared addresses, use a phone number or username.
 - **Profiles** - worker and employer profile CRUD; PAN/VAT format validation;
   validated Worker profile-photo upload; auto-generated Worker CV (HTML
-  preview and PDF download) built entirely from stored profile fields.
-- **Taxonomy** - structured categories, subcategories, and standardized
-  skills; English and Romanized-Nepali aliases; a skill-normalization
-  service (text preprocessing -> exact name match -> exact alias match ->
-  RapidFuzz fuzzy fallback -> unmatched-term storage for admin review).
+  preview and PDF download, in English or Nepali) built entirely from stored
+  profile fields.
+- **Skill discovery** lets workers compare ranked English and Romanized
+  Nepali matches before saving. Both `wiring ghar` and `wiring at house`
+  find **House Wiring**. Choose a result by ID or select **Not the job I
+  was looking for** to queue the original wording for admin review. Save
+  the Skills section to apply the choice.
 - **Jobs** - job-post CRUD with required/preferred skills stored separately,
   active/closed status, employer-ownership permissions, worker job browsing,
   category/subcategory/availability/Haversine-distance filtering in both
@@ -67,10 +77,10 @@ follow [`docs/DEFENSE_SCREENSHOTS.md`](docs/DEFENSE_SCREENSHOTS.md).
 - Python 3.12+
 - PostgreSQL 14+ (running locally or reachable over the network)
 - Optional: the system libraries used by WeasyPrint for exact HTML-to-PDF
-  rendering (Pango, Cairo, GDK-Pixbuf). The styled ReportLab renderer works
-  without them. On Debian/Ubuntu:
+  rendering (Pango, HarfBuzz). The styled ReportLab renderer works for English
+  without them, but Nepali CVs need them. On Debian/Ubuntu:
   ```bash
-  sudo apt-get install libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf2.0-0 libcairo2
+  sudo apt-get install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0
   ```
 
 ## Repository structure
@@ -93,7 +103,9 @@ workforce-matching/
 │   └── postman/                # Postman collection, environment, walkthrough
 ├── frontend/                 # React + TypeScript + Vite client (see docs/DEVELOPMENT_SETUP.md)
 ├── .env.example
-└── requirements.txt
+├── requirements.txt            # Direct dependencies
+├── requirements-embeddings.txt # Optional local E5 model
+└── constraints.txt             # Exact versions of indirect dependencies
 ```
 
 ## Setup
@@ -109,7 +121,7 @@ source .venv/bin/activate   # Windows: .venv\Scripts\activate
 ### 2. Install dependencies
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt -c constraints.txt
 ```
 
 ### 3. Configure environment variables
@@ -161,6 +173,9 @@ together:
 # Taxonomy only (categories, subcategories, skills, aliases) - no accounts, jobs, or applications.
 python manage.py seed_taxonomy
 
+# Nepali display names of that taxonomy. Keeps names edited in the admin.
+python manage.py load_taxonomy_translations
+
 # A full demo dataset: taxonomy (via seed_taxonomy) + a superuser, verified
 # and pending employers, four workers with varied skills/experience/
 # location/availability/reliability, active jobs across every subcategory,
@@ -168,6 +183,20 @@ python manage.py seed_taxonomy
 # both directions, and one unmatched skill term for admin review.
 python manage.py seed_demo
 ```
+
+Run `migrate` and `seed_taxonomy` on an existing checkout to load the expanded
+catalog of 376 skills and 536 aliases. The migration normalizes label spacing
+and prevents case-only duplicates within a category or trade. Alias phrases
+remain globally unique. If existing labels conflict, the migration reports
+their IDs for review and leaves the original records intact.
+
+**Matching behavior** — Exact names and aliases take priority. For a phrase
+of two or more meaningful words, word order and connectors such as `at`,
+`the`, `ko` and `ma` can vary. Reordered or fuzzy matches need a five-point
+lead to qualify for automatic assignment. Previewing a phrase never writes
+to a profile or the admin queue. Scores measure text similarity. A tie or
+a partial match can be chosen manually. Saving an unresolved phrase sends
+it for review.
 
 `seed_demo` is **idempotent** - safe to run as many times as you like. It
 prints a summary of what was created vs. already up to date, plus every demo

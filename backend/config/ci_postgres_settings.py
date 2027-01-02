@@ -3,6 +3,8 @@
 import os
 
 os.environ["DJANGO_DEBUG"] = "True"
+# Isolate fixtures that reuse user IDs and IPs. Dedicated tests enable throttles.
+os.environ["DJANGO_API_THROTTLING"] = "False"
 os.environ.setdefault(
     "DJANGO_SECRET_KEY",
     "workforce-matching-ci-postgres-key-never-use-in-production-123456789",
@@ -14,6 +16,7 @@ os.environ.setdefault("DB_HOST", "127.0.0.1")
 os.environ.setdefault("DB_PORT", "5432")
 os.environ["CV_PDF_ENGINE"] = "basic"
 
+from .offline_tests import offline_ai_settings
 from .settings import *  # noqa: F401,F403
 
 
@@ -29,3 +32,6 @@ RECOMMENDATION_SETTINGS = {
     "NEAR_MISS_MAX_SCORE": 75.0,
 }
 CV_PDF_ENGINE = "basic"
+
+# Groq, Gemini and E5 stay off whatever the environment enables.
+globals().update(offline_ai_settings(globals()))

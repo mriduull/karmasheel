@@ -11,5 +11,8 @@ export function useWorkerJobRecommendations() {
   return useQuery({
     queryKey: WORKER_JOB_RECOMMENDATIONS_QUERY_KEY,
     queryFn: () => fetchWorkerJobRecommendations(),
+    // It can cause road lookups, so only the person sends it again.
+    retry: false,
+    refetchOnReconnect: false,
   })
 }

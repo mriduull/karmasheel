@@ -1,8 +1,9 @@
 import '@/i18n'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import { createTestQueryClient, resetAuthStore, setAuthenticatedUser } from '@/test/utils'
 import { PublicLayout } from './PublicLayout'
 
@@ -24,13 +25,13 @@ const EMPLOYER_USER = {
   is_contact_verified: true,
 }
 
-function renderPublicLayout(route = '/jobs') {
+function renderPublicLayout(route = '/jobs', layout = <PublicLayout />) {
   return render(
     <QueryClientProvider client={createTestQueryClient()}>
       <MemoryRouter initialEntries={[route]}>
         <Routes>
           <Route
-            element={<PublicLayout />}
+            element={layout}
           >
             <Route path="/" element={<p>landing-page-content</p>} />
             <Route path="/jobs" element={<p>browse-jobs-content</p>} />
@@ -59,45 +60,38 @@ describe('PublicLayout navigation', () => {
     expect(screen.queryByRole('link', { name: /register/i })).not.toBeInTheDocument()
   })
 
-  it('shows the full Worker navigation for an authenticated Worker instead', () => {
+  it('offers no logout where the route turns the account controls off', () => {
     setAuthenticatedUser(WORKER_USER)
-    renderPublicLayout()
+    renderPublicLayout('/jobs', <PublicLayout showAccount={false} />)
 
-    const nav = screen.getByRole('navigation', { name: 'Primary' })
-    const links = nav.querySelectorAll('a')
-    const hrefs = new Set(Array.from(links).map((link) => link.getAttribute('href')))
-
-    expect(hrefs).toEqual(
-      new Set([
-        '/worker',
-        '/jobs',
-        '/worker/applications',
-        '/worker/recommendations',
-        '/worker/opportunities',
-        '/worker/profile',
-        '/worker/cv',
-        '/worker/ratings',
-      ]),
-    )
+    expect(screen.queryByRole('button', { name: 'Profile menu' })).not.toBeInTheDocument()
   })
 
-  it('shows a return-to-dashboard link pointing at /employer for an authenticated Employer', () => {
-    setAuthenticatedUser(EMPLOYER_USER)
-    renderPublicLayout()
-
-    const dashboardLinks = screen.getAllByRole('link', { name: /dashboard/i })
-    expect(dashboardLinks.length).toBeGreaterThan(0)
-    for (const link of dashboardLinks) {
-      expect(link).toHaveAttribute('href', '/employer')
-    }
-  })
-
-  it('still shows the identity + Logout block for an authenticated user on a public route', () => {
+  it.each(['/', '/jobs', '/jobs/'])('keeps logout for a signed-in user on %s', async (route) => {
     setAuthenticatedUser(WORKER_USER)
-    renderPublicLayout()
+    renderPublicLayout(route)
+    await userEvent.click(screen.getByRole('button', { name: 'Profile menu' }))
 
-    expect(screen.getByText(/demo_worker_electrician/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /log out/i })).toBeInTheDocument()
+  })
+
+  it.each([
+    { user: WORKER_USER, home: '/worker' },
+    { user: EMPLOYER_USER, home: '/employer' },
+  ])('keeps only Home and Browse Jobs in both bars for $home', async ({ user, home }) => {
+    setAuthenticatedUser(user)
+    renderPublicLayout()
+    for (const name of ['Primary', 'Bottom navigation']) {
+      const bar = within(screen.getByRole('navigation', { name }))
+      expect(bar.getAllByRole('link')).toHaveLength(2)
+      expect(bar.getByRole('link', { name: 'Home' })).toHaveAttribute('href', home)
+      expect(bar.getByRole('link', { name: 'Browse Jobs' })).toHaveAttribute('href', '/jobs')
+    }
+    expect(screen.queryByRole('link', { name: 'Profile' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Profile menu' }))
+    expect(screen.getByRole('link', { name: 'Profile' })).toHaveAttribute('href', home + '/profile')
+    expect(screen.getByText(user.username)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument()
   })
 
   it('keeps Browse Jobs visible in both the authenticated and unauthenticated nav', () => {
@@ -106,6 +100,16 @@ describe('PublicLayout navigation', () => {
 
     act(() => setAuthenticatedUser(WORKER_USER))
     expect(screen.getAllByRole('link', { name: /browse jobs/i }).length).toBeGreaterThan(0)
+  })
+
+  it('keeps the full-width dashboard header when a worker visits the landing page', async () => {
+    setAuthenticatedUser({ ...WORKER_USER, username: 'demo_worker_sita' })
+    renderPublicLayout('/')
+
+    expect(screen.getByRole('banner').firstElementChild).toHaveClass('w-full', 'max-w-none')
+    await userEvent.click(screen.getByRole('button', { name: 'Profile menu' }))
+    expect(screen.getByText(/demo_worker_sita/)).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: /opportunity advisory/i }).length).toBeGreaterThan(0)
   })
 
   it('uses the marketing header treatment only at the landing page, not on other public routes', () => {

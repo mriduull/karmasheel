@@ -77,7 +77,7 @@ indicators. Recommendations must remain explainable.
 - Prepare demonstration workflow
 - No major new features
 
-## Scope rule
+## Original scope rule
 
 Complete only the requested week. Do not begin later-week functionality
 unless explicitly instructed.
@@ -85,6 +85,10 @@ unless explicitly instructed.
 Do not recreate models or features that already exist. Extend the current
 implementation safely.
 
-The first version uses transparent, rule-based and lightweight algorithms.
-Do not add deep-learning models, embeddings, Faiss or unnecessary AI
-infrastructure.
+The first version used transparent, rule-based and lightweight algorithms. That
+historical constraint is superseded by the approved staged intelligent-matching
+roadmap in `ARCHITECTURE_INTELLIGENT_MATCHING.md`. Pretrained multilingual
+embeddings and optional neural reranking may now be added in their designated
+phases, while explainability, mandatory eligibility gates, and the existing
+matching pipeline remain intact. Custom model training or fine-tuning and
+unnecessary AI infrastructure remain out of scope.

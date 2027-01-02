@@ -222,6 +222,8 @@ describe('EmployerProfile', () => {
 
     renderWithProviders(<EmployerProfile />)
 
+    await user.click(await screen.findByRole('button', { name: 'Open map and place search' }))
+    expect(getCurrentPosition).not.toHaveBeenCalled()
     await user.click(await screen.findByRole('button', { name: 'Use my current location' }))
 
     expect(await screen.findByText(/location permission was denied/i)).toBeInTheDocument()
@@ -249,7 +251,7 @@ describe('EmployerProfile', () => {
 
     expect(await screen.findByText('Baneshwor, Kathmandu')).toBeInTheDocument()
     expect(screen.getByText('27.693800', { exact: false })).toBeInTheDocument()
-    expect(screen.getByText('Location selected.')).toBeInTheDocument()
+    expect(screen.queryByTestId('location-map')).not.toBeInTheDocument()
   })
 
   it('shows an API error state when the profile fails to load, with a retry action', async () => {

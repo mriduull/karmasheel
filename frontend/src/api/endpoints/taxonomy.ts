@@ -5,12 +5,29 @@ import type {
   CategoryTree,
   JobTaxonomyInferenceRequest,
   JobTaxonomyInferenceResult,
+  OccupationalTextAnalysisResult,
+  SkillSearchResult,
   Subcategory,
 } from '@/types/taxonomy'
 
 /** GET /api/taxonomy/categories/ — public, bare array, alphabetical. */
 export function fetchCategories(): Promise<ApiList<Category>> {
   return apiFetch<ApiList<Category>>('/taxonomy/categories/')
+}
+
+export function analyzeOccupationalText(
+  text: string,
+  context: 'worker' | 'job',
+): Promise<OccupationalTextAnalysisResult> {
+  return apiFetch<OccupationalTextAnalysisResult>('/taxonomy/analyze-occupational-text/', {
+    method: 'POST',
+    body: { text, context, privacy_confirmed: true },
+  })
+}
+
+/** GET /api/readiness/ — public. `semantic` is `loading` until similar-skill search has started. */
+export function fetchReadiness(): Promise<{ status: string; semantic?: string }> {
+  return apiFetch<{ status: string; semantic?: string }>('/readiness/', { isPublic: true })
 }
 
 /** GET /api/taxonomy/subcategories/?category=<id> — public, bare array.
@@ -26,11 +43,19 @@ export function fetchTaxonomyTree(): Promise<ApiList<CategoryTree>> {
   return apiFetch<ApiList<CategoryTree>>('/taxonomy/tree/')
 }
 
+/** GET /api/taxonomy/skills/?search= — public, bare array. Finds names and aliases in English,
+ * Romanized Nepali and Nepali, and Nepali display names. */
+export function searchSkills(search: string, signal?: AbortSignal): Promise<ApiList<SkillSearchResult>> {
+  return apiFetch<ApiList<SkillSearchResult>>(`/taxonomy/skills/?search=${encodeURIComponent(search)}`, { signal })
+}
+
 export function inferJobTaxonomy(
   payload: JobTaxonomyInferenceRequest,
+  signal?: AbortSignal,
 ): Promise<JobTaxonomyInferenceResult> {
   return apiFetch<JobTaxonomyInferenceResult>('/taxonomy/infer-job-category/', {
     method: 'POST',
     body: payload,
+    signal,
   })
 }

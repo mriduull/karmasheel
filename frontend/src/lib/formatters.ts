@@ -1,53 +1,78 @@
+import i18next from '@/i18n'
+import type { Language } from '@/i18n/language'
 import type { WageType, WorkType } from '@/types/job'
 
-/** Mirrors `jobs/models.py:JobPost.WorkType` choices' human labels exactly. */
-const WORK_TYPE_LABELS: Record<WorkType, string> = {
-  FULL_TIME: 'Full-time',
-  PART_TIME: 'Part-time',
-  CONTRACT: 'Contract',
-  ONE_TIME: 'One-time',
+/**
+ * Every formatter takes the interface language. Components get them already
+ * bound to it from `useFormatters()`.
+ *
+ * Keep Gregorian dates and use Devanagari digits with South Asian grouping in Nepali.
+ */
+const NUMBER_LOCALE: Record<Language, string> = { en: 'en-US', ne: 'en-IN-u-nu-deva' }
+const TIME_LOCALE: Record<Language, string> = { en: 'en-US', ne: 'en-GB' }
+
+export function formatNumber(
+  value: number,
+  language: Language,
+  options?: Intl.NumberFormatOptions,
+): string {
+  return value.toLocaleString(NUMBER_LOCALE[language], options)
 }
 
-/** Mirrors `jobs/models.py:JobPost.WageType` choices' human labels exactly. */
-const WAGE_TYPE_UNIT: Record<WageType, string> = {
-  HOURLY: '/ hour',
-  DAILY: '/ day',
-  MONTHLY: '/ month',
-  FIXED: '(fixed)',
+/** Amounts arrive as DRF DecimalField strings (e.g. "1300.00"). */
+export function formatCurrency(value: string, language: Language): string {
+  const amount = Number(value)
+  return i18next.getFixedT(language)('format.currency', {
+    amount: Number.isFinite(amount)
+      ? formatNumber(amount, language, { minimumFractionDigits: 0, maximumFractionDigits: 2 })
+      : value,
+  })
 }
 
-/** Mirrors `jobs/models.py:JobPost.WageType` choices' human labels exactly
- * (distinct from `WAGE_TYPE_UNIT` above, which is a per-amount suffix). */
-const WAGE_TYPE_LABELS: Record<WageType, string> = {
-  HOURLY: 'Hourly',
-  DAILY: 'Daily',
-  MONTHLY: 'Monthly',
-  FIXED: 'Fixed',
+export function formatWage(
+  wageType: WageType,
+  wageAmount: string,
+  language: Language,
+): string {
+  return i18next.getFixedT(language)(`format.wage.${wageType}`, {
+    amount: formatCurrency(wageAmount, language),
+  })
 }
 
-export function formatWorkType(workType: WorkType): string {
-  return WORK_TYPE_LABELS[workType]
+export function formatWorkType(workType: WorkType, language: Language): string {
+  return i18next.getFixedT(language)(`format.workType.${workType}`)
 }
 
-export function formatWageTypeLabel(wageType: WageType): string {
-  return WAGE_TYPE_LABELS[wageType]
+export function formatWageTypeLabel(
+  wageType: WageType,
+  language: Language,
+): string {
+  return i18next.getFixedT(language)(`format.wageType.${wageType}`)
 }
 
-/** `wage_amount` arrives as a DRF DecimalField string (e.g. "1300.00"). */
-export function formatWage(wageType: WageType, wageAmount: string): string {
-  const amount = Number(wageAmount)
-  const formattedAmount = Number.isFinite(amount)
-    ? amount.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })
-    : wageAmount
+const MONTHS = [
+  'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec',
+] as const
 
-  return `Rs. ${formattedAmount} ${WAGE_TYPE_UNIT[wageType]}`
+function dateText(date: Date, language: Language): string {
+  const t = i18next.getFixedT(language)
+  return t('format.date', {
+    year: date.getFullYear(),
+    month: t(`format.month.${MONTHS[date.getMonth()]}`),
+    day: date.getDate(),
+  })
 }
 
-/** `scheduled_datetime`/`application_deadline` arrive as ISO 8601 strings or `null`. */
-export function formatDateTime(isoString: string): string {
-  return new Date(isoString).toLocaleString('en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
+/** Dates arrive as ISO 8601 strings and are shown in the browser's time zone. */
+export function formatDate(isoString: string, language: Language): string {
+  return dateText(new Date(isoString), language)
+}
+
+export function formatDateTime(isoString: string, language: Language): string {
+  const date = new Date(isoString)
+  return i18next.getFixedT(language)('format.dateTime', {
+    date: dateText(date, language),
+    time: date.toLocaleTimeString(TIME_LOCALE[language], { timeStyle: 'short' }),
   })
 }
 
@@ -75,12 +100,15 @@ export function fromDatetimeLocalInputValue(value: string): string {
  * `null`/malformed input is the caller's problem to avoid, not this
  * function's to guess around.
  */
-export function formatPostedRelativeTime(isoString: string, now: Date = new Date()): string {
+export function formatPostedRelativeTime(
+  isoString: string,
+  now: Date,
+  language: Language,
+): string {
   const created = new Date(isoString)
   const diffMs = now.getTime() - created.getTime()
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
 
-  if (diffDays <= 0) return 'Posted today'
-  if (diffDays === 1) return 'Posted 1 day ago'
-  return `Posted ${diffDays} days ago`
+  const t = i18next.getFixedT(language)
+  return diffDays <= 0 ? t('format.postedToday') : t('format.postedDaysAgo', { count: diffDays })
 }

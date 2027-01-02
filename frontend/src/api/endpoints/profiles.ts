@@ -1,5 +1,8 @@
+import type { Language } from '@/i18n/language'
 import { apiFetch, apiFetchRaw } from '@/api/client'
 import type { WorkerProfile, WorkerProfileUpdatePayload } from '@/types/profile'
+import type { CommuteConsent } from '@/types/commute'
+import type { LocationValue } from '@/types/location'
 import type { EmployerProfile, EmployerProfileUpdatePayload } from '@/types/employer'
 
 /** GET /api/profiles/worker/me/ — 404s if no profile exists yet
@@ -20,6 +23,43 @@ export function updateWorkerProfile(payload: WorkerProfileUpdatePayload): Promis
   return apiFetch<WorkerProfile>('/profiles/worker/me/', { method: 'PATCH', body: payload })
 }
 
+const COMMUTE_CONSENT = '/profiles/worker/me/commute-consent/'
+
+/** The worker's permission for road distances from their saved location. It says nothing
+ * about searches from another place, and employers never see it. */
+export function fetchCommuteConsent(): Promise<CommuteConsent> {
+  return apiFetch<CommuteConsent>(COMMUTE_CONSENT)
+}
+
+/** `policyVersion` is that of the notice the worker has just read, and `reviewed` the saved
+ * place they have checked, with the profile and the `location_revision` it was shown with. The
+ * API refuses it if the place has been changed since, even if it was changed back, or if the
+ * profile is another one. */
+export function grantCommuteConsent(
+  policyVersion: number,
+  reviewed: LocationValue,
+  shownWith: Pick<WorkerProfile, 'id' | 'location_revision'>,
+): Promise<CommuteConsent> {
+  const { address, latitude, longitude } = reviewed
+  return apiFetch<CommuteConsent>(COMMUTE_CONSENT, {
+    method: 'POST',
+    body: {
+      policy_version: policyVersion,
+      reviewed_location: {
+        address,
+        latitude,
+        longitude,
+        profile_id: shownWith.id,
+        location_revision: shownWith.location_revision,
+      },
+    },
+  })
+}
+
+export function withdrawCommuteConsent(): Promise<CommuteConsent> {
+  return apiFetch<CommuteConsent>(COMMUTE_CONSENT, { method: 'DELETE' })
+}
+
 export function updateWorkerProfilePhoto(file: File): Promise<WorkerProfile> {
   const formData = new FormData()
   formData.set('profile_photo', file, file.name)
@@ -33,8 +73,8 @@ export function updateWorkerProfilePhoto(file: File): Promise<WorkerProfile> {
  * this returns the raw HTML string, meant to be rendered in a sandboxed
  * iframe (`src/components/shared/CVPreviewFrame.tsx`), never via
  * `dangerouslySetInnerHTML`. */
-export function fetchWorkerCvPreviewHtml(): Promise<string> {
-  return apiFetch<string>('/profiles/worker/me/cv/preview/')
+export function fetchWorkerCvPreviewHtml(language: Language): Promise<string> {
+  return apiFetch<string>(`/profiles/worker/me/cv/preview/?language=${language}`)
 }
 
 export interface WorkerCvPdfResult {
@@ -49,8 +89,8 @@ export interface WorkerCvPdfResult {
  * still the same authenticated client, with the same one-refresh-and-retry
  * behavior on a 401, not a separate fetch path. Callers own creating and
  * revoking the object URL for the returned blob (see WorkerCV.tsx). */
-export async function fetchWorkerCvPdf(): Promise<WorkerCvPdfResult> {
-  const response = await apiFetchRaw('/profiles/worker/me/cv/pdf/')
+export async function fetchWorkerCvPdf(language: Language): Promise<WorkerCvPdfResult> {
+  const response = await apiFetchRaw(`/profiles/worker/me/cv/pdf/?language=${language}`)
   const blob = await response.blob()
 
   const disposition = response.headers.get('content-disposition') ?? ''

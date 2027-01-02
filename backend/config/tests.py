@@ -16,7 +16,7 @@ class FrontendSmokeTests(SimpleTestCase):
         response = self.client.get(reverse("frontend"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Workforce Matching")
+        self.assertContains(response, "Karmasheel")
         self.assertContains(response, 'id="register-form"')
         self.assertContains(response, 'id="login-form"')
         self.assertContains(response, 'id="worker-profile-form"')
@@ -55,7 +55,7 @@ class FrontendSmokeTests(SimpleTestCase):
         response = self.client.get(reverse("api_root"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["name"], "Workforce Matching API")
+        self.assertEqual(response.json()["name"], "Karmasheel API")
         self.assertEqual(response.json()["endpoints"]["job_browse"], "/api/jobs/browse/")
 
     def test_health_endpoint_is_public_and_not_cached(self):
@@ -72,7 +72,7 @@ class ProductionServiceRootTests(SimpleTestCase):
         response = self.client.get(reverse("frontend"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["name"], "Workforce Matching API")
+        self.assertEqual(response.json()["name"], "Karmasheel API")
 
     def test_cv_filename_header_is_exposed_to_the_cross_origin_frontend(self):
         self.assertIn("Content-Disposition", settings.CORS_EXPOSE_HEADERS)
@@ -83,7 +83,7 @@ class ReadinessTests(TestCase):
         response = self.client.get(reverse("readiness"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"status": "ready"})
+        self.assertEqual(response.json(), {"status": "ready", "semantic": "disabled"})
 
     def test_readiness_returns_503_when_the_database_is_unavailable(self):
         with patch.object(

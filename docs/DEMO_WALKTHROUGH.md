@@ -72,6 +72,9 @@ The ranking is a deterministic weighted formula, not a black-box model.
 Explain that the advisory reuses the same match engine and recommends at most
 three missing skills based on recurring demand.
 
+For first-time onboarding, log in as `demo_worker_ramesh`, which has no worker
+profile, and create one. `seed_demo` never removes a profile created this way.
+
 ## 6. Applications, completion, ratings, and CV
 
 1. Return as `demo_worker_electrician` and open **Applications**.

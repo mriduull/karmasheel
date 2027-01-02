@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    CommuteConsentView,
     EmployerProfileView,
     WorkerCVPdfView,
     WorkerCVPreviewView,
@@ -26,6 +27,11 @@ urlpatterns = [
         "worker/me/cv/pdf/",
         WorkerCVPdfView.as_view(),
         name="worker_cv_pdf",
+    ),
+    path(
+        "worker/me/commute-consent/",
+        CommuteConsentView.as_view(),
+        name="worker_commute_consent",
     ),
     path(
         "employer/me/",

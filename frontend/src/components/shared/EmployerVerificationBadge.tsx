@@ -1,11 +1,12 @@
+import { useTranslation } from 'react-i18next'
 import { StatusBadge } from '@/components/primitives/StatusBadge'
 import type { EmployerVerificationStatus } from '@/hooks/useEmployerVerificationStatus'
 
-const STATUS_CONFIG: Record<EmployerVerificationStatus, { tone: 'success' | 'warning' | 'danger' | 'neutral'; label: string }> = {
-  VERIFIED: { tone: 'success', label: 'Verified employer' },
-  PENDING: { tone: 'warning', label: 'Verification pending' },
-  UNVERIFIED: { tone: 'neutral', label: 'Not yet verified' },
-  REJECTED: { tone: 'danger', label: 'Verification not approved' },
+const STATUS_TONE: Record<EmployerVerificationStatus, 'success' | 'warning' | 'danger' | 'neutral'> = {
+  VERIFIED: 'success',
+  PENDING: 'warning',
+  UNVERIFIED: 'neutral',
+  REJECTED: 'danger',
 }
 
 /** `PublicJobPostSerializer.employer_verification_status` /
@@ -13,6 +14,6 @@ const STATUS_CONFIG: Record<EmployerVerificationStatus, { tone: 'success' | 'war
  * vocabulary and tones used again once the employer-facing profile screen
  * exists (Phase F3). */
 export function EmployerVerificationBadge({ status }: { status: EmployerVerificationStatus }) {
-  const config = STATUS_CONFIG[status]
-  return <StatusBadge tone={config.tone}>{config.label}</StatusBadge>
+  const { t } = useTranslation()
+  return <StatusBadge tone={STATUS_TONE[status]}>{t(`match.employerVerification.${status}`)}</StatusBadge>
 }

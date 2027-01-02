@@ -1,3 +1,5 @@
+import type { MessageReference, ServerMessage } from '@/i18n/messages'
+
 /**
  * Shared API-layer types. The backend never paginates list endpoints
  * (confirmed against every list view across the backend's views.py
@@ -21,4 +23,8 @@ export interface ApiErrorShape {
   status: number | null
   detail: string | null
   fieldErrors: Record<string, string[]> | null
+  /** The same messages with their codes, for `toBannerMessage` and the other
+   * helpers in api/errors.ts. */
+  detailReference?: MessageReference
+  fieldMessages?: Record<string, ServerMessage[]> | null
 }

@@ -1,20 +1,25 @@
 from django.conf import settings
+from django.core.exceptions import PermissionDenied
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsEmployer, IsWorker
+from config.api_errors import coded_error
 from jobs.models import JobPost
 from jobs.permissions import IsVerifiedEmployer
-from jobs.services import filter_candidate_workers_for_job
 from profiles.models import WorkerProfile
 
-from .advisory import build_opportunity_advisory
+from .advisory import build_opportunity_advisory, build_road_advisory
+from .candidates import recommend_candidates
+from .ranking import recommend_jobs
 from .serializers import (
+    CandidateRecommendationSerializer,
     JobRecommendationSerializer,
     OpportunityAdvisorySerializer,
-    WorkerRecommendationSerializer,
+    RoadOpportunityAdvisorySerializer,
+    RoadRecommendationsSerializer,
 )
 from .services import evaluate_match, filter_candidate_jobs_for_worker
 
@@ -33,14 +38,17 @@ def _parse_limit(request):
     try:
         limit = int(raw_limit)
     except ValueError:
-        return None, Response({"detail": "limit must be an integer."}, status=status.HTTP_400_BAD_REQUEST)
+        return None, coded_error("query_not_integer", status.HTTP_400_BAD_REQUEST, name="limit")
 
     max_limit = recommendation_settings["MAX_RESULT_LIMIT"]
 
     if limit < 1 or limit > max_limit:
-        return None, Response(
-            {"detail": f"limit must be between 1 and {max_limit}."},
-            status=status.HTTP_400_BAD_REQUEST,
+        return None, coded_error(
+            "query_out_of_range",
+            status.HTTP_400_BAD_REQUEST,
+            name="limit",
+            min_value=1,
+            max_value=max_limit,
         )
 
     return limit, None
@@ -53,6 +61,9 @@ class WorkerJobRecommendationsView(APIView):
     worker's own profile. A worker can never address another worker's
     recommendations - the worker profile is always taken from
     ``request.user``, never from a URL parameter.
+
+    With ``ROAD_MATCHING_ENABLED``, commutes are by road and the response has another
+    format (docs/ROAD_MATCHING_INTEGRATION.md).
     """
 
     permission_classes = [IsAuthenticated, IsWorker]
@@ -61,15 +72,15 @@ class WorkerJobRecommendationsView(APIView):
         worker_profile = WorkerProfile.objects.filter(user=request.user).select_related("user").first()
 
         if worker_profile is None:
-            return Response(
-                {"detail": "Worker profile not found. Create your worker profile first."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
 
         limit, error_response = _parse_limit(request)
 
         if error_response is not None:
             return error_response
+
+        if settings.ROAD_MATCHING_ENABLED:
+            return Response(RoadRecommendationsSerializer(recommend_jobs(worker_profile, limit)).data)
 
         jobs = filter_candidate_jobs_for_worker(worker_profile)
 
@@ -87,6 +98,9 @@ class JobWorkerRecommendationsView(APIView):
     Ranked, explainable worker-candidate recommendations for one of the
     requesting employer's own job posts. Only the verified, owning
     employer may request recommendations for a given job.
+
+    Compatibility without the commute decides alone. Beside it is one
+    word: whether the worker has confirmed the commute to this job. Nothing is routed.
     """
 
     permission_classes = [IsAuthenticated, IsEmployer, IsVerifiedEmployer]
@@ -97,27 +111,24 @@ class JobWorkerRecommendationsView(APIView):
         ).first()
 
         if job is None:
-            return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
+            return coded_error("job_not_found", status.HTTP_404_NOT_FOUND)
 
         if job.employer.user_id != request.user.id:
-            return Response(
-                {"detail": "Only the owning employer can view recommendations for this job."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+            return coded_error("job_recommendations_owner_only", status.HTTP_403_FORBIDDEN)
+
+        if "max_distance_km" in request.query_params:
+            return coded_error("query_not_supported", status.HTTP_400_BAD_REQUEST, name="max_distance_km")
 
         limit, error_response = _parse_limit(request)
 
         if error_response is not None:
             return error_response
 
-        workers = filter_candidate_workers_for_job(job)
-
-        results = [evaluate_match(worker, job, direction="job_to_worker") for worker in workers]
-        results.sort(key=lambda result: (-result.final_score, result.worker.id))
-        results = results[:limit]
-
-        serializer = WorkerRecommendationSerializer(results, many=True)
-        return Response(serializer.data)
+        try:
+            candidates = recommend_candidates(job, limit, request.user)
+        except PermissionDenied:  # lost since the checks above
+            return coded_error("job_recommendations_owner_only", status.HTTP_403_FORBIDDEN)
+        return Response(CandidateRecommendationSerializer(candidates, many=True).data)
 
 
 class OpportunityAdvisoryView(APIView):
@@ -127,7 +138,7 @@ class OpportunityAdvisoryView(APIView):
     profile: jobs that are a "near miss" (final_match_score in the
     configurable inclusive range), and the required skills missing
     across those jobs, ranked by how many opportunities learning each
-    one would unlock.
+    one would unlock. Another format with ``ROAD_MATCHING_ENABLED``.
     """
 
     permission_classes = [IsAuthenticated, IsWorker]
@@ -136,10 +147,10 @@ class OpportunityAdvisoryView(APIView):
         worker_profile = WorkerProfile.objects.filter(user=request.user).select_related("user").first()
 
         if worker_profile is None:
-            return Response(
-                {"detail": "Worker profile not found. Create your worker profile first."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return coded_error("worker_profile_required", status.HTTP_404_NOT_FOUND)
+
+        if settings.ROAD_MATCHING_ENABLED:
+            return Response(RoadOpportunityAdvisorySerializer(build_road_advisory(worker_profile)).data)
 
         advisory = build_opportunity_advisory(worker_profile)
         serializer = OpportunityAdvisorySerializer(advisory)
