@@ -175,6 +175,15 @@ class RecommendationWeightValidationTests(TestCase):
                     with self.assertRaises(AssertionError):
                         services.validate_recommendation_settings()
 
+    def test_rejects_non_positive_or_non_finite_wage_conversion(self):
+        for key in ("WORKING_HOURS_PER_DAY", "WORKING_DAYS_PER_MONTH"):
+            for value in (0, -1, float("nan"), float("inf")):
+                with self.subTest(key=key, value=value):
+                    invalid_settings = {**settings.RECOMMENDATION_SETTINGS, key: value}
+                    with override_settings(RECOMMENDATION_SETTINGS=invalid_settings):
+                        with self.assertRaises(AssertionError):
+                            services.validate_recommendation_settings()
+
     def test_rejects_invalid_neutral_score(self):
         for value in (-0.01, 100.01, float("nan"), float("inf")):
             with self.subTest(value=value):
@@ -364,6 +373,79 @@ class AvailabilityPreferenceScoreTests(RecommendationServiceTestsBase):
         self.assertEqual(
             sub_scores["travel_radius_compatibility_score"], settings.RECOMMENDATION_SETTINGS["NEUTRAL_SCORE_WHEN_UNKNOWN"]
         )
+
+
+class WageCompatibilityTests(RecommendationServiceTestsBase):
+    """`self.worker` expects NPR 1000 per day."""
+
+    MEETS = "Job wage meets the worker's expected wage."
+    BELOW = "Offered wage is below the worker's expected wage."
+    UNKNOWN = "Fixed-price job has no duration; its daily wage could not be compared."
+
+    def _evaluate(self, wage_type, wage_amount, duration_days=None):
+        self.job.wage_type = wage_type
+        self.job.wage_amount = Decimal(wage_amount)
+        self.job.duration_days = duration_days
+        return services.evaluate_match(self.worker, self.job, direction="worker_to_job")
+
+    def test_wages_are_compared_as_daily_rates(self):
+        WageType = JobPost.WageType
+        cases = (
+            # wage_type, amount, duration_days, expected score, expected message
+            (WageType.HOURLY, "125.00", None, 100.0, self.MEETS),
+            (WageType.HOURLY, "62.50", None, 50.0, self.BELOW),
+            (WageType.DAILY, "1000.00", None, 100.0, self.MEETS),
+            (WageType.DAILY, "500.00", None, 50.0, self.BELOW),
+            (WageType.MONTHLY, "26000.00", None, 100.0, self.MEETS),
+            (WageType.MONTHLY, "13000.00", None, 50.0, self.BELOW),
+            (WageType.FIXED, "5000.00", 5, 100.0, self.MEETS),
+            (WageType.FIXED, "5000.00", 10, 50.0, self.BELOW),
+        )
+        for wage_type, amount, duration_days, score, message in cases:
+            with self.subTest(wage_type=wage_type, amount=amount, duration_days=duration_days):
+                result = self._evaluate(wage_type, amount, duration_days)
+                self.assertEqual(result.availability_sub_scores["wage_compatibility_score"], score)
+                messages = result.reasons + result.warnings
+                self.assertEqual(
+                    [m for m in messages if m in (self.MEETS, self.BELOW, self.UNKNOWN)], [message]
+                )
+
+    def test_fixed_wage_without_usable_duration_is_neutral(self):
+        for duration_days in (None, 0):
+            with self.subTest(duration_days=duration_days):
+                result = self._evaluate(JobPost.WageType.FIXED, "5000.00", duration_days)
+                self.assertEqual(
+                    result.availability_sub_scores["wage_compatibility_score"],
+                    settings.RECOMMENDATION_SETTINGS["NEUTRAL_SCORE_WHEN_UNKNOWN"],
+                )
+                self.assertIn(self.UNKNOWN, result.warnings)
+                self.assertNotIn(self.MEETS, result.reasons)
+                self.assertNotIn(self.BELOW, result.warnings)
+
+    def test_no_expected_wage_adds_no_wage_message(self):
+        self.worker.expected_wage = None
+        result = self._evaluate(JobPost.WageType.FIXED, "5000.00")
+        self.assertEqual(result.availability_sub_scores["wage_compatibility_score"], 100.0)
+        self.assertNotIn(self.UNKNOWN, result.warnings)
+
+    def test_zero_expected_wage_is_always_met(self):
+        self.worker.expected_wage = Decimal("0.00")
+        result = self._evaluate(JobPost.WageType.FIXED, "5000.00")
+        self.assertEqual(result.availability_sub_scores["wage_compatibility_score"], 100.0)
+        self.assertIn(self.MEETS, result.reasons)
+
+    def test_conversion_rates_are_configurable(self):
+        custom = {
+            **settings.RECOMMENDATION_SETTINGS,
+            "WORKING_HOURS_PER_DAY": 10,
+            "WORKING_DAYS_PER_MONTH": 20,
+        }
+        with override_settings(RECOMMENDATION_SETTINGS=custom):
+            self.job.wage_amount = Decimal("100.00")
+            self.job.wage_type = JobPost.WageType.HOURLY
+            self.assertEqual(services.daily_wage_for_job(self.job), Decimal("1000"))
+            self.job.wage_type = JobPost.WageType.MONTHLY
+            self.assertEqual(services.daily_wage_for_job(self.job), Decimal("5"))
 
 
 class ReliabilityScoreTests(RecommendationServiceTestsBase):

@@ -21,7 +21,7 @@ export function CandidateCard({ candidate }: CandidateCardProps) {
         {candidate.is_available ? 'Available' : 'Not currently available'}
       </p>
       {candidate.expected_wage && (
-        <p className="text-sm text-text-secondary">Expects Rs. {candidate.expected_wage}</p>
+        <p className="text-sm text-text-secondary">Expects Rs. {candidate.expected_wage} per day</p>
       )}
       <SkillChipList skills={candidate.skills} />
     </div>

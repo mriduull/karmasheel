@@ -330,6 +330,11 @@ RECOMMENDATION_SETTINGS = {
     # when coordinates are missing) - neither rewards nor penalizes.
     "NEUTRAL_SCORE_WHEN_UNKNOWN": 50.0,
 
+    # WorkerProfile.expected_wage is NPR per day. These convert hourly and
+    # monthly job wages to a daily rate before the two are compared.
+    "WORKING_HOURS_PER_DAY": 8,
+    "WORKING_DAYS_PER_MONTH": 26,
+
     # skill_score = SKILL_WEIGHT_REQUIRED_COVERAGE * required_skill_coverage
     #             + SKILL_WEIGHT_COSINE_SIMILARITY * cosine_similarity_score
     "SKILL_WEIGHT_REQUIRED_COVERAGE": 0.70,

@@ -97,7 +97,7 @@ export function EmployerRecommendations() {
                       </p>
                       {recommendation.worker.expected_wage && (
                         <p className="text-sm text-text-secondary">
-                          Expects Rs. {recommendation.worker.expected_wage}
+                          Expects Rs. {recommendation.worker.expected_wage} per day
                         </p>
                       )}
                       <div className="mt-2">

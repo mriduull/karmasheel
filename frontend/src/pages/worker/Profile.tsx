@@ -875,7 +875,7 @@ function AvailabilitySection({ profile }: { profile: WorkerProfile }) {
         </label>
       </div>
       <TextField
-        label="Expected wage"
+        label="Expected wage (NPR per day)"
         hint="Optional — leave blank to remove"
         inputMode="decimal"
         error={errors.expected_wage?.message}

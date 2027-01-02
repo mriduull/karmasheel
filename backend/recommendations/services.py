@@ -18,8 +18,9 @@ Each worker/job pair is scored on five 0-100 components:
   the weighted formulas.
 - ``experience_score``: worker experience vs. the job's required
   experience.
-- ``availability_preference_score``: wage compatibility and travel-radius
-  comfort, from fields that already exist on ``WorkerProfile``.
+- ``availability_preference_score``: wage compatibility (compared as
+  daily rates) and travel-radius comfort, from fields that already exist
+  on ``WorkerProfile``.
 - ``reliability_verification_score``: a simplified, cold-start-safe
   signal from contact verification, employer verification status,
   profile completeness, completed engagements, and ratings received.
@@ -46,9 +47,11 @@ would double-count the same underlying component scores that
 
 import math
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from django.conf import settings
 
+from jobs.models import JobPost
 from jobs.services import filter_active_jobs_for_worker, haversine_distance_km
 from profiles.models import EmployerProfile, WorkerProfile
 
@@ -250,6 +253,47 @@ def calculate_experience_score(worker_experience_years, required_experience_year
 # Section 6 - availability / worker-preference scoring
 # ---------------------------------------------------------------------
 
+def daily_wage_for_job(job):
+    """The job's wage as NPR per day, the unit of
+    ``WorkerProfile.expected_wage``. ``None`` (never guessed) for a
+    fixed-price job without a usable duration."""
+
+    if job.wage_type == JobPost.WageType.HOURLY:
+        return job.wage_amount * Decimal(str(_settings()["WORKING_HOURS_PER_DAY"]))
+
+    if job.wage_type == JobPost.WageType.MONTHLY:
+        return job.wage_amount / Decimal(str(_settings()["WORKING_DAYS_PER_MONTH"]))
+
+    if job.wage_type == JobPost.WageType.FIXED:
+        return job.wage_amount / job.duration_days if job.duration_days else None
+
+    return job.wage_amount
+
+
+def calculate_wage_compatibility(worker_profile, job):
+    """Returns (score, meets_expectation). ``meets_expectation`` is
+    ``None`` when there is no expectation, or no daily rate to compare it
+    with. Shared by scoring and the explanation so they cannot disagree."""
+
+    expected_wage = worker_profile.expected_wage
+
+    if expected_wage is None:
+        return 100.0, None  # no expectation stated, nothing to disappoint
+
+    if expected_wage <= 0:
+        return 100.0, True  # any wage satisfies it, whatever the unit
+
+    daily_wage = daily_wage_for_job(job)
+
+    if daily_wage is None:
+        return _settings()["NEUTRAL_SCORE_WHEN_UNKNOWN"], None
+
+    if daily_wage >= expected_wage:
+        return 100.0, True
+
+    return clamp_score(float(daily_wage) / float(expected_wage) * 100), False
+
+
 def calculate_availability_preference_score(worker_profile, job, distance_km):
     """Average of wage compatibility and travel-radius comfort, built
     only from fields that already exist on WorkerProfile/JobPost. Returns
@@ -258,12 +302,7 @@ def calculate_availability_preference_score(worker_profile, job, distance_km):
 
     neutral = _settings()["NEUTRAL_SCORE_WHEN_UNKNOWN"]
 
-    if worker_profile.expected_wage is None:
-        wage_score = 100.0  # no expectation stated, nothing to disappoint
-    elif job.wage_amount >= worker_profile.expected_wage:
-        wage_score = 100.0
-    else:
-        wage_score = clamp_score(float(job.wage_amount) / float(worker_profile.expected_wage) * 100)
+    wage_score, _ = calculate_wage_compatibility(worker_profile, job)
 
     if distance_km is None or worker_profile.preferred_travel_radius_km is None:
         radius_score = neutral
@@ -533,6 +572,12 @@ def validate_recommendation_settings():
             "settings.RECOMMENDATION_SETTINGS MAX_DISTANCE_KM must be greater than 0."
         )
 
+    for key in ("WORKING_HOURS_PER_DAY", "WORKING_DAYS_PER_MONTH"):
+        if _finite_numeric_setting(recommendation_settings, key) <= 0:
+            raise AssertionError(
+                f"settings.RECOMMENDATION_SETTINGS {key} must be greater than 0."
+            )
+
     neutral_score = _finite_numeric_setting(
         recommendation_settings, "NEUTRAL_SCORE_WHEN_UNKNOWN"
     )
@@ -678,7 +723,11 @@ def _build_reasons_and_warnings(
         reasons.append("Available for work.")
 
     if worker_profile.expected_wage is not None:
-        if job.wage_amount >= worker_profile.expected_wage:
+        _, meets_expected_wage = calculate_wage_compatibility(worker_profile, job)
+
+        if meets_expected_wage is None:
+            warnings.append("Fixed-price job has no duration; its daily wage could not be compared.")
+        elif meets_expected_wage:
             reasons.append("Job wage meets the worker's expected wage.")
         else:
             warnings.append("Offered wage is below the worker's expected wage.")

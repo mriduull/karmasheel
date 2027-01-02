@@ -612,7 +612,7 @@ def _build_reportlab_pdf(context):
         ),
     ]
     if context["expected_wage"] is not None:
-        work_details.append(("Expected wage", f"NPR {context['expected_wage']}"))
+        work_details.append(("Expected wage", f"NPR {context['expected_wage']} per day"))
     if context["preferred_travel_radius_km"] is not None:
         work_details.append(
             (
