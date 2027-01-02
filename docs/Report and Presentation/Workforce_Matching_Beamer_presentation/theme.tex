@@ -1,0 +1,57 @@
+% Shared college layout. The cover uses Beamer's plain frame option.
+\usefonttheme{serif}
+\usepackage{times}
+\usepackage{tikz}
+\setbeamertemplate{navigation symbols}{}
+\definecolor{college}{HTML}{004F68}
+\setbeamercolor{structure}{fg=college}
+\setbeamercolor{local structure}{fg=black}
+\setbeamercolor{frametitle}{fg=college}
+\setbeamertemplate{itemize item}{\color{black}\normalsize$\bullet$}
+\setbeamertemplate{enumerate item}{\color{black}\insertenumlabel.}
+\setbeamersize{text margin left=7mm,text margin right=7mm}
+\newcommand{\TUlogo}{\includegraphics[height=10.5mm]{assets/tribhuvan-university-logo.png}}
+\newcommand{\HCElogo}{\includegraphics[trim=2bp 0bp 208bp 0bp,clip,height=10.5mm]{assets/himalaya-college-of-engineering-logo.png}}
+
+% Keep short headings at full size. Only shrink titles that exceed the available width.
+\newsavebox{\headingbox}
+\newcommand{\fitheading}[2]{%
+  \sbox{\headingbox}{#2}%
+  \ifdim\wd\headingbox>#1\relax
+    \resizebox{#1}{!}{\usebox{\headingbox}}%
+  \else\usebox{\headingbox}\fi}
+\newcommand{\headingtext}{\fitheading{91mm}{\fontsize{14}{15}\selectfont\bfseries\MakeUppercase{\insertframetitle}}}
+\makeatletter
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip
+  \hbox to \linewidth{\hskip-7mm%
+  \begin{tikzpicture}[x=1mm,y=-1mm,every node/.style={inner sep=0pt,outer sep=0pt}]
+    \path (0,0) rectangle (128,12.6);
+    \node at (10,6.5) {\TUlogo};
+    \node at (116.5,6.5) {\HCElogo};
+    \ifx\insertframesubtitle\@empty
+      \node[anchor=west,text=college] at (17,6.8) {\headingtext};
+      \fill[college] (0,12.1) rectangle (128,12.6);
+    \else
+      \node[text=college] at (64,6.8) {\headingtext};
+      \fill[college] (0,12.3) rectangle (128,12.6);
+      \fill[college] (0,12.5) rectangle (64,20.2);
+      \shade[left color=college,right color=white!94!black] (63.9,12.5) rectangle (128,20.2);
+      \node[anchor=west,text=white] at (4,16.3)
+        {\fitheading{77mm}{\fontsize{12}{13}\selectfont\insertframesubtitle}};
+    \fi
+  \end{tikzpicture}\hss}%
+}
+% Leave space for the subtitle automatically on figure slides.
+\newcommand{\figurefile}[1]{%
+  \centering
+  \ifx\insertframesubtitle\@empty
+    \includegraphics[width=\linewidth,height=74mm,keepaspectratio]{assets/#1}%
+  \else
+    \includegraphics[width=\linewidth,height=66mm,keepaspectratio]{assets/#1}%
+  \fi\par}
+\makeatother
+\setbeamertemplate{footline}{%
+  \vbox{\hbox{\hskip1.6mm\color{gray}\fontsize{6}{7}\selectfont\defensedate}%
+  \vskip.8mm\nointerlineskip
+  \hbox{\includegraphics[trim=0bp 2bp 0bp 39bp,clip,width=\paperwidth,height=1.8mm]{assets/college-footer.png}}}}

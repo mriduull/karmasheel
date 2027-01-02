@@ -1,0 +1,1594 @@
+\documentclass[12pt,a4paper,oneside,openany]{report}
+\usepackage{xcolor}
+\usepackage[utf8]{inputenc}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[
+    a4paper,
+    left=1.5in,
+    right=1.0in,
+    top=1.0in,
+    bottom=1.0in
+]{geometry}
+\usepackage{float}
+\usepackage{setspace} % Provides \setstretch
+\setstretch{1.5}
+
+\usepackage{graphicx} % Figures
+\usepackage{rotating} % Landscape figures
+\usepackage{newtxtext,newtxmath} % Times-style text and mathematics
+\usepackage{amsmath} % Mathematics
+\usepackage{titlesec} %formatting chapters
+\usepackage{ulem} % For underlining
+\usepackage{chngcntr} % For counter control
+\usepackage{url}
+\usepackage{pdflscape}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\setlist[itemize]{itemsep=1pt,topsep=3pt,parsep=0pt,partopsep=0pt}
+\usepackage{tocloft} % Table of contents and list formatting
+\usepackage[hidelinks]{hyperref} 
+\hypersetup{ linktoc=all, bookmarksopen=true }
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{2}
+\setlength{\parskip}{2pt}
+\setlength{\parindent}{0pt}
+\setlength{\intextsep}{1.5\baselineskip}
+\setlength{\textfloatsep}{1.5\baselineskip}
+\usepackage{fancyhdr}
+\setlength{\headheight}{14.5pt}
+\setlength{\headsep}{0.5in}
+\setlength{\footskip}{0.5in}
+\titleformat{\chapter}[hang]
+{\normalfont\fontsize{16pt}{19.2pt}\selectfont\bfseries\raggedright}
+{CHAPTER \thechapter:}{1em}{\MakeUppercase}
+\titleformat{\section}[hang]
+{\normalfont\fontsize{14pt}{16.8pt}\selectfont\bfseries}{\thesection.}{1em}{}
+\titleformat{\subsection}[hang]
+{\normalfont\fontsize{13pt}{15.6pt}\selectfont\bfseries}{\thesubsection.}{1em}{}
+\titleformat{\subsubsection}[hang]
+{\normalfont\fontsize{12pt}{14.4pt}\selectfont\bfseries}{\thesubsubsection.}{1em}{}
+\titlespacing*{\chapter}{0pt}{0pt}{15pt}
+\titlespacing*{\section}{0pt}{10pt}{5pt}
+\titlespacing*{\subsection}{0pt}{8pt}{4pt}
+\titlespacing*{\subsubsection}{0pt}{6pt}{3pt}
+\graphicspath{{Images/}}%image folder name
+\newcommand{\ProjectTitle}{JOB MATCHING SYSTEM AND OPPORTUNITY-ADVISORY SYSTEM FOR BLUE-COLLAR WORKERS USING EXPLAINABLE HYBRID RECOMMENDATION TECHNIQUES}
+\newcommand{\ReportType}{MAJOR PROJECT FINAL REPORT}
+\counterwithin{figure}{chapter}
+\counterwithin{table}{chapter}
+\renewcommand{\thefigure}{\thechapter.\arabic{figure}}
+\renewcommand{\thetable}{\thechapter.\arabic{table}}
+
+\usepackage{ragged2e}
+
+\usepackage{caption}
+\captionsetup[table]{skip=6pt}
+\begin{document}
+\pagenumbering{gobble} % suppress page numbering temporarily
+\newgeometry{left=1.5in,right=1.0in,top=1.25in,bottom=1.0in}
+
+\begin{titlepage}
+    \centering
+    \setstretch{1.5}
+
+    \includegraphics[width=1.5in,height=1.5in]
+    {Images/TU LOGO SNIPPET PNG.PNG}\\[0.12cm]
+
+    {\fontsize{14pt}{16.8pt}\selectfont\textbf{Tribhuvan University}}\\[0.08cm]
+    {\fontsize{14pt}{16.8pt}\selectfont\textbf{Institute Of Engineering}}\\[0.08cm]
+    {\fontsize{14pt}{16.8pt}\selectfont\textbf{Himalaya College Of Engineering}}\\[0.10cm]
+
+    {\fontsize{12pt}{14.4pt}\selectfont\textbf{[Code: CT 707]}}\\[0.12cm]
+    {\fontsize{12pt}{14.4pt}\selectfont\textbf{A Major Project Final Report On}}\\[0.12cm]
+
+    {\fontsize{12pt}{14.4pt}\selectfont\textbf{\ProjectTitle}}\\[0.18cm]
+
+    {\fontsize{12pt}{14.4pt}\selectfont\textbf{\underline{Submitted by:}}}\\[0.10cm]
+    {\fontsize{12pt}{14.4pt}\selectfont
+    Kriti Bhusal (HCE079BCT013)\\
+    Mridul Sharma (HCE079BCT019)\\
+    Riwaj Karki (HCE079BCT031)\\
+    Sitashma Budhathoki (HCE079BCT041)}\\[0.15cm]
+
+    {\fontsize{12pt}{14.4pt}\selectfont
+    A Major Project Final Report Submitted to the Department of Electronics and Computer
+    Engineering in Partial Fulfillment of the Requirements for the Bachelor's Degree in
+    Computer Engineering}\\[0.15cm]
+
+    {\fontsize{13pt}{15.6pt}\selectfont\textbf{Department Of Electronics And Computer Engineering}}\\[0.10cm]
+    {\fontsize{12pt}{14.4pt}\selectfont\textbf{Lalitpur, Nepal}}\\[0.10cm]
+    {\fontsize{12pt}{14.4pt}\selectfont\textbf{January, 2027}}
+\end{titlepage}
+
+\restoregeometry
+\begin{titlepage}
+    \centering
+    \setstretch{1.5}
+    \vspace*{0.5cm}
+
+    {\fontsize{18pt}{21.6pt}\selectfont\textbf{\ProjectTitle}}\\[0.7cm]
+    {\fontsize{14pt}{16.8pt}\selectfont\textbf{\ReportType}}\\[0.8cm]
+
+    {\fontsize{14pt}{16.8pt}\selectfont Submitted by}\\[0.35cm]
+    {\fontsize{12pt}{14.4pt}\selectfont
+    Kriti Bhusal (HCE079BCT013)\\
+    Mridul Sharma (HCE079BCT019)\\
+    Riwaj Karki (HCE079BCT031)\\
+    Sitashma Budhathoki (HCE079BCT041)}\\[0.45cm]
+
+    {\fontsize{14pt}{16.8pt}\selectfont\underline{PROJECT SUPERVISOR:}}\\[0.25cm]
+    {\fontsize{12pt}{14.4pt}\selectfont\textbf{Er. Hasina Shakya}}\\[0.65cm]
+
+    {\fontsize{14pt}{16.8pt}\selectfont
+    A Major Project Final Report Submitted in Partial Fulfillment of the Requirements for the
+    Bachelor's Degree in Computer Engineering}\\[0.8cm]
+
+    {\fontsize{14pt}{16.8pt}\selectfont Department Of Electronics And Computer Engineering}\\[0.25cm]
+    \uppercase{{\fontsize{14pt}{16.8pt}\selectfont\textbf{Himalaya College Of Engineering}}}\\[0.25cm]
+    {\fontsize{14pt}{16.8pt}\selectfont Tribhuvan University}\\[0.25cm]
+    {\fontsize{14pt}{16.8pt}\selectfont Lalitpur, Nepal}\\[0.65cm]
+    {\fontsize{14pt}{16.8pt}\selectfont January, 2027}
+\end{titlepage}
+\newpage
+\pagenumbering{roman}
+\setcounter{page}{3}
+\pagestyle{fancy}
+\fancyhf{} % Clear all header and footer fields
+\fancyfoot[C]{\thepage} % Page number at bottom center
+\renewcommand{\headrulewidth}{0pt} % Remove header rule
+\renewcommand{\footrulewidth}{0pt} % Remove footer rule
+\newpage
+\phantomsection
+\addcontentsline{toc}{chapter}{\numberline{}Acknowledgement}
+\begin{center}
+    {\fontsize{16pt}{19.2pt}\selectfont\textbf{ACKNOWLEDGEMENT}}
+\end{center}
+\vspace{0.5cm}
+
+We would like to express our sincere gratitude to our project supervisor, Er. Hasina Shakya, for her guidance, constructive feedback and support throughout the development of this project.
+
+We are grateful to the Department of Electronics and Computer Engineering, Himalaya College of Engineering, for providing the academic environment and resources necessary to carry out this work. We also thank the faculty members for their suggestions and encouragement.
+
+Finally, we appreciate the support of our families and friends throughout the project. We acknowledge the collective effort and cooperation of all team members in the design, development, testing and documentation of the system.
+
+\newpage
+\phantomsection
+\begin{center}
+    {\fontsize{16pt}{19.2pt}\selectfont\textbf{ABSTRACT}}
+\end{center}
+\addcontentsline{toc}{chapter}{\numberline{}Abstract}
+\vspace{0.5cm}
+
+{
+\fontsize{12pt}{18pt}\selectfont
+\setstretch{1.5}
+\justifying
+
+This project develops a web-based workforce-matching and opportunity-advisory system for blue-collar workers in Nepal. Standardized skills, multi-criteria filtering and explainable weighted ranking support bidirectional recommendations. Optional multilingual text extraction and E5 retrieval suggest skills for user confirmation, while near-miss analysis identifies recurring missing requirements. In a provisional development experiment, E5 achieved Recall@1 of 88.9\% compared with 61.1\% for lexical retrieval. The implemented workflows demonstrate transparent matching and skill-gap advice; independent evaluation of recommendation relevance remains necessary.
+
+\par
+}
+\vspace{0.4cm}
+
+\noindent\textbf{Keywords:}
+\textit{Explainable recommendation, Hybrid recommendation, Multilingual NLP, Opportunity advisory, Semantic retrieval, Workforce matching}
+\newpage
+\renewcommand{\contentsname}{\fontsize{16pt}{19.2pt}\selectfont\textbf{TABLE OF CONTENTS}}
+\begingroup
+\setstretch{1.05}
+\setlength{\cftbeforetoctitleskip}{0pt}
+\setlength{\cftaftertoctitleskip}{10pt}
+\setlength{\cftbeforechapskip}{4pt}
+\tableofcontents
+\endgroup
+\newpage
+\renewcommand{\listfigurename}{\fontsize{16pt}{19.2pt}\selectfont\textbf{LIST OF FIGURES}}
+\begingroup
+\setstretch{1.05}
+\setlength{\cftbeforeloftitleskip}{0pt}
+\setlength{\cftafterloftitleskip}{10pt}
+\listoffigures
+\endgroup
+\addcontentsline{toc}{chapter}{\numberline{}List of Figures}
+\newpage
+\renewcommand{\listtablename}{\fontsize{16pt}{19.2pt}\selectfont\textbf{LIST OF TABLES}}
+\begingroup
+\setstretch{1.05}
+\setlength{\cftbeforelottitleskip}{0pt}
+\setlength{\cftafterlottitleskip}{10pt}
+\listoftables
+\endgroup
+\addcontentsline{toc}{chapter}{\numberline{}List of Tables}
+\newpage
+{\fontsize{16pt}{19.2pt}\selectfont\textbf{LIST OF ABBREVIATIONS}}
+\addcontentsline{toc}{chapter}{\numberline{}List of Abbreviations}
+\vspace{0.5cm}
+
+\begin{tabular}{p{0.18\linewidth} p{0.72\linewidth}}
+\textbf{API}       & Application Programming Interface \\[0.15cm]
+\textbf{CV}        & Curriculum Vitae \\[0.15cm]
+\textbf{DFD}       & Data Flow Diagram \\[0.15cm]
+\textbf{DRF}       & Django REST Framework \\[0.15cm]
+\textbf{ER}        & Entity--Relationship \\[0.15cm]
+\textbf{ESCO}      & European Skills, Competences, Qualifications and Occupations \\[0.15cm]
+\textbf{JWT}       & JSON Web Token \\[0.15cm]
+\textbf{LLM}       & Large Language Model \\[0.15cm]
+\textbf{MRR}       & Mean Reciprocal Rank \\[0.15cm]
+\textbf{NLP}       & Natural Language Processing \\[0.15cm]
+\textbf{ORM}       & Object-Relational Mapper \\[0.15cm]
+\textbf{PAN}       & Permanent Account Number \\[0.15cm]
+\textbf{REST}      & Representational State Transfer \\[0.15cm]
+\textbf{SDLC}      & Software Development Life Cycle \\[0.15cm]
+\textbf{SQL}       & Structured Query Language \\[0.15cm]
+\textbf{UI}        & User Interface \\[0.15cm]
+\textbf{VAT}       & Value Added Tax \\
+\end{tabular}
+\newpage
+
+\chapter{Introduction}
+\pagenumbering{arabic}
+\setcounter{page}{1}
+\normalsize
+
+\section{Background Information}
+
+Informal employment accounts for a substantial share of employment in Nepal \cite{cbs2019nlfs}. Workers and employers often rely on personal networks and informal advertisements, making suitable local opportunities difficult to discover. A structured platform can help both parties compare skills and practical employment conditions and identify relevant opportunities.
+
+\section{Problem Statement}
+
+
+\begin{itemize}
+    \item Blue-collar workers and employers face difficulties in discovering suitable employment opportunities and workers due to fragmented and informal recruitment channels.
+
+    \item Inconsistent skill descriptions and limited consideration of contextual factors hinder effective workforce matching, while workers receive limited guidance on skill gaps affecting their employment opportunities.
+\end{itemize}
+
+\section{Objectives}
+
+\begin{itemize}
+    \item To design and develop a web-based workforce-matching platform for blue-collar workers and employers.
+
+    \item To implement an explainable bidirectional recommendation system with skill normalization and opportunity advisory for blue-collar workers.
+\end{itemize}
+
+\section{Scope and Applications}
+
+\subsection{Scope}
+
+
+
+\begin{itemize}
+    \item Worker and employer registration, authentication,
+    profile management, and employer verification.
+
+    \item Job posting, searching, filtering, application
+    management, and employment-related interactions.
+
+    \item Skill normalization and explainable bidirectional
+    recommendations based on skill compatibility and
+    relevant contextual factors.
+
+    \item CV generation, opportunity advisory, ratings, and administrative management. Complaint handling remains planned.
+\end{itemize}
+
+\subsection{Applications}
+
+The platform supports local, temporary, part-time, shift-based and regular employment by connecting workers and employers through structured requirements and preferences.
+
+\chapter{Literature Review}
+\label{chap:literature-review}
+
+\section{Hybrid and Explainable Recommendation}
+Ertugrul and Bitirim review content-based, collaborative, knowledge-based and hybrid job recommendation approaches \cite{ertugrul2025jrs}. Cano and Morisio discuss hybrid methods for reducing cold-start and data-sparsity limitations \cite{cano2017hybrid}. Zhang and Chen emphasize explanations that make recommendations understandable \cite{zhang2020explainable}. These findings motivate a transparent, rules-based initial system that does not depend on historical interactions.
+
+\section{Candidate Retrieval and Skill Matching}
+Cosine similarity provides a vector-space baseline for comparing standardized skill sets \cite{manning2008ir}. Zhao \textit{et al.} retrieve candidates using fused text, skill and location embeddings before contextual reranking \cite{zhao2021embedding}. This project adopts the two-stage principle through database filtering and deterministic weighted ranking, rather than full embedding-based candidate retrieval.
+
+\section{Skill Normalization and Multilingual NLP}
+Javed \textit{et al.} investigate normalization of occupational skills \cite{javed2017skills}, while Nguyen \textit{et al.} explore LLM-assisted skill extraction \cite{nguyen2024skill}. E5 uses contrastive learning for semantic retrieval \cite{wang2022e5}; multilingual E5 extends this approach across languages \cite{wang2024multilingual}. ESCO provides occupational and skill reference concepts \cite{esco}. The project combines these resources with a local taxonomy, optional language-model extraction (including GPT-OSS-120B through Groq \cite{openai2025gptoss,groq}), and user-confirmed mappings. Semantic similarity retrieves candidates rather than establishing equivalence.
+
+\section{Geographical and Reciprocal Matching}
+Levinson and El-Geneidy show why network distance better represents travel than straight-line distance \cite{levinson2009circuity}. Reciprocal recommenders consider preferences of both parties \cite{palomares2021reciprocal}. These ideas motivate geographical scoring, optional Geoapify routing \cite{geoapify}, and separate mutual-suitability explanations.
+
+\section{Opportunity Advisory and Research Gap}
+De Groot \textit{et al.} investigate occupation--skill relationships using knowledge graphs \cite{degroot2021knowledgegraph}; Ong and Lim use embeddings and neural networks for skill recommendation \cite{ong2023skillrec}. This project instead prioritizes missing requirements from individual near-miss jobs. The reviewed methods motivate combining standardized multilingual skill discovery, contextual ranking, and opportunity advice for Nepal's local employment setting \cite{cbs2019nlfs}. Full embedding-based candidate retrieval, learned occupational relationships and interaction-based personalization remain future enhancements.
+
+\chapter{Requirement Analysis and System Design}
+\section{Requirement Analysis}
+\subsection{Functional Requirements}
+
+{
+\setlength{\intextsep}{0pt}
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth,height=0.77\textheight,keepaspectratio]{Images/use_case_diagram.pdf}
+    \caption{Use-case diagram of the Workforce Matching platform}
+    \label{fig:use-case}
+\end{figure}
+}
+
+Figure~\ref{fig:use-case} identifies five actors: Guest, Worker, Employer, Verified Employer and Administrator. Guests browse jobs and register; workers manage profiles, apply and receive recommendations. Verified employers publish jobs and review candidates. Administrators maintain records, verification and skill data.
+
+\begin{longtable}{|p{0.075\linewidth}|p{0.25\linewidth}|p{0.57\linewidth}|}
+\caption{Functional Requirements}\label{tab:functional-requirements}\\\hline
+\textbf{ID} & \textbf{Requirement} & \textbf{Description} \\ \hline
+\endfirsthead
+\hline\textbf{ID} & \textbf{Requirement} & \textbf{Description} \\ \hline
+\endhead
+FR1 & Registration and access & Register workers and employers; authenticate by phone, email or username and password; enforce role, ownership and verification permissions. \\ \hline
+FR2 & Worker profiles & Maintain personal details, photo, skills, experience, availability, wage and work preferences. \\ \hline
+FR3 & Employer profiles and verification & Maintain organization, contact and location details; validate PAN/VAT format and manage verification status. \\ \hline
+FR4 & Location management & Set locations through address search, map selection or browser geolocation. \\ \hline
+FR5 & Skill selection and normalization & Select taxonomy skills or normalize lexical variants; record unresolved terms for review. \\ \hline
+FR6 & Occupational text analysis & With privacy confirmation, optionally analyze text and present confirmed, ambiguous, negated or unresolved suggestions; reject detected sensitive input. \\ \hline
+FR7 & Skill confirmation & Allow users to accept or reject suggestions before saving local skill identifiers. \\ \hline
+FR8 & Job management & Verified employers create, edit, duplicate and close owned jobs; clear scheduled dates and deadlines on duplication. \\ \hline
+FR9 & Job inference and validation & Suggest category/subcategory; validate dates and disjoint required/preferred skills. \\ \hline
+FR10 & Job discovery & Browse active jobs and filter by category, subcategory and work type; optionally search by road distance. \\ \hline
+FR11 & Commute preferences and consent & Set travel mode, grant or withdraw location-use consent and confirm or withdraw job-specific commutes; invalidate confirmations after workplace changes. \\ \hline
+FR12 & Worker recommendations & Rank suitable jobs using skills, experience, preferences, reliability and applicable distance. \\ \hline
+FR13 & Employer recommendations & Rank available workers for owned jobs without worker location or travel distance; expose only authorized commute confirmation status. \\ \hline
+FR14 & Recommendation explanations & Present scores, matched/missing skills, suitability factors and warnings; distinguish verified and unverified road commutes. \\ \hline
+FR15 & Application management & Apply once to eligible jobs, track or withdraw applications and permit authorized employers to shortlist, contact, hire or reject. \\ \hline
+FR16 & Work completion and ratings & Record completion or cancellation; allow each participant one rating per completed engagement. \\ \hline
+FR17 & Opportunity advisory & Identify near-miss jobs and prioritize missing required skills. \\ \hline
+FR18 & CV and localization & Preview/download a profile-based CV and support English and Nepali interfaces, subject to translation and rendering availability. \\ \hline
+FR19 & Administrative management & Manage users, profiles, jobs and verification; inspect applications and ratings. \\ \hline
+FR20 & Taxonomy and ESCO administration & Maintain categories, skills and aliases; review unmatched terms and approve/reject ESCO mappings. \\ \hline
+\end{longtable}
+
+\subsection{Non-Functional Requirements}
+\begin{longtable}{|p{0.075\linewidth}|p{0.25\linewidth}|p{0.57\linewidth}|}
+\caption{Non-Functional Requirements}\label{tab:non-functional-requirements}\\\hline
+\textbf{ID} & \textbf{Requirement} & \textbf{Description} \\ \hline
+\endfirsthead
+\hline\textbf{ID} & \textbf{Requirement} & \textbf{Description} \\ \hline
+\endhead
+NFR1 & Security and privacy & Enforce authentication, role/ownership checks, secure production configuration and consent-based location access. \\ \hline
+NFR2 & Reliability and data integrity & Validate inputs and state transitions, enforce database constraints, handle external-service failures and expose health/readiness endpoints. \\ \hline
+NFR3 & Performance & Use caching, throttling and external-service request limits; measure response times under representative workloads. \\ \hline
+NFR4 & Usability and explainability & Provide responsive bilingual interfaces, informative feedback and interpretable recommendation scores. \\ \hline
+NFR5 & Maintainability and interoperability & Use modular components, centralized configuration, automated tests and HTTP APIs. \\ \hline
+\end{longtable}
+
+\section{System Design}
+
+\subsection{Entity--Relationship Diagrams}
+The Chen-notation diagrams describe the relational database and its taxonomy reference data.
+
+\subsubsection{Core Workforce-Matching ER Diagram}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[
+        page=1,
+        width=\textwidth,
+        height=0.76\textheight,
+        keepaspectratio
+    ]{Images/Chen_ER_Diagrams.drawio.pdf}
+    \caption{ER diagram of the core workforce-matching system}
+    \label{fig:core-er-diagram}
+\end{figure}
+
+Figure~\ref{fig:core-er-diagram} connects accounts to role-specific profiles, jobs to employers, and applications to workers and jobs. Many-to-many skill relationships distinguish required and preferred skills; completed applications support reciprocal ratings. Separate commute consent and confirmation records protect location privacy.
+
+\subsubsection{Skill Taxonomy and ESCO ER Diagram}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[
+        page=2,
+        width=\textwidth,
+        height=0.76\textheight,
+        keepaspectratio
+    ]{Images/Chen_ER_Diagrams.drawio.pdf}
+    \caption{ER diagram of skill taxonomy and ESCO integration}
+    \label{fig:taxonomy-esco-er-diagram}
+\end{figure}
+
+Figure~\ref{fig:taxonomy-esco-er-diagram} shows categories, subcategories, skill tags and aliases. Unmatched terms and ESCO mappings have independent review records; the imported ESCO release, occupations, skills, relationships and ISCO groups remain separate from local matching identifiers.
+
+\subsection{Data Flow Diagram Level 0}
+The context diagram identifies the system boundary and five external entities.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.96\textwidth,height=0.76\textheight,keepaspectratio]{Images/dfd_Level_0_Workforce_Matching.pdf}
+    \caption{DFD Level 0 of the Workforce Matching platform}
+    \label{fig:dfd0}
+\end{figure}
+
+Figure~\ref{fig:dfd0} shows exchanges with workers, employers, administrators, Geoapify and the optional LLM provider. The platform receives profiles, requirements, applications and administrative decisions; it returns recommendations, advice and status information. External services return location or skill candidates.
+
+\subsection{Data Flow Diagram Level 1}
+The Level-1 DFD decomposes the platform into five internal processes and seven data stores.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{Images/DFD_1_Font_24.pdf}
+    \caption{DFD Level 1 of the Workforce Matching platform}
+    \label{fig:dfd_level_1}
+\end{figure}
+Figure~\ref{fig:dfd_level_1} illustrates the following processes:
+\begin{enumerate}
+\item Profile, verification and CV management: maintains account/profile records (D1), taxonomy references (D2) and generates CVs from profile data.
+\item Skill extraction and normalization: uses D2, semantic skill index (D6) and optional LLM extraction; returns suggestions for confirmation and administrative review.
+\item Job management and recommendation: stores jobs (D3) and combines profile, skill, application, commute and rating data to produce ranked matches and advice.
+\item Applications, hiring and ratings: maintains application/commute records (D4) and ratings (D5), enforcing permitted status changes.
+\item Location and commute processing: exchanges geocoding and routing information with Geoapify and reuses route cache records (D7).
+\end{enumerate}
+
+\subsection{Sequence Diagram}
+Figure~\ref{fig:recommendation-sequence} illustrates the default worker recommendation request and subsequent application. The API authenticates the worker, retrieves eligible records, scores and ranks them, and returns explanations. A later application request is validated separately.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{Images/Recommendation_Sequence.pdf}
+\caption{Worker recommendation and application sequence}
+\label{fig:recommendation-sequence}
+\end{figure}
+
+\subsection{Workflow Diagrams}
+
+\subsubsection{Admin Workflow}
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[
+        width=\textwidth,
+        height=0.83\textheight,
+        keepaspectratio
+    ]{Images/admin_workflow.pdf}
+    \caption{Admin workflow of the platform}
+    \label{fig:admin-workflow}
+\end{figure}
+
+Figure~\ref{fig:admin-workflow} shows the administrator selecting authorized tasks: managing records, reviewing verification, moderating records where permitted, maintaining skills and reviewing unmatched or ESCO mappings. Decisions are saved before returning to the panel.
+
+\subsubsection{Worker Workflow}
+
+Workers register or sign in, maintain profiles and confirm skills, then browse or receive ranked jobs. Applications proceed through permitted status transitions; CVs and opportunity advice are available, and completed engagements allow ratings.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[
+        width=\linewidth,
+        height=0.75\textheight,
+        keepaspectratio
+    ]{Images/Worker_Workflow.drawio.pdf}
+    \caption{Worker workflow of the platform}
+    \label{fig:worker-workflow}
+\end{figure}
+
+Figure~\ref{fig:worker-workflow} shows the worker journey from registration to employment feedback.
+
+\subsubsection{Employer Workflow}
+
+Employers register and submit verification details before publishing jobs or viewing ranked candidates. They confirm job requirements, manage applications and record hiring, completion or cancellation; completed engagements permit ratings.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[
+        width=\linewidth,
+        height=0.69\textheight,
+        keepaspectratio
+    ]{Images/Employer_Workflow_Corrected.drawio.pdf}
+    \caption{Employer workflow of the platform}
+    \label{fig:employer-workflow}
+\end{figure}
+
+Figure~\ref{fig:employer-workflow} connects hiring to the worker application workflow.
+
+\chapter{Methodology}
+
+\section{Basic System Architecture}
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth,height=0.72\textheight,keepaspectratio]{Images/System_Architecture.pdf}
+    \caption{Basic system architecture of the Workforce Matching platform}
+    \label{fig:architecture}
+\end{figure}
+
+Figure~\ref{fig:architecture} shows three logical layers: a React/TypeScript/Vite presentation layer, a Django REST Framework application layer and PostgreSQL persistence. The frontend communicates through JSON REST endpoints; administrators use Django administration. Backend views, serializers, permissions and services enforce business rules independently of frontend guards. Optional NLP, semantic retrieval and Geoapify integrations are disabled by default; recommendations use stored local skill identifiers and deterministic rules. This is a layered architecture; the local demonstration does not establish independently deployed physical tiers.
+
+\section{Operational Block Diagram}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[
+        width=0.90\textwidth,
+        height=0.78\textheight,
+        keepaspectratio
+    ]{Images/Operational_Block_Diagram.png}
+    \caption{Operational flow of workforce matching and opportunity advisory}
+    \label{fig:operational}
+\end{figure}
+
+Figure~\ref{fig:operational} summarizes the operational stages. The extraction and semantic retrieval blocks are optional; direct selection of standardized skills bypasses these blocks. Structured worker profiles and job posts supply skills, experience, preferences and employment conditions. Confirmed local skill identifiers feed direction-specific filtering and scoring; ranked jobs also support near-miss advice. Application records and ratings update reliability inputs.
+
+\subsection{Skill Discovery and Normalization}
+
+Workers and employers may use different phrases to represent the same practical competency. The system resolves such variations through a standardized local skill taxonomy and separate workflows for individual skill entry and occupational text analysis.
+
+\subsubsection{Rule-Based Normalization of Skill Phrases}
+
+The deterministic normalization service performs the following operations:
+
+\begin{enumerate}
+    \item Convert input to lowercase, normalize Unicode characters, and treat punctuation and whitespace as separators.
+    \item Search active standardized skills and aliases, including English and Nepali labels.
+    \item Recognize supported action phrases and equivalent reordered tokens after removing common connectors.
+    \item Use RapidFuzz string similarity to rank lexical candidates when an exact match is unavailable.
+    \item Accept eligible approximate matches only when they meet the configurable threshold and sufficiently exceed the next distinct candidate.
+    \item Present ambiguous or partial matches for human review. On save, unresolved or explicitly rejected selections can be recorded in the administrative review queue.
+\end{enumerate}
+
+Let $q_1$ and $q_2$ denote the highest and second-highest similarity scores for distinct skills. Approximate assignment is subject to:
+
+\begin{equation}
+q_1 \geq \tau
+\qquad \text{and} \qquad
+q_1-q_2 \geq \delta,
+\label{eq:normalization-threshold}
+\end{equation}
+where the default threshold $\tau$ is 85 and the minimum score margin $\delta$ is 5. Exact shared labels remain ambiguous. Additional linguistic safeguards prevent spelling similarity alone from automatically assigning Devanagari phrases.
+
+The similarity scores measure lexical resemblance and should not be interpreted as probabilities of semantic correctness. Workers can preview ranked possibilities, select an existing skill by identifier, or request review of the original wording. Preview requests do not modify profiles or review records.
+
+The versioned seed catalog contains 15 categories, 61 subcategories, 376 standardized skills, and 536 aliases, of which 164 are Romanized Nepali. These counts describe the checked-in seed file. Deployed database totals may differ after imports or administrative edits. The ESCO dataset is maintained in separate reference tables for occupational and skill discovery and mapping to local concepts. The local taxonomy remains the standardized representation used by the recommendation engine.
+
+\begin{table}[H]
+\centering
+\caption{Examples of Standardized Skill Discovery}
+\label{tab:normalization-example}
+\begin{tabular}{|p{0.29\linewidth}|p{0.29\linewidth}|p{0.30\linewidth}|}
+\hline
+\textbf{User Input} & \textbf{Standardized Skill} & \textbf{Method} \\
+\hline
+House Wiring & House Wiring & Exact name \\
+\hline
+home wiring & House Wiring & English alias \\
+\hline
+ghar wiring & House Wiring & Romanized Nepali alias \\
+\hline
+fan installation & Ceiling Fan Installation & English alias \\
+\hline
+Unrecognized phrase & Pending review & Unresolved input \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsubsection{Occupational Text Analysis}
+
+For longer descriptions of experience or job requirements, a separate authenticated API analyzes bounded occupational text. It checks the input for inappropriate personal information, recognizes explicit skill mentions, and, if a language-model provider is enabled, extracts candidate skills from contextual descriptions. The implementation supports configurable NLP providers, including Gemini and Groq. Optional multilingual E5 embeddings retrieve additional candidates from the local and ESCO reference catalogs.
+
+The backend validates extracted claims and suppresses unsupported or negated assertions. Suggested skills are presented for review, and analysis itself does not persist them to the profile or job. Optional NLP and semantic retrieval support skill discovery only. Saved standardized skill identifiers form the inputs to workforce recommendation scoring.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[
+        width=\textwidth,
+        height=0.76\textheight,
+        keepaspectratio
+    ]{Images/Skill_Normalization.pdf}
+    \caption{NLP-assisted skill extraction and normalization flowchart}
+    \label{fig:nlp-skill-normalization}
+\end{figure}
+
+Figure~\ref{fig:nlp-skill-normalization} distinguishes direct skill input from occupational descriptions. Optional LLM extraction and contextual validation precede lexical normalization; unresolved description candidates may use E5/ESCO retrieval and LLM disambiguation. Users confirm suitable local skills or select manually; unresolved expressions may enter administrative review. E5 retrieval never independently establishes equivalence.
+
+\subsubsection{Job Category and Subcategory Inference}
+
+The employer's job form can suggest a category and subcategory using explicit required skills, preferred skills, and matched terms from the title and description. Confident required-skill matches contribute three votes, preferred-skill matches contribute two, and recognized job-text matches contribute one. The winning subcategory and its parent category are suggested. The inference score is the winning subcategory's share of the total votes. Ambiguous suggestions do not contribute votes.
+
+The hierarchy is Category $\rightarrow$ Subcategory $\rightarrow$ SkillTag. Equivalent aliases share one identifier, so matching compares unique standardized skills rather than raw phrases.
+
+\subsection{Multi-Criteria Filtering}
+
+Multi-criteria filtering is performed before detailed scoring to
+identify eligible worker--job pairs. This stage applies hard
+constraints to eliminate unsuitable candidates and reduce the
+number of comparisons required during recommendation generation.
+The filtering criteria differ according to the direction of
+recommendation.
+
+\subsubsection{Worker-to-Job Filtering}
+
+For an available worker, the system retrieves job posts that
+satisfy the following conditions:
+
+\begin{itemize}
+    \item The job is active and its application deadline has
+    not expired, if a deadline is specified.
+
+    \item The employer is verified and has an active account.
+
+    \item The worker has not previously applied for the job.
+
+    \item The job belongs to a subcategory associated with at
+    least one of the worker's recorded skills, provided that
+    the worker has registered skills.
+
+    \item Under the default geographical filtering approach,
+    the job lies within the worker's preferred travel radius
+    when the required coordinates and travel preference are
+    available.
+\end{itemize}
+
+Workers without recorded skills are permitted to receive
+recommendations across multiple subcategories. This allows
+the system to provide initial recommendations even when a
+worker's profile is incomplete.
+
+\subsubsection{Job-to-Worker Filtering}
+
+For an authenticated and verified employer, the system first
+ensures that the requested job post belongs to that employer.
+It then retrieves workers satisfying the following conditions:
+
+\begin{itemize}
+    \item The worker has an active user account.
+
+    \item The worker is currently available for employment.
+
+    \item The worker possesses at least one standardized
+    skill belonging to the job's subcategory.
+\end{itemize}
+
+Geographical distance and preferred travel radius are excluded
+from employer-side candidate filtering to protect workers'
+location privacy. Commute confirmation is handled separately
+from candidate selection and ranking.
+
+\subsubsection{Hard Constraints and Soft Criteria}
+
+Hard constraints determine eligibility; soft criteria rank eligible pairs. Availability is Boolean, not detailed schedule matching. Individual missing required skills reduce the score rather than exclude the pair.
+
+\subsection{Skill Matching}
+
+Skill matching evaluates the compatibility between a worker's
+standardized skills and the skills specified in a job post.
+The system combines required-skill coverage and binary cosine
+similarity to measure essential skill compatibility and overall
+skill overlap, respectively.
+
+Let $S_w$ represent the set of standardized skills possessed
+by a worker, $R_j$ represent the set of required skills for
+a job, and $P_j$ represent the set of preferred skills.
+
+\subsubsection{Required-Skill Coverage}
+
+Required-skill coverage measures the proportion of required
+job skills possessed by the worker. It is calculated as:
+
+\begin{equation}
+S_{\mathrm{required}} =
+\begin{cases}
+\displaystyle
+\frac{|S_w \cap R_j|}{|R_j|}\times 100,
+& |R_j| > 0, \\[8pt]
+100, & |R_j| = 0.
+\end{cases}
+\label{eq:required-coverage}
+\end{equation}
+
+A coverage score of 100 indicates that all required skills
+are satisfied. When a job specifies no required skills,
+the coverage score is assigned a value of 100 because there
+are no high-priority skill requirements to satisfy.
+
+\subsubsection{Binary Cosine Similarity}
+
+The system constructs a common skill space by taking the
+union of the worker's skills and the job's required and
+preferred skills:
+
+\begin{equation}
+U = S_w \cup R_j \cup P_j.
+\label{eq:skill-universe}
+\end{equation}
+
+Each standardized skill identifier in $U$ represents one dimension
+of the binary skill vectors, ordered by skill identifier. The worker vector $\mathbf{W}$
+and job vector $\mathbf{J}$ are constructed as follows:
+
+\begin{equation}
+W_i =
+\begin{cases}
+1, & s_i \in S_w, \\
+0, & \text{otherwise},
+\end{cases}
+\qquad
+J_i =
+\begin{cases}
+1, & s_i \in R_j \cup P_j, \\
+0, & \text{otherwise}.
+\end{cases}
+\label{eq:binary-skill-vectors}
+\end{equation}
+
+Cosine similarity is then calculated using the dot product
+and Euclidean norms of the two vectors:
+
+\begin{equation}
+S_{\mathrm{cosine}} =
+\frac{\mathbf{W}\cdot\mathbf{J}}
+{\|\mathbf{W}\|\,\|\mathbf{J}\|}\times 100.
+\label{eq:cosine-similarity}
+\end{equation}
+
+If either vector has zero magnitude, the cosine similarity
+score is assigned a value of zero to avoid division by zero.
+
+\subsubsection{Combined Skill Score}
+
+The final skill score is obtained by assigning greater
+importance to required-skill coverage while retaining the
+contribution of overall skill similarity.
+
+\begin{equation}
+S_{\mathrm{skill}} =
+0.70S_{\mathrm{required}} + 0.30S_{\mathrm{cosine}}.
+\label{eq:skill-score}
+\end{equation}
+
+The implemented weighting assigns 70\% importance to
+required-skill coverage and 30\% importance to cosine
+similarity. This prioritizes the essential competencies
+specified by the employer while allowing preferred skills
+to contribute to the overall compatibility score. Required skills are high-priority scoring criteria, not mandatory eligibility constraints in the present implementation.
+
+\subsection{Contextual Scoring}
+
+In addition to skill compatibility, the system evaluates
+contextual factors that influence the suitability of a
+worker--job pair. These factors include geographical distance,
+experience, wage compatibility, travel preferences, and
+reliability. Each component is normalized to a scale of
+0--100 before weighted aggregation.
+
+\subsubsection{Geographical Distance Scoring}
+
+Under the default distance calculation method, the system
+uses the Haversine formula to estimate the geographical
+distance between the worker's location and the job location.
+
+\begin{equation}
+a =
+\sin^2\left(\frac{\Delta\phi}{2}\right)
++
+\cos\phi_1\cos\phi_2
+\sin^2\left(\frac{\Delta\lambda}{2}\right).
+\label{eq:haversine-intermediate}
+\end{equation}
+
+\begin{equation}
+d = 2R\arcsin(\sqrt{a}).
+\label{eq:haversine}
+\end{equation}
+
+Here, $R=6371$ km represents the approximate radius of the
+Earth, $\phi_1$ and $\phi_2$ represent the latitudes of
+the worker and job locations, and $\Delta\phi$ and
+$\Delta\lambda$ represent the differences in latitude
+and longitude, respectively. All angular measurements
+are expressed in radians.
+
+The calculated distance is converted into a normalized
+distance score using a linear decreasing function:
+
+\begin{equation}
+S_{\mathrm{distance}} =
+100\max\left(0,1-\frac{d}{D_{max}}\right).
+\label{eq:distance-score}
+\end{equation}
+
+The default value of $D_{max}$ is 20 km. This is a scoring limit, not the worker’s travel-radius filter. A shorter distance
+produces a higher score, while a distance equal to or greater
+than $D_{max}$ produces a score of zero. When geographical
+information is unavailable, a neutral score of 50 is used
+in the default weighted calculation.
+
+The system also supports optional road-distance matching using Geoapify.
+When enabled, eligible jobs are considered without the default Haversine
+radius filter. Usable routes depend on consent, location, travel mode,
+routing availability, and route precision. A verified road distance is
+used in the same scoring functions. Verified routes outside the applicable
+radius are excluded from recommended jobs. Unverified commutes are handled
+separately. Geographical distance is excluded from employer-side candidate
+ranking to preserve worker location privacy.
+
+\subsubsection{Experience Scoring}
+
+Experience compatibility is evaluated by comparing the
+worker's recorded experience with the minimum experience
+specified by the employer.
+
+Let $E_w$ represent the worker's experience in years and
+$E_j$ represent the required experience in years.
+
+\begin{equation}
+S_{\mathrm{experience}} =
+\begin{cases}
+100, & E_j \leq 0, \\[4pt]
+\displaystyle
+100\min\left(1,\frac{E_w}{E_j}\right),
+& E_j > 0.
+\end{cases}
+\label{eq:experience-score}
+\end{equation}
+
+Workers satisfying or exceeding the experience requirement
+receive the maximum score. Workers with insufficient
+experience receive a proportional score.
+
+\subsubsection{Wage Compatibility}
+
+Wage compatibility measures the extent to which the offered
+wage satisfies the worker's expected wage.
+
+Let $W_o$ represent the offered wage and $W_e$ represent
+the worker's expected wage. For a positive expected wage,
+the compatibility score is calculated as:
+
+\begin{equation}
+S_{\mathrm{wage}} =
+100\min\left(1,\frac{W_o}{W_e}\right).
+\label{eq:wage-score}
+\end{equation}
+
+If the worker has not specified an expected wage, or if
+the offered wage satisfies the expectation, the maximum
+score of 100 is assigned. The implementation compares numeric wage amounts directly; comparability across different pay periods is not established.
+
+\subsubsection{Travel-Radius Compatibility}
+
+Travel-radius compatibility measures the relationship
+between the calculated distance $d$ and the worker's
+preferred travel radius $r$.
+
+For a positive travel radius, the score is calculated as:
+
+\begin{equation}
+S_{\mathrm{travel}} =
+\begin{cases}
+100, & d \leq r, \\[4pt]
+\displaystyle
+100\left(2-\frac{d}{r}\right),
+& r < d < 2r, \\[8pt]
+0, & d \geq 2r.
+\end{cases}
+\label{eq:travel-score}
+\end{equation}
+
+A neutral score of 50 is assigned when the distance or
+travel radius is unavailable. For a zero travel radius,
+only a zero-distance match receives the maximum score.
+
+\subsubsection{Preference Compatibility Scoring}
+
+Worker availability is enforced during candidate filtering.
+For eligible worker--job pairs, the preference component
+combines wage compatibility and travel-radius compatibility
+with equal weights.
+
+\begin{equation}
+S_{\mathrm{preference}} =
+\frac{S_{\mathrm{wage}}+S_{\mathrm{travel}}}{2}.
+\label{eq:availability-score}
+\end{equation}
+
+\subsubsection{Reliability and Verification Scoring}
+
+Reliability is a heuristic score (0--100) based on verification, profile completeness, ratings and completed engagements; it is not a validated trustworthiness measure.
+
+\paragraph{Stage 1: Base Reliability Score}
+
+The base reliability score is calculated using the information
+available in the user's profile, without considering previous
+ratings or completed employment records.
+
+For workers:
+
+\begin{equation}
+B_w = 0.50C_w + 0.50P_w.
+\label{eq:worker-base-reliability}
+\end{equation}
+
+For employers:
+
+\begin{equation}
+B_e = 0.50V_e + 0.30C_e + 0.20P_e.
+\label{eq:employer-base-reliability}
+\end{equation}
+
+where:
+
+\begin{itemize}
+    \item $B_w$ and $B_e$ are the base reliability scores
+    of the worker and employer, respectively.
+
+    \item $C_w$ and $C_e$ are the contact verification scores.
+
+    \item $P_w$ and $P_e$ are the profile completeness scores.
+
+    \item $V_e$ is the employer verification score.
+\end{itemize}
+
+For employer-facing worker recommendations, profile completeness
+considers the presence of recorded skills and expected wage.
+The worker's address, coordinates, and preferred travel radius
+are excluded to protect location privacy.
+
+\paragraph{Stage 2: Rating-Based Adjustment}
+
+As users receive ratings from completed employment, their
+reliability scores gradually incorporate feedback from other
+users.
+
+Let $n$ be the number of received ratings and $\bar{x}$
+be the average rating on a five-point scale.
+
+The weight assigned to the average rating is:
+
+\begin{equation}
+\alpha = 0.30\min\left(1,\frac{n}{5}\right).
+\label{eq:reliability-history}
+\end{equation}
+
+The rating weight increases by 6 percentage points for each
+received rating until it reaches a maximum of 30\% after
+five ratings. This prevents a small number of ratings from
+having excessive influence on the reliability score.
+
+The average rating is converted to a scale of 0 to 100
+as follows:
+
+\[
+S_{\mathrm{rating}} = \frac{\bar{x}}{5}\times 100.
+\]
+
+\paragraph{Stage 3: Work Completion Bonus}
+
+Each completed employment record contributes two additional
+points to the reliability score, up to a maximum of ten points.
+
+Let $k$ represent the number of completed applications.
+The completion bonus is calculated as:
+
+\[
+b = \min(2k,10).
+\]
+
+\paragraph{Final Reliability Score}
+
+The final reliability score combines the base reliability,
+rating-based adjustment, and work completion bonus:
+
+\begin{equation}
+S_{\mathrm{reliability}} =
+\min\left(100,(1-\alpha)B+
+\alpha S_{\mathrm{rating}}+b\right).
+\label{eq:reliability-score}
+\end{equation}
+
+Here, $B$ represents the corresponding base reliability
+score of the worker or employer.
+
+For users without received ratings, $\alpha=0$ and the
+rating component is omitted. Therefore, new users are
+evaluated using their profile completeness, verification
+status, and any completed employment records without
+assigning an artificial rating.
+
+The final score is limited to a maximum of 100.
+\subsection{Explainable Hybrid Weighted Ranking}
+
+The recommendation engine combines skill compatibility and
+contextual factors using a deterministic weighted scoring
+approach. The scoring methodology differs according to the
+direction of recommendation.
+
+\subsubsection{Worker-to-Job Ranking}
+
+For recommending jobs to a worker, the system calculates
+the final match score as:
+
+\begin{equation}
+\begin{aligned}
+S_{\mathrm{final}} ={}&
+0.40S_{\mathrm{skill}}
++ 0.20S_{\mathrm{distance}} \\
+&+ 0.15S_{\mathrm{experience}}
++ 0.15S_{\mathrm{preference}} \\
+&+ 0.10S_{\mathrm{reliability,e}}.
+\end{aligned}
+\label{eq:final-score}
+\end{equation}
+
+Here, $S_{\mathrm{reliability,e}}$ represents the reliability score
+of the employer associated with the job.
+
+\begin{table}[H]
+\centering
+\caption{Worker-to-Job Ranking Components}
+\label{tab:score-components}
+\begin{tabular}{|p{0.28\linewidth}|p{0.12\linewidth}|p{0.46\linewidth}|}
+\hline
+\textbf{Component} & \textbf{Weight} & \textbf{Purpose} \\
+\hline
+Skill compatibility & 0.40 &
+Required-skill coverage and binary cosine similarity. \\
+\hline
+Geographical distance & 0.20 &
+Proximity between the worker and job locations. \\
+\hline
+Experience & 0.15 &
+Compatibility with the required experience. \\
+\hline
+Preference compatibility & 0.15 &
+Wage compatibility and travel-radius compatibility. \\
+\hline
+Employer reliability & 0.10 &
+Verification, profile completeness, ratings, and
+completed employment records. \\
+\hline
+\textbf{Total} & \textbf{1.00} & \\
+\hline
+\end{tabular}
+\end{table}
+
+Skill compatibility receives the largest weight. Distance contributes directly and through travel-radius compatibility (7.5 percentage points); for a known distance inside the default radius, the latter is already 100. These heuristic weights require sensitivity analysis.
+
+Under the default recommendation approach, eligible jobs
+are ranked in descending order of their final match scores.
+When two jobs receive the same score, the job with the
+lower identifier is ranked first to ensure deterministic
+ordering.
+
+When optional road-distance matching is enabled, verified
+road distances are used for commute-dependent scoring.
+Results without verified commute information are listed separately
+using the normalized non-commute component with employer reliability.
+Their final commute-dependent match score is unavailable. The road-based
+service indicates whether some candidate commutes remain unresolved.
+
+\subsubsection{Job-to-Worker Ranking}
+
+For recommending workers to an employer, geographical
+distance and travel-radius compatibility are excluded
+from candidate ranking to preserve worker location privacy.
+
+Since the preference component consists
+of wage compatibility and travel-radius compatibility,
+the original weight of 0.15 is divided equally between
+these two factors.
+
+The remaining weighted components are:
+
+\begin{equation}
+\begin{aligned}
+S_{\mathrm{partial}} ={}&
+0.40S_{\mathrm{skill}}
++ 0.15S_{\mathrm{experience}} \\
+&+ 0.075S_{\mathrm{wage}}
++ 0.10S_{\mathrm{reliability,w}}.
+\end{aligned}
+\label{eq:partial-worker-score}
+\end{equation}
+
+Here, $S_{\mathrm{reliability,w}}$ represents the worker's
+reliability score.
+
+The remaining weights sum to 0.725. Therefore, the
+non-commute compatibility score is normalized to the
+range of 0--100 as follows:
+
+\begin{equation}
+S_{\mathrm{candidate}} =
+\frac{S_{\mathrm{partial}}}{0.725}.
+\label{eq:candidate-score}
+\end{equation}
+
+Eligible workers are ranked in descending order of
+$S_{\mathrm{candidate}}$. Equal scores are resolved using the
+worker profile identifiers in ascending order.
+
+The employer also receives a commute confirmation
+status indicating whether the worker has confirmed
+the commute for that particular job. This information
+does not influence the candidate's ranking.
+
+\subsubsection{Reciprocal Preference Scoring}
+
+Workforce matching involves the suitability of the
+worker for the employer and the suitability of the
+job for the worker. The system therefore calculates
+a separate reciprocal preference score to represent
+mutual compatibility.
+
+Employer-side suitability is calculated as:
+
+\begin{equation}
+S_{\mathrm{employer\,fit}} =
+\frac{
+S_{\mathrm{skill}} + S_{\mathrm{experience}} + S_{\mathrm{reliability,w}}
+}{3}.
+\label{eq:employer-fit}
+\end{equation}
+
+For worker-side recommendations with commute-based
+scoring, worker-side suitability is calculated as:
+
+\begin{equation}
+S_{\mathrm{worker\,fit}} =
+\frac{
+S_{\mathrm{distance}} + S_{\mathrm{preference}} + S_{\mathrm{reliability,e}}
+}{3}.
+\label{eq:worker-fit}
+\end{equation}
+
+Employer-side recommendations exclude commute-dependent information:
+
+\begin{equation}
+S_{\mathrm{worker\,fit}}^{*} =
+\tfrac{1}{2}\left(S_{\mathrm{wage}} + S_{\mathrm{reliability,e}}\right).
+\label{eq:worker-fit-without-commute}
+\end{equation}
+
+The same commute-independent suitability calculation
+is used for worker-side road-matching results when
+verified commute information is unavailable.
+
+The reciprocal preference score combines the applicable
+worker-side and employer-side suitability measures:
+
+\begin{equation}
+\begin{aligned}
+S_{\mathrm{reciprocal}} &= 0.60S_{\mathrm{employer\,fit}} + 0.40V, \\
+V &=
+\begin{cases}
+S_{\mathrm{worker\,fit}}, & \text{commute-based},\\
+S_{\mathrm{worker\,fit}}^{*}, & \text{commute-independent}.
+\end{cases}
+\end{aligned}
+\label{eq:reciprocal-score}
+\end{equation}
+
+The reciprocal preference score is presented separately
+as an explanatory measure of mutual suitability.
+It is excluded from the primary ranking calculation
+to avoid counting the same underlying factors twice.
+
+\subsubsection{Explainability and Interpretation}
+
+The recommendation methodology is hybrid because it
+combines rule-based filtering, content-based skill
+comparison, geographical analysis, contextual
+compatibility, and weighted ranking.
+
+The system provides understandable explanations,
+including matched and missing required skills,
+experience suitability, wage compatibility, and
+reliability indicators. Commute-related explanations
+are provided where applicable.
+
+The ranking weights and thresholds are heuristic, configurable design parameters
+that reflect the relative importance assigned to each
+factor. The resulting scores represent compatibility
+between workers and jobs and should not be interpreted
+as probabilities of successful employment.
+
+\subsection{Opportunity Advisory}
+
+\subsubsection{Near-Miss Opportunity Identification}
+
+Near-miss jobs have intermediate compatibility; only those with missing required skills contribute to skill-gap advice.
+
+Let $J_w$ represent the set of eligible job posts for
+worker $w$. Under the default recommendation approach, the set of near-miss jobs is defined as:
+
+\begin{equation}
+N_w =
+\left\{
+j \in J_w \mid
+S_{\mathrm{min}} \leq S_{\mathrm{final}}(w,j) \leq S_{\mathrm{max}}
+\right\}.
+\label{eq:near-miss}
+\end{equation}
+
+The default values of $S_{\mathrm{min}}$ and $S_{\mathrm{max}}$ are 40 and 75,
+respectively. These thresholds are configurable.
+
+Near-miss jobs are ranked in descending order of their
+final match scores, with lower job identifiers resolving ties.
+A near miss can arise from contextual limitations even when
+all required skills are already present.
+
+\subsubsection{Missing-Skill Identification}
+
+For each near-miss job $j$, the system identifies the
+required skills that are absent from the worker's
+standardized skill set.
+
+\begin{equation}
+M_{w,j} = R_j \setminus S_w.
+\label{eq:missing-skills}
+\end{equation}
+
+Here, $R_j$ represents the required skills for job $j$,
+and $S_w$ represents the skills possessed by worker $w$.
+
+\subsubsection{Missing-Skill Priority Ranking}
+
+The priority of a missing skill is determined by the
+number of near-miss jobs in which that skill is required
+but absent from the worker's profile.
+
+\begin{equation}
+Priority(s) =
+\sum_{j \in N_w}
+\mathbf{1}(s \in M_{w,j}).
+\label{eq:skill-priority}
+\end{equation}
+
+The indicator function is defined as:
+
+\begin{equation}
+\mathbf{1}(s \in M_{w,j}) =
+\begin{cases}
+1, & s \in M_{w,j},\\
+0, & \text{otherwise}.
+\end{cases}
+\end{equation}
+
+Missing skills are ranked according to the following
+criteria:
+
+\begin{enumerate}
+    \item Descending missing-skill frequency.
+    \item Descending required-skill frequency across
+    near-miss jobs.
+    \item Ascending standardized skill identifier
+    for deterministic tie-breaking.
+\end{enumerate}
+For a fixed worker, the first two frequencies coincide for suggested skills; the second criterion is redundant.
+
+The system presents up to three prioritized missing
+skills, together with information about the associated
+employment opportunities.
+
+When optional road-distance matching is enabled, verified near misses
+are selected using final scores for accepted road commutes. Unverified
+opportunities are considered separately using score bounds or normalized
+non-commute compatibility. The advice distinguishes verified and unverified
+opportunities and indicates incomplete route checks. Counts refer to the
+near-miss opportunities included in the response.
+
+The opportunity advisory provides personalized skill
+development guidance based on available job posts.
+Learning a suggested skill may improve compatibility
+with multiple jobs, although it does not guarantee
+employment or satisfaction of all job requirements.
+If no eligible worker exists, the employer receives an empty list. Automated requirement relaxation is not implemented.
+
+\subsection{Application and Employment Management}
+
+Applications use a role-dependent state machine: applied, shortlisted, contacted, hired and completed, with rejected, withdrawn and cancelled as alternative states. A unique worker--job constraint prevents duplicates. Commute confirmation is separate from ranking. Completed engagements permit each participant to rate the other once; ratings and completed records update reliability inputs rather than retraining a model.
+
+\section{Supporting Feature Implementation}
+\subsection{CV Generation and Localization}
+A structured profile produces a preview and downloadable PDF CV. English and Nepali rendering depends on available fonts and renderers; interface translations support both languages.
+
+\subsection{Backend Security}
+Simple JWT provides access/refresh authentication; logout blacklists a valid owned refresh token, not already-issued access tokens. Backend permissions enforce roles, verification and ownership. Serializers, database constraints, throttling, image validation and environment-based production settings protect data integrity and limit abuse.
+
+\section{Incremental Development Model}
+
+The project follows an incremental software development
+model in which the system is developed, tested, and
+integrated through successive functional increments.
+Each increment extends the capabilities of the system
+while maintaining previously implemented functionality.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[
+        width=\textwidth,
+        height=0.72\textheight,
+        keepaspectratio
+    ]{Images/Incremental_Development_Model.drawio.pdf}
+    \caption{Incremental development model of the system}
+    \label{fig:incremental-development-model}
+\end{figure}
+
+Figure~\ref{fig:incremental-development-model} groups development into core backend, recommendation engine, supporting features, frontend integration and system enhancements. Incremental implementation enables regression testing and integration of new capabilities without replacing existing modules.
+
+\section{Tools Used}
+
+\begin{table}[H]
+\centering
+\caption{Main Development Tools}
+\label{tab:tools}
+\begin{tabular}{|p{0.29\linewidth}|p{0.63\linewidth}|}
+\hline
+\textbf{Tool} & \textbf{Use} \\
+\hline
+Python, Django, DRF & Models, REST APIs, validation, permissions, business logic, and administration. \\
+\hline
+PostgreSQL & Relational data storage and constraints. \\
+\hline
+React, TypeScript, Vite & Single-page web application and frontend build tooling. \\
+\hline
+Tailwind CSS and Leaflet & Responsive styling and location interfaces. \\
+\hline
+RapidFuzz & Lexical similarity and skill discovery. \\
+\hline
+ESCO & Occupational and skill reference concepts. \\
+\hline
+Groq / Gemini & Optional language-model extraction and disambiguation. \\
+\hline
+Multilingual E5 & Optional semantic skill candidate retrieval. \\
+\hline
+Geoapify & Optional route and road-distance calculations. \\
+\hline
+Simple JWT & Token-based API authentication. \\
+\hline
+ReportLab and WeasyPrint & CV PDF generation, subject to renderer and font availability. \\
+\hline
+Vitest and Django Test Framework & Frontend and backend automated tests. \\
+\hline
+Gunicorn & Backend application serving. \\
+\hline
+Cloudflare Tunnel & Secure public access to the locally
+hosted web application. \\
+\hline
+Git and GitHub & Version control and collaboration. \\
+\hline
+Draw.io and Overleaf & Diagrams and report preparation. \\
+\hline
+\end{tabular}
+\end{table}
+
+\chapter{Results and Analysis}
+The implementation descriptions follow the repository review of the main branch. The interface evidence represents revision \texttt{ea3e499} (December 30, 2026) using synthetic demonstration data. The worked example is hypothetical; retrieval metrics come from a separate development experiment.
+\section{Work Completed}
+\label{sec:work-completed}
+\subsection{Implementation Evidence}
+Appendix~\ref{app:implementation-evidence} documents completed workflows: public job search, profiles, verified job posting, applications, recommendations, opportunity advice, ratings, CVs and administration. English and Nepali views display the same five electrical vacancies, with translated filters and wage figures (Figures~\ref{fig:evidence-public-job-discovery} and~\ref{fig:evidence-nepali-jobs}). Employer-protected actions are unavailable while verification is pending (Figure~\ref{fig:evidence-employer-verification-guard}).
+
+\subsection{Multilingual Skill Discovery}
+Six local demonstrations with additional Nepali aliases and external AI disabled illustrate contextual handling. These are examples, not an accuracy estimate. The label ``Could not be confirmed'' does not establish why a term was withheld.
+\begin{table}[htbp]
+\centering\small
+\caption{Observed skill-suggestion examples}
+\begin{tabular}{|p{0.27\linewidth}|p{0.33\linewidth}|p{0.29\linewidth}|}\hline
+\textbf{Input context} & \textbf{Suggested} & \textbf{Withheld} \\\hline
+Cooking and house cleaning & Nepali Cuisine Cooking; House Cleaning & Electrical repair \\\hline
+Cloth cutting, not haircutting & Garment Cutting & Haircutting \\\hline
+Washing machine repair & Washing Machine Repair & No separate clothes-washing skill \\\hline
+Romanized wiring & House Wiring; Electrical Repair & Pipe fitting \\\hline
+Mixed-language trades & House Wiring; Pipe Fitting & Tile fitting \\\hline
+Employer requirements & Pipe Fitting; Tile Installation & House wiring \\\hline
+\end{tabular}
+\end{table}
+The employer must still assign required/preferred priority. Representative examples appear in Appendix~\ref{app:implementation-evidence}, Section~\ref{sec:skill-examples}.
+
+\subsection{Recommendation and Advisory Results}
+Figure~\ref{fig:evidence-worker-recommendations} shows a school inspection job with both required skills met, distance score 79 and displayed overall score 96. Figure~\ref{fig:evidence-employer-recommendations} shows a candidate score of 100 despite unconfirmed travel, demonstrating that confirmation does not influence employer ranking. These examples illustrate behavior, not predictive accuracy.
+
+\subsubsection*{Worked Recommendation Example}
+
+Consider an eligible worker with skills $\{A,B,D\}$ and a job requiring $\{A,B,C\}$ with preferred skill $D$. The worker covers two of three requirements. The two binary vectors share three nonzero entries, giving a cosine score of $100(3/\sqrt{12})\approx86.60$. Combining coverage and cosine similarity gives $0.70(66.67)+0.30(86.60)\approx72.65$.
+
+Assume a distance of 5~km, a travel radius of 10~km, two years of experience against four required, and an offer of NPR~800 against an expectation of NPR~1,000 for the same pay period. The distance, experience, wage, and travel scores are 75, 50, 80, and 100, respectively. The preference score is $(80+100)/2=90$. For illustration, assume employer reliability of 90 and worker reliability of 80 in both views.
+
+\begin{equation}
+\begin{aligned}
+S_{\mathrm{job}} &= 0.40(72.65)+0.20(75)+0.15(50)\\
+                 &\quad +0.15(90)+0.10(90)=74.06,\\
+S_{\mathrm{candidate}} &=
+\frac{0.40(72.65)+0.15(50)+0.075(80)+0.10(80)}{0.725}\\
+&\approx 69.74.
+\end{aligned}
+\label{eq:worked-direction-results}
+\end{equation}
+
+The job falls within the worker's travel radius but pays less than expected and requires one missing skill. The employer's score excludes travel and uses worker reliability. Neither score estimates the probability of hiring.
+
+The worked job is a near miss at 74.06 and contributes missing skill $C$. Figures~\ref{fig:evidence-worker-near-miss} and~\ref{fig:evidence-worker-skill-gap} show two masonry jobs (scores 69 and 65) and Tile Installation as their shared missing requirement. These counts describe available platform opportunities, not labour-market demand.
+
+\subsection{Testing and Deployment}
+The repository defines CI checks with SQLite and PostgreSQL 16, dependency audits, production configuration checks, frontend linting, tests and builds. Recorded pass counts, response times and independent relevance judgments are not available for the selected revision. Screenshots demonstrate selected workflows but cannot establish overall correctness or production readiness.
+
+The reported demonstration environment hosts the frontend, backend and database locally and exposes them via Cloudflare Tunnel. Health and database-readiness endpoints (\texttt{/api/health/} and \texttt{/api/readiness/}) support monitoring. Availability depends on the host, internet and tunnel; optional integration settings and live service status have not been independently confirmed. The previously reported demonstration URL is \url{https://hardware-virgin-klein-with.trycloudflare.com/} and may expire.
+
+\subsection{Preliminary Evaluation of Skill Retrieval}
+The repository documents an offline replay of stored Groq extraction results using the \texttt{quality-v6-r2} development set. The evaluation covers 36 target occurrences representing nine distinct local skills across four language styles. Table~\ref{tab:retrieval-dev} reports the end-to-end results using the English expressions returned by the extraction step. Each Recall@$k$ value is the fraction of the 36 targets for which the expected skill appeared among the first $k$ candidates. Mean reciprocal rank (MRR) averages the reciprocal of the correct candidate's rank, with zero for a missed target.
+
+\begin{table}[H]
+\centering
+\caption{Provisional local skill retrieval results for 36 target occurrences}
+\label{tab:retrieval-dev}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{Retrieval method} & \textbf{Recall@1} & \textbf{Recall@3} & \textbf{Recall@10} & \textbf{MRR} \\
+\hline
+Lexical search & 0.611 & 0.694 & 0.750 & 0.663 \\
+\hline
+Multilingual E5 & 0.889 & 0.972 & 0.972 & 0.931 \\
+\hline
+\end{tabular}
+\end{table}
+
+On this development set, E5 placed the expected skill first in 32 of 36 cases, compared with 22 of 36 for lexical retrieval. The experiment used repeated skills and annotations awaiting human review. It offers preliminary evidence about retrieving local skill candidates. It cannot establish ESCO mapping accuracy, the relevance of ranked jobs or workers, or the effect of recommendations on hiring.
+
+The source for Table~\ref{tab:retrieval-dev} is \textit{E5 Semantic Retrieval} at revision \texttt{706b803}. In that run, 35 of the 36 targets passed extraction and validation. The table includes the missed target in the denominator. The original replay data are stored outside the repository, so the experiment was not independently repeated for this report.
+
+\subsection{Evaluation Limitations}
+The evaluation does not establish recommendation relevance, score calibration, near-miss precision, skill-assignment accuracy or system performance. Independent labelled cases, ranking metrics (Precision@$k$ or nDCG@$k$), threshold/weight sensitivity analysis, contextual-validation tests and measured API latency are needed.
+
+\section{Limitations and Future Work}
+
+\label{sec:work-remaining}
+The following extensions and validation tasks remain outside the completed implementation:
+\begin{itemize}
+\item Direct employer-to-worker invitations and worker responses.
+\item In-app, email or SMS notifications for employment and verification events.
+\item Complaints, dispute review, moderation and complaint-based reliability.
+\item Certificate/training records, verification and eligibility integration.
+\item Saved jobs and viewing history.
+\item Independent recommendation and NLP evaluation, sensitivity analysis, deployment and performance testing.
+\end{itemize}
+Association-rule mining, trusted-worker rehiring, requirement relaxation and advanced analytics from the concept note are deferred rather than claimed complete.
+
+\chapter{Conclusion}
+
+The implemented platform supports structured skill normalization, explainable bidirectional recommendations and near-miss skill-gap advice for blue-collar employment. Direction-specific ranking preserves worker location privacy, and synthetic demonstrations illustrate the core workflows.
+
+Preliminary retrieval results favour multilingual E5 over lexical retrieval on the development set. However, recommendation relevance, advisory usefulness, normalization accuracy and deployment readiness still require independent evaluation before claims of improved employment outcomes can be made.
+
+\cleardoublepage
+\phantomsection
+\renewcommand{\bibname}{REFERENCES}
+\addcontentsline{toc}{chapter}{REFERENCES}
+\vspace{0.5cm}
+\bibliographystyle{IEEEtran}
+\bibliography{ref}
+
+\appendix
+\titleformat{\chapter}[hang]
+{\normalfont\fontsize{16pt}{19.2pt}\selectfont\bfseries\raggedright}
+{APPENDIX \thechapter:}{1em}{\MakeUppercase}
+
+\chapter{Project Timeline / Gantt Chart}
+Figure~\ref{fig:project-timeline} reproduces the supplied planned project schedule (May 2026--February 2027), not a verified record of actual completion dates. Its seven planned work packages are distinct from the five broad implementation increments described in Chapter 4.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth,keepaspectratio]{Images/workforce_matching_gantt_chart.pdf}
+\caption{Planned project timeline}\label{fig:project-timeline}
+\end{figure}
+
+\chapter{Implementation Evidence}
+\label{app:implementation-evidence}
+
+Selected screenshots in this appendix illustrate Section~\ref{sec:work-completed}. They were captured locally on December 30, 2026 using revision \texttt{ea3e499} and synthetic demonstration data. Former branding is masked in the screenshots; functional content is retained.
+
+\setlength{\intextsep}{6pt}
+\setlength{\textfloatsep}{6pt}
+\setlength{\floatsep}{6pt}
+\captionsetup[figure]{font=small,skip=5pt}
+\newcommand{\evidencescreenshot}[4][\linewidth]{%
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=#1,height=0.40\textheight,keepaspectratio]{#2}
+    \caption{#3}
+    \label{#4}
+\end{figure}
+}
+
+\section{Public and Worker Views}
+
+
+\evidencescreenshot[0.85\linewidth]
+{Images/Appendix/c02-public-job-discovery.png}
+{Electrical jobs filtered by category and subcategory}
+{fig:evidence-public-job-discovery}
+
+
+
+\evidencescreenshot[0.78\linewidth]
+{Images/Appendix/c03c-worker-standardized-skills.png}
+{Skill entry and saved standardized skills for the electrician}
+{fig:evidence-worker-standardized-skills}
+
+\evidencescreenshot[0.78\linewidth]
+{Images/Appendix/c04-worker-job-recommendations.png}
+{Score breakdown for a recommended electrical inspection job}
+{fig:evidence-worker-recommendations}
+
+\evidencescreenshot
+{Images/Appendix/c05a-opportunity-near-miss.png}
+{Two masonry jobs within the advisory score range}
+{fig:evidence-worker-near-miss}
+
+\evidencescreenshot
+{Images/Appendix/c05b-opportunity-skill-gap.png}
+{Tile Installation as a missing requirement for both masonry jobs}
+{fig:evidence-worker-skill-gap}
+
+
+\evidencescreenshot
+{Images/Appendix/c06-worker-applications-ratings.png}
+{Worker's completed application and five-star rating}
+{fig:evidence-worker-applications-ratings}
+
+\evidencescreenshot
+{Images/Appendix/c07-generated-worker-cv.png}
+{Generated CV with skills, experience, ratings, and PDF download}
+{fig:evidence-worker-cv}
+
+
+\section{Employer Views}
+
+
+\evidencescreenshot
+{Images/Appendix/c09-employer-application-lifecycle.png}
+{Rejected, shortlisted, and completed applications for a wiring job}
+{fig:evidence-employer-applications}
+
+\evidencescreenshot[0.93\linewidth]
+{Images/Appendix/c10-employer-worker-recommendations.png}
+{Candidate score with travel excluded from the ranking}
+{fig:evidence-employer-recommendations}
+
+\evidencescreenshot[0.93\linewidth]
+{Images/Appendix/c11-pending-employer-boundary.png}
+{Job posting disabled while employer verification is pending}
+{fig:evidence-employer-verification-guard}
+
+
+\section{Administration}
+
+\evidencescreenshot
+{Images/Appendix/c12a-admin-employer-moderation.png}
+{Employer awaiting verification in Django administration}
+{fig:evidence-admin-employer-verification}
+
+
+
+
+\section{Multilingual Skill Suggestions}
+\label{sec:skill-examples}
+
+\evidencescreenshot[0.86\linewidth]
+{Images/Appendix/c14a-cooking-cleaning.png}
+{Nepali cooking and house cleaning suggested, electrical repair withheld}
+{fig:evidence-cooking-cleaning}
+
+
+
+
+\evidencescreenshot[0.96\linewidth]
+{Images/Appendix/c15b-romanized-wiring.png}
+{Romanized Nepali description that rules out pipe fitting}
+{fig:evidence-romanized-wiring}
+
+
+
+\evidencescreenshot[0.84\linewidth]
+{Images/Appendix/c16b-job-skills.png}
+{Employer choice of required and preferred skills after text analysis}
+{fig:evidence-job-skills}
+
+
+\section{Nepali Job Search}
+
+
+\evidencescreenshot[0.90\linewidth]
+{Images/Appendix/c18-nepali-job-discovery.png}
+{Electrical vacancies with Nepali filters, place names, and wage figures}
+{fig:evidence-nepali-jobs}
+
+\end{document}

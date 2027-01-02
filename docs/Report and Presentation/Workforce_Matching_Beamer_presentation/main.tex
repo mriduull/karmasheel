@@ -1,0 +1,463 @@
+% Compile with pdfLaTeX. Edit all slide content here. Shared styles are in theme.tex.
+% To insert a slide, copy a frame from a template into the desired position.
+% The template files are examples only. Changing them does not change this deck.
+% Search for a title or use the editor's outline to navigate.
+\documentclass[10pt,aspectratio=43]{beamer}
+\newcommand{\defensedate}{December 31, 2026}
+\input{theme.tex}
+
+\begin{document}
+
+% Cover
+\begin{frame}[plain,c]
+\centering
+\begin{columns}[c,onlytextwidth]
+\column{.115\linewidth}\includegraphics[width=\linewidth]{assets/tribhuvan-university-logo.png}
+\column{.77\linewidth}\centering\bfseries TRIBHUVAN UNIVERSITY\\
+HIMALAYA COLLEGE OF ENGINEERING
+% The HCE emblem occupies only the left 110 pixels of its 320-pixel canvas.
+\column{.115\linewidth}\centering
+\includegraphics[trim=2bp 0bp 208bp 0bp,clip,width=\linewidth]{assets/himalaya-college-of-engineering-logo.png}
+\end{columns}
+\smallskip
+\textit{A Major Project Presentation on}\par\medskip
+{\large\bfseries\color{college} Job Matching System for Blue-Collar Workers Using Explainable Hybrid Recommendation Techniques\par}
+\medskip
+\small
+\textbf{By}\\
+Kriti Bhusal (HCE079BCT013)\\
+Mridul Sharma (HCE079BCT019)\\
+Riwaj Karki (HCE079BCT031)\\
+Sitashma Budhathoki (HCE079BCT041)\par\medskip
+\textbf{Supervisor: Er. Hasina Shakya}\par\medskip
+Department of Electronics and Computer Engineering\\
+Himalaya College of Engineering, Chyasal, Lalitpur\par\smallskip
+\defensedate
+\end{frame}
+
+
+% Slide outline
+\begin{frame}[t]{Slide outline}
+\vspace*{-2mm}\large\begin{enumerate}\setlength{\itemsep}{3pt}
+  \item Introduction
+  \item Problem Statement and Objectives
+  \item Scope and Applications
+  \item Requirement Analysis and System Design
+  \item Methodology
+  \item Results and Analysis
+  \item Remaining Work
+  \item Project Scheduling
+  \item Conclusion
+  \item References
+\end{enumerate}
+\end{frame}
+
+
+% Introduction
+\begin{frame}{Introduction}
+\framesubtitle{Project context}
+\fontsize{11.5}{12.6}\selectfont\leftmargini=10mm
+\begin{itemize}\setlength{\itemsep}{3pt}\rightskip=2mm\relax
+  \item The web-based workforce matching platform connects blue-collar and local-service workers with suitable employers and employment opportunities and helps employers find suitable workers.
+  \item Uses explainable hybrid recommendation techniques for bidirectional matching based on skills, location, availability, experience, and employment preferences.
+  \item Incorporates multilingual skill extraction and normalization to standardize diverse skill inputs.
+  \item Provides opportunity advisory by identifying near-miss job opportunities and prioritizing missing skills to improve workers' employment prospects.
+\end{itemize}
+\end{frame}
+
+
+% Problem statement
+\begin{frame}{Problem statement}
+\framesubtitle{Why this system is needed}
+\begin{itemize}\setlength{\itemsep}{4pt}
+  \item Workers rely on informal contacts and scattered job information to find employment opportunities.
+  \item Employers lack a structured mechanism to identify and compare suitable workers.
+  \item Existing workforce platforms offer limited flexibility for workers to express their practical skills in their own words.
+  \item Existing employment platforms provide limited personalized skill-gap guidance.
+\end{itemize}
+\end{frame}
+
+
+% Objectives
+\begin{frame}{Objectives}
+\framesubtitle{What is the purpose of the system?}
+\begin{itemize}\setlength{\itemsep}{4pt}
+  \item To develop a web-based workforce matching platform with job posting, browsing, user verification, CV generation, ratings, and administration.
+  \item To provide bidirectional recommendations based on normalized skills, location, availability, experience, reliability, and employment preferences.
+  \item To provide opportunity advisory through near-miss job detection and missing-skill prioritization.
+\end{itemize}
+\end{frame}
+
+
+% Applications
+\begin{frame}{Applications}
+\framesubtitle{Types of work supported by the platform}
+\begin{itemize}\setlength{\itemsep}{4pt}
+  \item Local and temporary employment
+  \item Part-time and shift-based jobs
+  \item Household and repair services
+  \item Skilled and semi-skilled worker recruitment
+\end{itemize}
+\end{frame}
+
+
+% Functional requirements
+\begin{frame}{Functional requirements}
+\framesubtitle{Requirement Analysis and System Design}
+\figurefile{functional-requirements-use-case.pdf}
+\end{frame}
+
+
+% Non-functional requirements
+\begin{frame}{Non-functional requirements}
+\framesubtitle{Requirement Analysis and System Design}
+\begin{itemize}\setlength{\itemsep}{4pt}
+  \item Security, privacy, and data integrity
+  \item Performance and reliability
+  \item Responsive and bilingual interfaces
+  \item Maintainability and interoperability
+  \item Explainable recommendations
+\end{itemize}
+\end{frame}
+
+
+% ER diagram of the core workforce-matching system
+\begin{frame}{ER diagram of the core workforce-matching system}
+\framesubtitle{Requirement Analysis and System Design}
+\figurefile{workforce-er-diagram.pdf}
+\end{frame}
+
+
+% ER diagram of skill taxonomy and ESCO integration
+\begin{frame}{ER diagram of skill taxonomy and ESCO integration}
+\framesubtitle{Requirement Analysis and System Design}
+\figurefile{skill-taxonomy-esco-er-diagram.pdf}
+\end{frame}
+
+
+% System design
+\begin{frame}{System design}
+\framesubtitle{Data-flow view, DFD level 0}
+\figurefile{dfd-level-0.pdf}
+\end{frame}
+
+
+% DFD level 1
+\begin{frame}{DFD level 1}
+\figurefile{dfd-level-1.pdf}
+\end{frame}
+
+
+% Admin workflow
+\begin{frame}{Admin workflow}
+\figurefile{admin-workflow.png}
+\end{frame}
+
+
+% Worker workflow
+\begin{frame}{Worker workflow}
+\figurefile{worker-workflow.pdf}
+\end{frame}
+
+
+% Employer workflow
+\begin{frame}{Employer workflow}
+\figurefile{employer-workflow.pdf}
+\end{frame}
+
+
+% System architecture
+\begin{frame}{System architecture}
+\figurefile{system-architecture.pdf}
+\end{frame}
+
+
+% Skill taxonomy
+\begin{frame}{Skill taxonomy}
+\centering
+\begin{tabular}{cccc}
+\Large 15 & \Large 61 & \Large 376 & \Large 536\\
+Categories & Subcategories & Standardized skills & Aliases
+\end{tabular}\par\bigskip
+\begin{block}{Example hierarchy}
+Construction \& Repair $\rightarrow$ Electrical\par
+House Wiring, Circuit Breaker Installation, Electrical Repair and Ceiling Fan Installation
+\end{block}
+\begin{block}{Why structure matters}
+Workers and jobs use the same skill records. A shared vocabulary makes matching consistent.
+\end{block}
+\end{frame}
+
+
+% Skill normalization
+\begin{frame}{Skill normalization}
+\figurefile{skill-normalization-input.pdf}
+\end{frame}
+
+
+% Lexical normalization
+\begin{frame}{Lexical normalization}
+\figurefile{lexical-normalization.pdf}
+\end{frame}
+
+
+% Skill normalization
+\begin{frame}{Skill normalization}
+\figurefile{skill-normalization-semantic-matching.pdf}
+\end{frame}
+
+
+% Skill match confirmation
+\begin{frame}{Skill match confirmation}
+\figurefile{skill-match-confirmation.png}
+\end{frame}
+
+
+% Romanized Nepali skill matching
+\begin{frame}{Romanized Nepali skill matching}
+\figurefile{romanized-nepali-skill-matching.png}
+\end{frame}
+
+
+% Describing skills in your own words
+\begin{frame}{Describing skills in your own words}
+\figurefile{work-experience-input.png}
+\end{frame}
+
+
+% Operational flow
+\begin{frame}{Operational flow}
+\figurefile{operational-flow-skill-processing.pdf}
+\end{frame}
+
+
+% Operational flow
+\begin{frame}{Operational flow}
+\figurefile{operational-flow-ranking.pdf}
+\end{frame}
+
+
+% Explainable hybrid recommendation
+\begin{frame}{Explainable hybrid recommendation}
+\begin{itemize}\setlength{\itemsep}{4pt}
+  \item Filters first, then ranks the candidate pool.
+  \item Score combines skills, distance, experience, availability and reliability.
+  \item Works in both directions: worker-to-job and job-to-worker.
+  \item Returns reasons and warnings with each recommendation.
+\end{itemize}
+\[
+\text{Final score}=0.40S + 0.20D + 0.15E + 0.15P + 0.10R
+\]
+\small
+$S$ = skill score, $D$ = distance score, $E$ = experience score,\\
+$P$ = availability and preference score,\\
+$R$ = reliability and verification score.
+\[
+S = 0.70\,\text{Required coverage} + 0.30\,\text{Cosine similarity}
+\]
+\end{frame}
+
+
+% Implementation progress
+\begin{frame}{Implementation progress}
+\framesubtitle{From proposed system to working prototype}
+\figurefile{implementation-progress.png}
+\end{frame}
+
+
+% Public landing page
+\begin{frame}{Public landing page}
+\figurefile{public-landing-page.png}
+\end{frame}
+
+
+% Public job discovery
+\begin{frame}{Public job discovery}
+\figurefile{public-job-discovery.png}
+\end{frame}
+
+
+% Road-distance search
+\begin{frame}{Road-distance search}
+\figurefile{road-distance-search.png}
+\end{frame}
+
+
+% Worker profile and location management
+\begin{frame}{Worker profile and location management}
+\figurefile{worker-profile-and-location.png}
+\end{frame}
+
+
+% Enhanced skill discovery
+\begin{frame}{Enhanced skill discovery}
+\figurefile{enhanced-skill-discovery.png}
+\end{frame}
+
+
+% Multilingual text processing results
+\begin{frame}{Multilingual text processing results}
+\figurefile{multilingual-text-processing.png}
+\end{frame}
+
+
+% Worker-to-job recommendations
+\begin{frame}{Worker-to-job recommendations}
+\figurefile{worker-to-job-recommendations.png}
+\end{frame}
+
+
+% Opportunity advisory and skill gaps
+\begin{frame}{Opportunity advisory and skill gaps}
+\figurefile{opportunity-advisory-and-skill-gaps.png}
+\end{frame}
+
+
+% Automatic CV generation
+\begin{frame}{Automatic CV generation}
+\figurefile{automatic-cv-generation.png}
+\end{frame}
+
+
+% Employer job management
+\begin{frame}{Employer job management}
+\figurefile{employer-job-management.png}
+\end{frame}
+
+
+% Intelligent job posting
+\begin{frame}{Intelligent job posting}
+\figurefile{intelligent-job-posting.png}
+\end{frame}
+
+
+% Privacy-preserving worker recommendations
+\begin{frame}{Privacy-preserving worker recommendations}
+\figurefile{privacy-preserving-worker-recommendations.png}
+\end{frame}
+
+
+% Application management and ratings
+\begin{frame}{Application management and ratings}
+\figurefile{applications-and-ratings.png}
+\end{frame}
+
+
+% Employer verification and administration
+\begin{frame}{Employer verification and administration}
+\figurefile{employer-verification.png}
+\end{frame}
+
+
+% Taxonomy and ESCO administration
+\begin{frame}{Taxonomy and ESCO administration}
+\figurefile{taxonomy-and-esco-administration.png}
+\end{frame}
+
+
+% Mobile and bilingual accessibility
+\begin{frame}{Mobile and bilingual accessibility}
+\figurefile{mobile-and-bilingual-accessibility.png}
+\end{frame}
+
+
+% Testing and evaluation results
+\begin{frame}{Testing and evaluation results}
+\figurefile{testing-and-evaluation.png}
+\end{frame}
+
+
+% Deployment and service readiness
+\begin{frame}{Deployment and service readiness}
+\figurefile{deployment-and-service-readiness.png}
+\end{frame}
+
+
+% Current limitations and remaining work
+\begin{frame}{Current limitations and remaining work}
+\footnotesize\begin{columns}[T,onlytextwidth]
+\column{.483\linewidth}\textbf{\color{college}Current Limitations}
+\begin{itemize}\setlength{\itemsep}{2pt}
+  \item Limited real-world usability and recommendation evaluation.
+  \item Recommendation weights and confidence thresholds remain provisional.
+  \item Skill normalization depends on taxonomy coverage and input quality.
+  \item Limited independently validated NLP evaluation datasets.
+  \item Dependence on external AI and road-routing services.
+  \item System availability depends on the local hosting machine and internet connectivity.
+\end{itemize}
+\column{.483\linewidth}\textbf{\color{college}Remaining Work}
+\begin{itemize}\setlength{\itemsep}{2pt}
+  \item Direct employer-to-worker employment invitations.
+  \item Application and verification notifications.
+  \item Complaint and dispute resolution mechanism.
+  \item Certificate and training measurement.
+  \item Saved jobs and viewing history.
+  \item Further empirical evaluation of recommendation and NLP performance.
+\end{itemize}
+\end{columns}
+\end{frame}
+
+
+% Conclusion
+\begin{frame}{Conclusion}
+\framesubtitle{Progress Summary and Next Direction}
+\footnotesize\begin{columns}[T,onlytextwidth]
+\column{.483\linewidth}\textbf{\color{college}Progress Achieved}
+\begin{itemize}\setlength{\itemsep}{2pt}
+  \item Developed an integrated workforce-matching and opportunity-advisory system.
+  \item Implemented explainable bidirectional recommendations and mutual-fit scoring.
+  \item Integrated Groq, multilingual E5 and ESCO for enhanced skill discovery.
+  \item Implemented near-miss job detection and missing-skill prioritization.
+  \item Introduced road-distance search and location privacy controls.
+  \item Implemented bilingual and mobile-responsive interfaces.
+  \item Conducted preliminary skill retrieval evaluation and enabled public access through Cloudflare Tunnel.
+\end{itemize}
+\column{.483\linewidth}\textbf{\color{college}Next Direction}
+\begin{itemize}\setlength{\itemsep}{2pt}
+  \item Complete the remaining employment-support features.
+  \item Conduct broader real-world usability and performance testing.
+  \item Independently validate NLP and recommendation results.
+  \item Calibrate recommendation weights and confidence thresholds.
+  \item Expand the locally relevant skill taxonomy.
+  \item Improve deployment reliability and system scalability
+\end{itemize}
+\end{columns}
+\end{frame}
+
+
+% References
+\begin{frame}{References}
+\fontsize{7}{8.9}\selectfont\raggedright
+\noindent [1] D. Ç. Ertuğrul and S. Bitirim, “Job recommender systems: A systematic literature review, applications, open issues, and challenges,” Journal of Big Data, 2025.\par\smallskip
+\noindent [2] E. Çano and M. Morisio, “Hybrid recommender systems: A systematic literature review,” Intelligent Data Analysis, 2017.\par\smallskip
+\noindent [3] C. D. Manning, P. Raghavan, and H. Schütze, Introduction to Information Retrieval. Cambridge University Press, 2008.\par\smallskip
+\noindent [4] J. Zhao et al., “Embedding-based recommender system for job to candidate matching on scale,” KDD Workshop on Industrial Recommendation Systems, 2021.\par\smallskip
+\noindent [5] L. Wang et al., “Multilingual E5 text embeddings: A technical report,” arXiv:2402.05672, 2024.\par\smallskip
+\noindent [6] F. Javed et al., “Large-scale occupational skills normalization for online recruitment,” AAAI Conference on Artificial Intelligence, 2017.\par\smallskip
+\noindent [7] K. Nguyen et al., “Rethinking skill extraction in the job market domain using large language models,” NLP for Human Resources Workshop, 2024.\par\smallskip
+\noindent [8] OpenAI, “GPT-OSS-120B and GPT-OSS-20B model card,” arXiv:2508.10925, 2025.\par\smallskip
+\noindent [9] Groq,“OpenAI GPT-OSS 120B model documentation,” console.groq.com/docs/model/openai/gpt-oss-120b.\par\smallskip
+\end{frame}
+
+
+% References
+\begin{frame}{References}
+\fontsize{7}{8.9}\selectfont\raggedright
+\noindent [10] L. Wang et al., “Text embeddings by weakly-supervised contrastive pre-training,” arXiv:2212.03533, 2022.\par\smallskip
+\noindent [11] D. Levinson and A. El-Geneidy, “The minimum circuity frontier and the journey to work,” Regional Science and Urban Economics, 2009.\par\smallskip
+\noindent [12] Geoapify,“Geoapify Routing API documentation,” apidocs.geoapify.com/docs/routing/.\par\smallskip
+\noindent [13] M. de Groot, J. Schutte, and D. Graus, “Job posting-enriched knowledge graph for skills-based matching,” RecSys in HR, 2021.\par\smallskip
+\noindent [14] X. Q. Ong and K. H. Lim, “SkillRec: A data-driven approach to job skill recommendation for career insights,” ICCAE, 2023.\par\smallskip
+\noindent [15] European Commission, “European Skills, Competences, Qualifications and Occupations (ESCO),” esco.ec.europa.eu.\par\smallskip
+\noindent [16] Y. Zhang and X. Chen, “Explainable recommendation: A survey and new perspectives,” Foundations and Trends in Information Retrieval, 2020.\par\smallskip
+\noindent [17] I. Palomares et al., “Reciprocal recommender systems: Analysis of state-of-art literature, challenges and opportunities towards social recommendation,” Information Fusion, 2021.\par\smallskip
+\noindent [18] Central Bureau of Statistics, Report on the Nepal Labour Force Survey 2017/18, Government of Nepal, 2019.\par\smallskip
+\end{frame}
+
+
+% Link to the website
+\begin{frame}{Link to the website}
+\figurefile{workforce-matching-website-qr.png}
+\end{frame}
+
+\end{document}
